@@ -30,8 +30,36 @@ function extraBinDirs(): string[] {
         process.env.APPDATA ? join(process.env.APPDATA, 'npm') : '',
         process.env.LOCALAPPDATA ? join(process.env.LOCALAPPDATA, 'Microsoft', 'WinGet', 'Links') : ''
       ]
-    : [join(home, '.local', 'bin'), join(home, '.npm-global', 'bin'), join(home, '.bun', 'bin'), join(home, '.volta', 'bin')]
+    : [
+        join(home, '.local', 'bin'),
+        join(home, '.npm-global', 'bin'),
+        join(home, '.bun', 'bin'),
+        join(home, '.volta', 'bin'),
+        // Mac: Homebrew (Apple Silicon e Intel) e o Docker Desktop
+        ...(process.platform === 'darwin'
+          ? ['/opt/homebrew/bin', '/opt/homebrew/sbin', '/usr/local/bin', '/Applications/Docker.app/Contents/Resources/bin', ...loginShellPath()]
+          : [])
+      ]
   return dirs.filter((d) => d && existsSync(d))
+}
+
+/**
+ * Mac: app aberto pelo Finder/Dock recebe um PATH mínimo (/usr/bin:/bin…), sem o que o seu .zshrc acrescenta
+ * (nvm, asdf, pyenv…). Pergunta uma vez ao shell de login qual é o PATH de verdade.
+ */
+let shellPath: string[] | null = null
+function loginShellPath(): string[] {
+  if (shellPath) return shellPath
+  shellPath = []
+  try {
+    const sh = process.env.SHELL || '/bin/zsh'
+    const r = spawnSync(sh, ['-ilc', 'printf "__HELICE__%s__HELICE__" "$PATH"'], { encoding: 'utf8', timeout: 4000, stdio: ['ignore', 'pipe', 'ignore'] })
+    const m = (r.stdout ?? '').match(/__HELICE__(.*?)__HELICE__/)
+    if (m) shellPath = m[1].split(':').filter((d) => d.startsWith('/'))
+  } catch {
+    /* fica só com as pastas conhecidas */
+  }
+  return shellPath
 }
 
 /** process.env com as pastas extras no fim do PATH (no Windows a chave costuma ser "Path") */

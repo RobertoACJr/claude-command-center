@@ -42,7 +42,8 @@ export class AppTray {
     const key = `${this.state}:${this.frame}`
     let img = this.frames.get(key)
     if (!img) {
-      const size = process.platform === 'win32' ? 16 : 22
+      // Barra de menus do Mac: 18pt; bandeja do Windows: 16; Linux: 22
+      const size = process.platform === 'win32' ? 16 : process.platform === 'darwin' ? 18 : 22
       img = nativeImage.createFromDataURL(TRAY_FRAMES[this.state][this.frame]).resize({ width: size, height: size })
       this.frames.set(key, img)
     }

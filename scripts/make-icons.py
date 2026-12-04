@@ -2,7 +2,7 @@
 """Gera os ícones da Hélice a partir da arte em build/icon-source.png (1024x1024):
 três anéis entrelaçados (azul, roxo, lavanda) com o >_ no meio.
 
-- App (.png de vários tamanhos e .ico): a arte com os cantos transparentes.
+- App (.png de vários tamanhos, .ico e .icns do Mac): a arte com os cantos transparentes.
 - Bandeja e logo do app: os anéis são separados do fundo para girar sozinhos,
   e cada modo acende a sua cor: Online = os três; Ausente = o azul; Vigia = o lavanda.
 Precisa de Pillow e numpy. Uso: python3 scripts/make-icons.py"""
@@ -95,6 +95,11 @@ for s in [16, 32, 48, 64, 128, 256, 512, 1024]:
     app.resize((s, s), Image.LANCZOS).save(os.path.join(icons, f'{s}x{s}.png'))
 app.resize((512, 512), Image.LANCZOS).save(os.path.join(ROOT, 'build', 'icon.png'))
 app.save(os.path.join(ROOT, 'build', 'icon.ico'), sizes=[(16, 16), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)])
+# Mac (.icns): a grade da Apple deixa uma margem em volta (o ícone ocupa ~81% do quadro), senão ele fica maior que os outros no Dock
+mac = Image.new('RGBA', (1024, 1024), (0, 0, 0, 0))
+inner = app.resize((832, 832), Image.LANCZOS)
+mac.paste(inner, (96, 96), inner)
+mac.save(os.path.join(ROOT, 'build', 'icon.icns'))
 svg = os.path.join(ROOT, 'build', 'icon.svg')
 if os.path.exists(svg):
     os.remove(svg)

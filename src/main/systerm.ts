@@ -1,5 +1,7 @@
 import { spawn, spawnSync } from 'child_process'
-import { existsSync } from 'fs'
+import { existsSync, mkdtempSync, writeFileSync } from 'fs'
+import { tmpdir } from 'os'
+import { join } from 'path'
 import type { OpResult, TerminalPreset } from '../shared/types'
 import { bashQuote, envWithPath, IS_WIN } from './proc'
 
@@ -13,6 +15,28 @@ const PRESETS: Record<TerminalPreset, string> = {
   'gh-login': 'gh auth login'
 }
 
+/**
+ * Mac: grava um script .command temporário (pasta, variáveis e o comando) e abre no iTerm, se houver, ou no Terminal.
+ * O Terminal do Mac não herda as variáveis do app, por isso elas vão no próprio script.
+ */
+export function macCommandScript(cwd: string, inner: string, extraEnv?: Record<string, string>, path = envWithPath().PATH ?? ''): string {
+  const exports = Object.entries({ PATH: path, ...(extraEnv ?? {}) })
+    .filter(([k]) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(k))
+    .map(([k, v]) => `export ${k}=${bashQuote(v)}`)
+  return ['#!/bin/bash', 'rm -f "$0"', ...exports, `cd ${bashQuote(cwd)} || exit 1`, 'clear', inner, ''].join('\n')
+}
+
+function openMacTerminal(cwd: string, inner: string, extraEnv?: Record<string, string>): OpResult {
+  const dir = mkdtempSync(join(tmpdir(), 'helice-'))
+  const file = join(dir, 'helice.command')
+  writeFileSync(file, macCommandScript(cwd, inner, extraEnv), { mode: 0o700 })
+  const app = existsSync('/Applications/iTerm.app') ? 'iTerm' : 'Terminal'
+  const child = spawn('open', ['-a', app, file], { detached: true, stdio: 'ignore' })
+  child.on('error', () => {})
+  child.unref()
+  return { ok: true, message: `Terminal aberto (${app}).` }
+}
+
 function has(cmd: string): boolean {
   return spawnSync('/bin/bash', ['-lc', `command -v ${cmd}`], { stdio: 'ignore' }).status === 0
 }
@@ -21,6 +45,7 @@ function has(cmd: string): boolean {
  * Abre o terminal de verdade do sistema na pasta (para coisas interativas: logins, perguntas y/n).
  * Linux: gnome-terminal, konsole, xfce4-terminal, tilix, kitty, alacritty, x-terminal-emulator ou xterm.
  * Windows: Windows Terminal (wt) se houver, senão uma janela do PowerShell.
+ * Mac: iTerm se houver, senão o Terminal.
  */
 /**
  * Abre o terminal do sistema na pasta. `preset` vem da interface (lista fechada);
@@ -46,6 +71,7 @@ export function openSystemTerminal(cwd: string, preset?: TerminalPreset, command
 
     // Mantém o terminal aberto depois do comando (exec bash) para dar para ler a saída
     const inner = cmd ? `${cmd}; echo; echo "(pode fechar esta janela)"; exec bash` : 'exec bash'
+    if (process.platform === 'darwin') return openMacTerminal(cwd, inner, extraEnv)
     const shell = ['bash', '-lc', inner]
     const candidates: Array<[string, string[]]> = [
       ['gnome-terminal', [`--working-directory=${cwd}`, '--', ...shell]],

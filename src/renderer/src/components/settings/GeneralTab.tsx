@@ -168,7 +168,9 @@ export function GeneralTab({ config, save }: { config: AppConfig; save: SaveFn }
       <Section icon={<RefreshCw size={15} />} title={`Atualizações · versão ${up?.current ?? ''}`}>
         <p className="text-xs text-zinc-400">{upText}</p>
         <p className="text-[11px] text-zinc-500">
-          {up?.kind === 'deb'
+          {up?.kind === 'mac'
+            ? 'O app procura versões novas nas Releases do GitHub a cada 4 horas e avisa. No Mac, "Atualizar pelo terminal" baixa o .dmg certo (Apple Silicon ou Intel) e troca o app em Aplicativos, sem o aviso de desenvolvedor não identificado. Depois é só fechar (Cmd+Q) e abrir de novo.'
+            : up?.kind === 'deb'
             ? 'O app procura versões novas nas Releases do GitHub a cada 4 horas e avisa. No Ubuntu (.deb), o mais rápido é "Atualizar pelo terminal": baixa só o pacote com barra de progresso e o apt pede sua senha ali mesmo. Depois é só fechar e abrir o Hélice.'
             : 'O app procura versões novas nas Releases do GitHub a cada 4 horas e baixa sozinho (no AppImage e no Windows só o que mudou), mas só instala quando você mandar (ou ao sair pelo menu da bandeja).'}
         </p>
@@ -176,7 +178,7 @@ export function GeneralTab({ config, save }: { config: AppConfig; save: SaveFn }
           <Button size="sm" disabled={!up || ['disabled', 'checking', 'downloading'].includes(up.phase)} onClick={() => window.api.checkForUpdates()}>
             Verificar agora
           </Button>
-          {up?.kind === 'deb' && (
+          {(up?.kind === 'deb' || up?.kind === 'mac') && (
             <Button size="sm" variant={up.phase === 'available' ? 'primary' : undefined} onClick={async () => {
               const r = await window.api.updateViaTerminal()
               if (!r.ok) setIo(r)
@@ -186,7 +188,7 @@ export function GeneralTab({ config, save }: { config: AppConfig; save: SaveFn }
           )}
           {up?.phase === 'available' && (
             <Button size="sm" onClick={() => window.api.downloadUpdate()}>
-              Baixar pelo app
+              {up.kind === 'mac' ? 'Abrir a página da versão' : 'Baixar pelo app'}
             </Button>
           )}
           {up?.phase === 'ready' && (

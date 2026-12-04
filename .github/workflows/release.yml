@@ -38,6 +38,11 @@ jobs:
               release/*/*.exe
               release/*/*.exe.blockmap
               release/*/latest.yml
+          # Mac (runner Apple Silicon): gera o .dmg de arm64 e o de Intel
+          - os: macos-latest
+            script: build:mac
+            files: |
+              release/*/*.dmg
     steps:
       - uses: actions/checkout@v5
 

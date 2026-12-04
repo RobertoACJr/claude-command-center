@@ -2,7 +2,7 @@
 
 *(antes Claude Command Center)*
 
-Painel desktop para Windows e Ubuntu: seus projetos (rodar, parar, branch), scripts e ações globais,
+Painel desktop para Windows, Ubuntu e Mac: seus projetos (rodar, parar, branch), scripts e ações globais,
 ordens para o Claude Code e o Gemini, Remote Control, Modo Vigia no Google Chat com aviso e aprovação pelo Telegram.
 
 ## Instalar
@@ -33,10 +33,24 @@ Para desinstalar: `sudo apt remove claude-command-center`.
 
 Para desinstalar: Configurações → Aplicativos → Claude Command Center.
 
+### Mac (Apple Silicon M1/M2/M3/M4 ou Intel)
+
+O jeito mais simples é pelo Terminal (baixa o .dmg certo para o seu Mac, copia para Aplicativos e evita o aviso de
+"desenvolvedor não identificado", porque o app não tem assinatura paga da Apple):
+
+```bash
+v=$(curl -fsSL -o /dev/null -w '%{url_effective}' https://github.com/RobertoACJr/claude-command-center/releases/latest) && v=${v##*/v} && a=$([ "$(uname -m)" = arm64 ] && echo arm64 || echo x64) && f=$(mktemp -d)/helice.dmg && curl -fL --progress-bar -o "$f" "https://github.com/RobertoACJr/claude-command-center/releases/download/v$v/claude-command-center-$v-$a.dmg" && m=$(hdiutil attach -nobrowse "$f" | grep -o "/Volumes/.*" | head -n1) && rm -rf "/Applications/Claude Command Center.app" && cp -R "$m/Claude Command Center.app" /Applications/ && hdiutil detach "$m" -quiet && xattr -dr com.apple.quarantine "/Applications/Claude Command Center.app"; open "/Applications/Claude Command Center.app"
+```
+
+Ou baixe o `claude-command-center-X.Y.Z-arm64.dmg` (Apple Silicon) ou `-x64.dmg` (Intel), arraste para Aplicativos e,
+na primeira vez, abra com **botão direito → Abrir → Abrir** (o macOS avisa que o desenvolvedor não foi identificado).
+No macOS 15 em diante: Ajustes do Sistema → Privacidade e Segurança → **Abrir Mesmo Assim**.
+
 ### Atualizar
 
 O app procura versões novas nas Releases a cada 4 horas, baixa sozinho e mostra **"Reiniciar e atualizar"** (ele nunca
-reinicia sozinho; também instala ao sair pelo menu da bandeja). No Ubuntu (.deb) a instalação pede sua senha.
+reinicia sozinho; também instala ao sair pelo menu da bandeja). No Ubuntu (.deb) e no Mac aparece **"Atualizar pelo terminal"**,
+que baixa e instala a versão nova numa janela do terminal (no Ubuntu o `apt` pede sua senha ali).
 Requisitos: repositório público e a release publicada com os arquivos `latest*.yml` (o workflow já anexa).
 Também dá para baixar a versão nova e instalar por cima (no Ubuntu, o mesmo `sudo apt install ./…deb`). Projetos, scripts, regras e
 tokens ficam fora do app e não são apagados.

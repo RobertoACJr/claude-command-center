@@ -1,7 +1,7 @@
 {
   "name": "claude-command-center",
   "productName": "Claude Command Center",
-  "version": "0.24.1",
+  "version": "0.25.0",
   "description": "Painel desktop para projetos, scripts e Claude Code",
   "main": "./out/main/index.js",
   "author": {
@@ -22,6 +22,7 @@
     "test": "node scripts/run-tests.mjs",
     "build:linux": "electron-vite build && electron-builder --linux --publish never",
     "build:win": "electron-vite build && electron-builder --win --publish never",
+    "build:mac": "electron-vite build && electron-builder --mac --publish never",
     "build:unpack": "electron-vite build && electron-builder --dir --publish never"
   },
   "dependencies": {

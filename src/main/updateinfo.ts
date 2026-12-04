@@ -1,7 +1,7 @@
 // Como o app foi instalado e o script de atualização pelo terminal (Ubuntu/.deb)
 import type { UpdateState } from '../shared/types'
 
-const REPO = 'RobertoACJr/claude-command-center'
+export const REPO = 'RobertoACJr/claude-command-center'
 
 /** Como o app foi instalado */
 export function installKind(platform = process.platform, env = process.env, execPath = process.execPath): NonNullable<UpdateState['kind']> {
@@ -30,6 +30,50 @@ export function debUpdateScript(version?: string): string {
     'rm -f "$f"',
     'echo',
     'echo "Pronto! Feche o Hélice (menu da bandeja → Sair) e abra de novo."'
+  ]
+  return `{ ${steps.join(' &&\n  ')}\n} || echo "Não deu certo (veja a mensagem acima)."`
+}
+
+/** "https://github.com/x/y/releases/tag/v0.25.0" → "0.25.0" */
+export function latestFromLocation(loc: string | null): string | null {
+  const m = loc?.match(/\/releases\/tag\/v?(\d+\.\d+\.\d+)\/?$/)
+  return m ? m[1] : null
+}
+
+/** a > b (versões x.y.z) */
+export function isNewer(a: string, b: string): boolean {
+  const pa = a.split('.').map(Number)
+  const pb = b.split('.').map(Number)
+  for (let i = 0; i < 3; i++) {
+    if ((pa[i] ?? 0) !== (pb[i] ?? 0)) return (pa[i] ?? 0) > (pb[i] ?? 0)
+  }
+  return false
+}
+
+/**
+ * Script do terminal no Mac: baixa o .dmg certo (Apple Silicon ou Intel), copia o app para Aplicativos e solta
+ * a "quarentena". Baixado pelo curl, o macOS não mostra o aviso de "desenvolvedor não identificado".
+ */
+export function macUpdateScript(version?: string): string {
+  const v = version && /^\d+\.\d+\.\d+$/.test(version) ? version : ''
+  const app = '/Applications/Claude Command Center.app'
+  const steps = [
+    v
+      ? `v=${v}`
+      : `v=$(curl -fsSL -o /dev/null -w '%{url_effective}' https://github.com/${REPO}/releases/latest) && v=\${v##*/v}`,
+    'a=$(uname -m) && if [ "$a" = "arm64" ]; then a=arm64; else a=x64; fi',
+    'f=$(mktemp -d)/helice.dmg',
+    'echo "Baixando o Hélice $v ($a)…"',
+    `curl -fL --progress-bar -o "$f" "https://github.com/${REPO}/releases/download/v$v/claude-command-center-\${v}-\${a}.dmg"`,
+    'echo "Instalando em Aplicativos…"',
+    'm=$(hdiutil attach -nobrowse -noautoopen "$f" | grep -o "/Volumes/.*" | head -n1)',
+    `rm -rf "${app}"`,
+    `cp -R "$m/Claude Command Center.app" /Applications/`,
+    'hdiutil detach "$m" -quiet',
+    `xattr -dr com.apple.quarantine "${app}" 2>/dev/null; true`,
+    'rm -f "$f"',
+    'echo',
+    'echo "Pronto! Feche o Hélice (Cmd+Q ou menu da barra → Sair) e abra de novo."'
   ]
   return `{ ${steps.join(' &&\n  ')}\n} || echo "Não deu certo (veja a mensagem acima)."`
 }

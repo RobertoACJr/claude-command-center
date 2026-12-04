@@ -132,3 +132,26 @@ test('atualização: tipo de instalação e script do terminal (.deb)', async ()
     execFileSync('bash', ['-n', '-c', debUpdateScript()])
   }
 })
+
+test('Mac: versão mais nova, script do terminal e da atualização', async () => {
+  const { isNewer, latestFromLocation, macUpdateScript, installKind } = await import('../src/main/updateinfo')
+  const { macCommandScript } = await import('../src/main/systerm')
+  const { execFileSync } = await import('child_process')
+  assert.equal(installKind('darwin', {}, '/Applications/X.app/Contents/MacOS/X'), 'mac')
+  assert.equal(latestFromLocation('https://github.com/a/b/releases/tag/v0.25.0'), '0.25.0')
+  assert.equal(latestFromLocation(null), null)
+  assert.equal(isNewer('0.25.0', '0.24.9'), true)
+  assert.equal(isNewer('0.24.10', '0.24.9'), true)
+  assert.equal(isNewer('0.24.1', '0.24.1'), false)
+  const up = macUpdateScript('0.25.0')
+  assert.match(up, /claude-command-center-\$\{v\}-\$\{a\}\.dmg/)
+  assert.match(up, /xattr -dr com\.apple\.quarantine/)
+  const sh = macCommandScript("/Users/r/meu proj", 'claude', { CLAUDE_CONFIG_DIR: "/Users/r/.claude-p'x" }, '/usr/bin:/bin')
+  assert.match(sh, /cd '\/Users\/r\/meu proj'/)
+  assert.match(sh, /export CLAUDE_CONFIG_DIR='\/Users\/r\/\.claude-p'\\''x'/)
+  if (process.platform !== 'win32') {
+    execFileSync('bash', ['-n', '-c', up])
+    execFileSync('bash', ['-n', '-c', macUpdateScript()])
+    execFileSync('bash', ['-n', '-c', sh])
+  }
+})

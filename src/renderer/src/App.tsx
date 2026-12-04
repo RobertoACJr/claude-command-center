@@ -685,10 +685,10 @@ export default function App() {
         <div className="flex shrink-0 items-center justify-between gap-3 border-b border-violet/30 bg-violet/10 px-5 py-2 text-xs text-zinc-200" data-testid="update-available">
           <span>
             ✨ Versão <b>{update.version}</b> disponível.
-            {update.kind === 'deb' && ' Pelo terminal é mais rápido (o apt pede sua senha lá).'}
+            {(update.kind === 'deb' ? ' Pelo terminal é mais rápido (o apt pede sua senha lá).' : update.kind === 'mac' ? ' Pelo terminal ele baixa e troca o app em Aplicativos.' : '')}
           </span>
           <span className="flex gap-2">
-            {update.kind === 'deb' && (
+            {(update.kind === 'deb' || update.kind === 'mac') && (
               <button
                 type="button"
                 onClick={() => void window.api.updateViaTerminal().then((r) => !r.ok && showToast(r.message))}
@@ -698,7 +698,7 @@ export default function App() {
               </button>
             )}
             <button type="button" onClick={() => window.api.downloadUpdate()} className="cursor-pointer rounded-lg px-3 py-1 text-zinc-300 hover:bg-white/5">
-              Baixar pelo app
+              {update.kind === 'mac' ? 'Abrir a página da versão' : 'Baixar pelo app'}
             </button>
           </span>
         </div>
