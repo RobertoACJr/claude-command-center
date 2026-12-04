@@ -68,7 +68,8 @@ mac:
     CFBundleDisplayName: Hélice
 dmg:
   artifactName: ${name}-${version}-${arch}.dmg
-  title: Hélice ${version}
+  # Sem acento: o gerador do .dmg quebra com caractere fora do ASCII no nome do volume
+  title: Helice ${version}
 
 # Onde o app procura atualizações (o upload é feito pelo workflow; o build roda com --publish never)
 publish:
