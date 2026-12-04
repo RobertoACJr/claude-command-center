@@ -110,7 +110,7 @@ jobs:
 
       - name: Baixar instaladores
         if: steps.tag.outputs.go == 'true'
-        uses: actions/download-artifact@v6
+        uses: actions/download-artifact@v7
         with:
           pattern: instaladores-*
           path: dist-release
