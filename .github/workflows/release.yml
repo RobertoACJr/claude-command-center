@@ -137,7 +137,8 @@ jobs:
 
   build-mac:
     name: Build macOS
-    runs-on: macos-latest
+    # Runner Intel: as máquinas Apple Silicon do GitHub vivem lotadas. Daqui sai o .dmg de arm64 (M1/M2/M3/M4) e o de Intel
+    runs-on: macos-15-intel
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v5
