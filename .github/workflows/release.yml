@@ -39,9 +39,9 @@ jobs:
               release/*/*.exe.blockmap
               release/*/latest.yml
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: 22
 
@@ -69,14 +69,14 @@ jobs:
 
       - name: Prints do teste
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: prints-${{ matrix.os }}
           path: smoke-*.jpg
           if-no-files-found: ignore
 
       - name: Guardar artefatos
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: instaladores-${{ matrix.os }}
           path: ${{ matrix.files }}
@@ -88,7 +88,7 @@ jobs:
     if: github.event_name != 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Decidir a tag
         id: tag
@@ -110,19 +110,24 @@ jobs:
 
       - name: Baixar instaladores
         if: steps.tag.outputs.go == 'true'
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v6
         with:
           pattern: instaladores-*
           path: dist-release
           merge-multiple: true
 
+      # Pelo gh (já vem no runner): sem depender de action de terceiros presa ao Node 20
       - name: Publicar
         if: steps.tag.outputs.go == 'true'
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ steps.tag.outputs.name }}
-          target_commitish: ${{ github.sha }}
-          name: Claude Command Center ${{ steps.tag.outputs.name }}
-          files: dist-release/**/*
-          generate_release_notes: true
-          fail_on_unmatched_files: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.tag.outputs.name }}
+        run: |
+          mapfile -t files < <(find dist-release -type f | sort)
+          if [ ${#files[@]} -eq 0 ]; then echo "Nenhum instalador para publicar"; exit 1; fi
+          printf 'Publicando:\n'; printf '  %s\n' "${files[@]}"
+          gh release create "$TAG" "${files[@]}" \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "Claude Command Center $TAG" \
+            --generate-notes

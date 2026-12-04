@@ -78,6 +78,14 @@ export function SyncSection({ config, save }: { config: AppConfig; save: SaveFn 
 
 /** Bolinha "?" que mostra uma explicação ao passar o mouse */
 
+const mb = (b: number) => `${(b / 1_048_576).toFixed(b >= 10 * 1_048_576 ? 0 : 1)} MB`
+/** Tempo que falta para terminar o download */
+function eta(u: UpdateState): string {
+  if (!u.speed || !u.total) return ''
+  const s = Math.round((u.total - (u.transferred ?? 0)) / u.speed)
+  return s > 0 ? ` · falta ${s >= 60 ? `${Math.floor(s / 60)} min ` : ''}${s % 60}s` : ''
+}
+
 export function GeneralTab({ config, save }: { config: AppConfig; save: SaveFn }) {
   const g = config.general
   const [up, setUp] = useState<UpdateState | null>(null)
@@ -93,7 +101,10 @@ export function GeneralTab({ config, save }: { config: AppConfig; save: SaveFn }
         disabled: up.message ?? 'Desligada.',
         checking: 'Procurando…',
         none: `Você está na versão mais nova${up.checkedAt ? ` (verificado às ${new Date(up.checkedAt).toLocaleTimeString()})` : ''}.`,
-        downloading: `Baixando a versão ${up.version ?? ''}… ${up.percent ?? 0}%`,
+        available: `Versão ${up.version} disponível.`,
+        downloading: `Baixando a versão ${up.version ?? ''}… ${up.percent ?? 0}%${
+          up.total ? ` (${mb(up.transferred ?? 0)} de ${mb(up.total)}${up.speed ? ` · ${mb(up.speed)}/s${eta(up)}` : ''})` : ''
+        }`,
         ready: `Versão ${up.version} pronta para instalar.`,
         error: up.message ?? 'Erro.'
       }[up.phase]
@@ -157,13 +168,27 @@ export function GeneralTab({ config, save }: { config: AppConfig; save: SaveFn }
       <Section icon={<RefreshCw size={15} />} title={`Atualizações · versão ${up?.current ?? ''}`}>
         <p className="text-xs text-zinc-400">{upText}</p>
         <p className="text-[11px] text-zinc-500">
-          O app procura versões novas nas Releases do GitHub a cada 4 horas e baixa sozinho, mas só instala quando você
-          mandar (ou ao sair pelo menu da bandeja). No Ubuntu (.deb), a instalação pede sua senha.
+          {up?.kind === 'deb'
+            ? 'O app procura versões novas nas Releases do GitHub a cada 4 horas e avisa. No Ubuntu (.deb), o mais rápido é "Atualizar pelo terminal": baixa só o pacote com barra de progresso e o apt pede sua senha ali mesmo. Depois é só fechar e abrir o Hélice.'
+            : 'O app procura versões novas nas Releases do GitHub a cada 4 horas e baixa sozinho (no AppImage e no Windows só o que mudou), mas só instala quando você mandar (ou ao sair pelo menu da bandeja).'}
         </p>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <Button size="sm" disabled={!up || ['disabled', 'checking', 'downloading'].includes(up.phase)} onClick={() => window.api.checkForUpdates()}>
             Verificar agora
           </Button>
+          {up?.kind === 'deb' && (
+            <Button size="sm" variant={up.phase === 'available' ? 'primary' : undefined} onClick={async () => {
+              const r = await window.api.updateViaTerminal()
+              if (!r.ok) setIo(r)
+            }}>
+              Atualizar pelo terminal
+            </Button>
+          )}
+          {up?.phase === 'available' && (
+            <Button size="sm" onClick={() => window.api.downloadUpdate()}>
+              Baixar pelo app
+            </Button>
+          )}
           {up?.phase === 'ready' && (
             <Button size="sm" variant="primary" onClick={() => window.api.installUpdate()}>
               Reiniciar e atualizar

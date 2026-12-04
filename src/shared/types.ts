@@ -739,12 +739,19 @@ export interface AppLog {
 // ---------- Fase 2: execução ----------
 
 export interface UpdateState {
-  phase: 'idle' | 'disabled' | 'checking' | 'none' | 'downloading' | 'ready' | 'error'
+  /** available = tem versão nova e ainda não baixou (no .deb o download não começa sozinho) */
+  phase: 'idle' | 'disabled' | 'checking' | 'none' | 'available' | 'downloading' | 'ready' | 'error'
   current: string
   version?: string
   percent?: number
   message?: string
   checkedAt?: number
+  /** Como o app foi instalado (no .deb dá para atualizar pelo terminal, mais rápido) */
+  kind?: 'appimage' | 'deb' | 'windows' | 'mac' | 'other'
+  /** Velocidade do download (bytes/s), tamanho e quanto já baixou */
+  speed?: number
+  total?: number
+  transferred?: number
 }
 
 export interface ToolCheck {
@@ -1125,6 +1132,10 @@ export interface CommandCenterApi {
   onUpdateState(cb: (s: UpdateState) => void): () => void
   checkForUpdates(): Promise<void>
   installUpdate(): Promise<void>
+  /** Baixa a versão nova agora (quando não começou sozinho) */
+  downloadUpdate(): Promise<void>
+  /** Ubuntu (.deb): baixa e instala a última versão num terminal (pede a senha lá) */
+  updateViaTerminal(): Promise<OpResult>
   exportConfig(): Promise<OpResult>
   importConfig(): Promise<OpResult>
 

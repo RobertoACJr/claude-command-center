@@ -114,3 +114,21 @@ test('cards do Jira viram sugestão só se ainda não são demanda', () => {
   // Prefixo desconhecido com um projeto só: vai para ele
   assert.equal(suggestFromAssigned([{ key: 'NEW-1', summary: '', status: '', updated: '' }], [], new Set(), [{ id: 'unico' }])[0].projectId, 'unico')
 })
+
+test('atualização: tipo de instalação e script do terminal (.deb)', async () => {
+  const { installKind, debUpdateScript } = await import('../src/main/updateinfo')
+  const { execFileSync } = await import('child_process')
+  assert.equal(installKind('linux', { APPIMAGE: '/home/r/H.AppImage' }, '/tmp/.mount/x'), 'appimage')
+  assert.equal(installKind('linux', {}, '/opt/Claude Command Center/claude-command-center'), 'deb')
+  assert.equal(installKind('win32', {}, 'C:\\x.exe'), 'windows')
+  const withV = debUpdateScript('0.25.0')
+  assert.match(withV, /v=0\.25\.0/)
+  assert.match(withV, /releases\/download\/v\$v\/claude-command-center_\$\{v\}_amd64\.deb/)
+  assert.match(withV, /sudo apt install -y "\$f"/)
+  assert.doesNotMatch(debUpdateScript('0.25.0; rm -rf /'), /rm -rf/, 'versão estranha não entra no script')
+  // Sintaxe do bash válida
+  if (process.platform !== 'win32') {
+    execFileSync('bash', ['-n', '-c', withV])
+    execFileSync('bash', ['-n', '-c', debUpdateScript()])
+  }
+})

@@ -681,8 +681,30 @@ export default function App() {
         busy={queueState.tasks.some((t) => t.status === 'rodando') || watcher.phase === 'checking' || demandsBusy.length > 0}
         onOpenPalette={() => setPaletteOpen(true)}
       />
+      {update?.phase === 'available' && (
+        <div className="flex shrink-0 items-center justify-between gap-3 border-b border-violet/30 bg-violet/10 px-5 py-2 text-xs text-zinc-200" data-testid="update-available">
+          <span>
+            ✨ Versão <b>{update.version}</b> disponível.
+            {update.kind === 'deb' && ' Pelo terminal é mais rápido (o apt pede sua senha lá).'}
+          </span>
+          <span className="flex gap-2">
+            {update.kind === 'deb' && (
+              <button
+                type="button"
+                onClick={() => void window.api.updateViaTerminal().then((r) => !r.ok && showToast(r.message))}
+                className="cursor-pointer rounded-lg bg-violet/25 px-3 py-1 font-medium text-white hover:bg-violet/35"
+              >
+                Atualizar pelo terminal
+              </button>
+            )}
+            <button type="button" onClick={() => window.api.downloadUpdate()} className="cursor-pointer rounded-lg px-3 py-1 text-zinc-300 hover:bg-white/5">
+              Baixar pelo app
+            </button>
+          </span>
+        </div>
+      )}
       {update?.phase === 'ready' && (
-        <div className="flex shrink-0 items-center justify-between gap-3 border-b border-emerald-500/30 bg-emerald-500/10 px-5 py-2 text-xs text-emerald-200">
+        <div className="flex shrink-0 items-center justify-between gap-3 border-b border-violet/30 bg-violet/10 px-5 py-2 text-xs text-zinc-200">
           <span>
             ✨ Versão <b>{update.version}</b> baixada e pronta.{' '}
             {away || Object.values(runStates).some((r) => r.state === 'running' || r.state === 'starting')
@@ -692,7 +714,7 @@ export default function App() {
           <button
             type="button"
             onClick={() => window.api.installUpdate()}
-            className="cursor-pointer rounded-lg bg-emerald-500/20 px-3 py-1 font-medium text-emerald-100 hover:bg-emerald-500/30"
+            className="cursor-pointer rounded-lg bg-violet/25 px-3 py-1 font-medium text-white hover:bg-violet/35"
           >
             Reiniciar e atualizar
           </button>

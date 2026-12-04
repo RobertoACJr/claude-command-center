@@ -1090,6 +1090,8 @@ function registerIpc(): void {
   })
   ipcMain.handle('update:state', () => updater.getState())
   ipcMain.handle('update:check', () => updater.check())
+  ipcMain.handle('update:download', () => updater.download())
+  ipcMain.handle('update:terminal', () => updater.viaTerminal())
   ipcMain.handle('update:install', () => {
     quitting = true
     updater.installNow()

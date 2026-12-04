@@ -1,9 +1,10 @@
 import { app } from 'electron'
 import { autoUpdater } from 'electron-updater'
-import type { UpdateState } from '../shared/types'
+import type { OpResult, UpdateState } from '../shared/types'
+import { openSystemTerminal } from './systerm'
+import { debUpdateScript, installKind } from './updateinfo'
 
 const EVERY_MS = 4 * 60 * 60_000
-
 /**
  * Atualização automática pelas Releases do GitHub (electron-updater).
  * Baixa sozinho em segundo plano, mas NUNCA reinicia sozinho: o app avisa e você escolhe a hora
@@ -11,7 +12,7 @@ const EVERY_MS = 4 * 60 * 60_000
  * não caem no meio do caminho.
  */
 export class Updater {
-  private state: UpdateState = { phase: 'idle', current: app.getVersion() }
+  private state: UpdateState = { phase: 'idle', current: app.getVersion(), kind: installKind() }
   private timer: NodeJS.Timeout | null = null
 
   constructor(private notify: (s: UpdateState) => void) {}
@@ -30,12 +31,19 @@ export class Updater {
       this.set({ phase: 'disabled', message: 'Atualização automática só no app instalado.' })
       return
     }
-    autoUpdater.autoDownload = true
-    autoUpdater.autoInstallOnAppQuit = true
+    // No .deb o instalador embutido baixa o pacote inteiro e depende do pkexec para pedir a senha (às vezes nem aparece):
+    // lá você escolhe entre baixar pelo app ou atualizar pelo terminal (mais rápido)
+    const deb = this.state.kind === 'deb'
+    autoUpdater.autoDownload = !deb
+    autoUpdater.autoInstallOnAppQuit = !deb
     autoUpdater.on('checking-for-update', () => this.set({ phase: 'checking', message: undefined }))
-    autoUpdater.on('update-available', (i) => this.set({ phase: 'downloading', version: i.version, percent: 0 }))
+    autoUpdater.on('update-available', (i) =>
+      this.set({ phase: deb ? 'available' : 'downloading', version: i.version, percent: 0, speed: undefined, transferred: 0, total: undefined, checkedAt: Date.now() })
+    )
     autoUpdater.on('update-not-available', () => this.set({ phase: 'none', checkedAt: Date.now() }))
-    autoUpdater.on('download-progress', (p) => this.set({ phase: 'downloading', percent: Math.round(p.percent) }))
+    autoUpdater.on('download-progress', (p) =>
+      this.set({ phase: 'downloading', percent: Math.round(p.percent), speed: p.bytesPerSecond, total: p.total, transferred: p.transferred })
+    )
     autoUpdater.on('update-downloaded', (i) => this.set({ phase: 'ready', version: i.version, checkedAt: Date.now() }))
     autoUpdater.on('error', (err) => this.set({ phase: 'error', message: friendly(err), checkedAt: Date.now() }))
     setTimeout(() => void this.check(), 15_000)
@@ -49,6 +57,24 @@ export class Updater {
     } catch (err) {
       this.set({ phase: 'error', message: friendly(err), checkedAt: Date.now() })
     }
+  }
+
+  /** Baixa pelo app (no .deb não começa sozinho) */
+  async download(): Promise<void> {
+    if (this.state.phase !== 'available') return
+    this.set({ phase: 'downloading', percent: 0 })
+    try {
+      await autoUpdater.downloadUpdate()
+    } catch (err) {
+      this.set({ phase: 'error', message: friendly(err), checkedAt: Date.now() })
+    }
+  }
+
+  /** Ubuntu (.deb): baixa e instala pelo terminal, com a barra de progresso e a senha à vista */
+  viaTerminal(): OpResult {
+    if (process.platform !== 'linux') return { ok: false, message: 'Só no Linux.' }
+    if (this.state.kind === 'appimage') return { ok: false, message: 'No AppImage o app se atualiza sozinho (só baixa o que mudou).' }
+    return openSystemTerminal(app.getPath('home'), undefined, debUpdateScript(this.state.version))
   }
 
   /** Fecha o app e instala (o before-quit encerra Vigia, Remote Control e projetos) */

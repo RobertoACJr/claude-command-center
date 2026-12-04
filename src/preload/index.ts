@@ -44,6 +44,8 @@ const api: CommandCenterApi = {
   onUpdateState: (cb) => subscribe<UpdateState>('update:state', cb),
   checkForUpdates: () => ipcRenderer.invoke('update:check'),
   installUpdate: () => ipcRenderer.invoke('update:install'),
+  downloadUpdate: () => ipcRenderer.invoke('update:download'),
+  updateViaTerminal: () => ipcRenderer.invoke('update:terminal'),
   exportConfig: () => ipcRenderer.invoke('config:export'),
   importConfig: () => ipcRenderer.invoke('config:import'),
 
