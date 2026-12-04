@@ -1,4 +1,6 @@
-# Gera os instaladores em máquinas Windows e Ubuntu do GitHub e publica na página de Releases.
+# Gera os instaladores em máquinas Windows, Ubuntu e Mac do GitHub e publica na página de Releases.
+# O Mac roda num job à parte: as máquinas Mac do GitHub às vezes demoram para aparecer, então a Release sai com
+# Linux e Windows e o .dmg é anexado nela quando o build do Mac termina.
 #
 # - Push na main: gera e testa. Se a versão do package.json ainda não tem Release (ex: subiu de 0.7.0 para 0.8.0),
 #   cria a Release v<versão> sozinha com os instaladores. Se já existe, só gera os artefatos.
@@ -38,11 +40,7 @@ jobs:
               release/*/*.exe
               release/*/*.exe.blockmap
               release/*/latest.yml
-          # Mac (runner Apple Silicon): gera o .dmg de arm64 e o de Intel
-          - os: macos-latest
-            script: build:mac
-            files: |
-              release/*/*.dmg
+
     steps:
       - uses: actions/checkout@v5
 
@@ -136,3 +134,70 @@ jobs:
             --target "$GITHUB_SHA" \
             --title "Claude Command Center $TAG" \
             --generate-notes
+
+  build-mac:
+    name: Build macOS
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+
+      - name: Instalar dependências
+        run: npm install --no-audit --no-fund
+
+      # .dmg de Apple Silicon (M1/M2/M3/M4) e de Intel, com assinatura ad-hoc
+      - name: Gerar instalador
+        run: npm run build:mac
+
+      - name: Guardar artefatos
+        uses: actions/upload-artifact@v6
+        with:
+          name: instaladores-macos
+          path: release/*/*.dmg
+          if-no-files-found: error
+
+  publish-mac:
+    name: Anexar o .dmg na Release
+    needs: [build-mac, publish]
+    # Roda mesmo se a publicação do Linux/Windows foi pulada (Release já existia), mas só anexa se ainda não houver .dmg
+    if: always() && needs.build-mac.result == 'success' && github.event_name != 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Ver se a Release precisa do .dmg
+        id: tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then v="${GITHUB_REF#refs/tags/}"; else v="v$(node -p "require('./package.json').version")"; fi
+          echo "name=$v" >> "$GITHUB_OUTPUT"
+          if ! gh release view "$v" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            echo "Release $v não existe (a publicação falhou?): nada a anexar."; echo "go=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          if gh release view "$v" --repo "$GITHUB_REPOSITORY" --json assets -q '.assets[].name' | grep -q '\.dmg$'; then
+            echo "Release $v já tem o .dmg."; echo "go=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "go=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Baixar o .dmg
+        if: steps.tag.outputs.go == 'true'
+        uses: actions/download-artifact@v7
+        with:
+          name: instaladores-macos
+          path: dist-mac
+
+      - name: Anexar
+        if: steps.tag.outputs.go == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.tag.outputs.name }}
+        run: |
+          mapfile -t files < <(find dist-mac -type f -name '*.dmg' | sort)
+          printf '  %s\n' "${files[@]}"
+          gh release upload "$TAG" "${files[@]}" --repo "$GITHUB_REPOSITORY"
