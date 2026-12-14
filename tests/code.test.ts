@@ -223,3 +223,26 @@ test('mandar para testes: junta a branch do card na de testes do remoto, sem mex
   // De novo: nada a juntar
   assert.match((await mergeIntoTestBranch(p, 'WEB-1')).message, /já tem tudo/)
 })
+
+test('histórico: commits com "sem push" e arquivos de um commit', async () => {
+  const { gitLog, commitSummary, diffFile } = await import('../src/main/diff')
+  const { work } = makeRepo()
+  const p = project(work)
+  writeFileSync(join(work, 'x.txt'), 'x\n')
+  sh(work, 'add', '.')
+  sh(work, 'commit', '-qm', 'adiciona x')
+  const l = await gitLog(p)
+  assert.equal(l.ok, true)
+  assert.deepEqual(l.entries!.map((e) => [e.subject, e.pushed]), [
+    ['adiciona x', false],
+    ['base', true]
+  ])
+  const c = await commitSummary(p, l.entries![0].hash)
+  assert.deepEqual(c.files.map((f) => [f.status, f.path]), [['A', 'x.txt']])
+  const t = await diffFile(p, c.files[0], c.ref, c.to)
+  assert.match(t.text, /\+x/)
+  // Primeiro commit (sem pai) também abre
+  const first = await commitSummary(p, l.entries![1].hash)
+  assert.deepEqual(first.files.map((f) => f.path), ['app.txt'])
+  assert.equal((await commitSummary(p, '--output=x')).ok, false)
+})

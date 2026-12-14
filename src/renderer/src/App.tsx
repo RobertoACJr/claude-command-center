@@ -82,7 +82,8 @@ import {
   projectValues,
   resolveTargetPath,
   shortPath,
-  uid
+  uid,
+  cn
 } from './lib/utils'
 
 type Confirm = { kind: 'project'; item: Project } | { kind: 'script'; item: Script } | null
@@ -123,7 +124,7 @@ export default function App() {
   const [dailyOpen, setDailyOpen] = useState(false)
   // Atualizando pelo terminal: mostra o botão de reiniciar
   const [termUpdate, setTermUpdate] = useState(false)
-  const [diffFor, setDiffFor] = useState<{ projectId: string; mode: 'local' | 'base'; key?: string; title?: string } | null>(null)
+  const [diffFor, setDiffFor] = useState<{ projectId: string; mode: 'local' | 'base' | 'log'; key?: string; title?: string } | null>(null)
   const [shotsProject, setShotsProject] = useState<Project | null>(null)
   useEffect(() => {
     window.api.queue().then(setQueueState)
@@ -160,6 +161,7 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKey)
   }, [])
   const [toast, setToast] = useState<string | null>(null)
+  const [toastOk, setToastOk] = useState(false)
   const [update, setUpdate] = useState<UpdateState | null>(null)
   /** Pedidos de permissão do Claude esperando resposta */
   const [approvalQueue, setApprovalQueue] = useState<ApprovalRequest[]>([])
@@ -199,10 +201,12 @@ export default function App() {
 
   const log = useCallback((kind: LineKind, text: string, tab = 'system') => append(tab, [{ kind, text }]), [append])
 
+  /** Aviso no canto: vermelho para erro, roxo para "deu certo" (ex: commit feito) */
   const showToast = useCallback(
-    (msg: string) => {
+    (msg: string, ok = false) => {
       setToast(msg)
-      log('error', msg)
+      setToastOk(ok)
+      log(ok ? 'success' : 'error', msg)
       setTimeout(() => setToast((t) => (t === msg ? null : t)), 5000)
     },
     [log]
@@ -780,7 +784,7 @@ export default function App() {
           onOpenDemand={(d) => setDemandOpen({ id: d.id })}
           gitInfos={gitInfos}
           onOpenShots={setShotsProject}
-          onGitDiff={(p) => setDiffFor({ projectId: p.id, mode: 'local' })}
+          onGitDiff={(p, mode) => setDiffFor({ projectId: p.id, mode: mode ?? 'local' })}
           onGitResult={(r) => {
             if (!r.ok) showToast(r.message)
             else log('success', `[Git] ${r.message}`)
@@ -855,7 +859,13 @@ export default function App() {
       />
 
       {toast && (
-        <div className="animate-modal fixed right-4 bottom-20 z-[70] max-w-sm rounded-xl border border-red-500/40 bg-card px-4 py-3 text-sm text-red-200 shadow-2xl">
+        <div
+          className={cn(
+            'animate-modal fixed right-4 bottom-20 z-[70] max-w-sm rounded-xl border bg-card px-4 py-3 text-sm shadow-2xl',
+            toastOk ? 'border-violet/50 text-zinc-100' : 'border-red-500/40 text-red-200'
+          )}
+        >
+          {toastOk ? '✓ ' : ''}
           {toast}
         </div>
       )}
@@ -898,10 +908,10 @@ export default function App() {
         demandKey={diffFor?.key}
         demandTitle={diffFor?.title}
         onClose={() => setDiffFor(null)}
-        onResult={(r) => showToast(r.message)}
+        onResult={(r) => showToast(r.message, r.ok)}
       />
       <DailyModal open={dailyOpen} onClose={() => setDailyOpen(false)} />
-      <WorklogModal onResult={(r) => showToast(r.message)} />
+      <WorklogModal onResult={(r) => showToast(r.message, r.ok)} />
       <BranchJourneyPrompt branches={branches} demands={demands} />
       <ShotsModal project={shotsProject} onClose={() => setShotsProject(null)} />
       <QueueModal

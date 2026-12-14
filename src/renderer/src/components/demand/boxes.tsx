@@ -287,7 +287,22 @@ export function PrBox({ d, onResult }: { d: Demand; onResult: (r: OpResult) => v
   const [draft, setDraft] = useState<PrDraft | null>(null)
   const [title, setTitle] = useState('')
   const [body, setBody] = useState('')
-  const [asDraft, setAsDraft] = useState(true)
+  // Lembra a última escolha neste PC (padrão: PR normal, pronto para revisão)
+  const [asDraft, setAsDraftState] = useState(() => {
+    try {
+      return localStorage.getItem('helice.prDraft') === '1'
+    } catch {
+      return false
+    }
+  })
+  const setAsDraft = (v: boolean) => {
+    setAsDraftState(v)
+    try {
+      localStorage.setItem('helice.prDraft', v ? '1' : '0')
+    } catch {
+      /* só não lembra */
+    }
+  }
   const [sending, setSending] = useState(false)
   const start = async () => {
     const p = await window.api.demandPrDraft(d.id)
@@ -319,7 +334,8 @@ export function PrBox({ d, onResult }: { d: Demand; onResult: (r: OpResult) => v
           <textarea rows={10} className={areaCls + ' font-mono'} value={body} onChange={(e) => setBody(e.target.value)} />
           <div className="flex flex-wrap items-center justify-between gap-2">
             <label className="flex cursor-pointer items-center gap-2 text-xs text-zinc-300">
-              <input type="checkbox" checked={asDraft} onChange={(e) => setAsDraft(e.target.checked)} /> Abrir como rascunho (draft)
+              <input type="checkbox" checked={asDraft} onChange={(e) => setAsDraft(e.target.checked)} data-testid="pr-draft" /> Abrir como rascunho (draft)
+              <span className="text-zinc-500">{asDraft ? '· ninguém é chamado para revisar ainda' : '· já pronto para revisão'}</span>
             </label>
             <div className="flex gap-2">
               <Button size="sm" onClick={() => setOpen(false)}>
@@ -330,7 +346,7 @@ export function PrBox({ d, onResult }: { d: Demand; onResult: (r: OpResult) => v
                 variant="primary"
                 disabled={sending || !title.trim()}
                 onClick={async () => {
-                  if (!confirm(`Enviar a branch ${d.key} (git push) e abrir o PR contra ${draft?.base ?? 'a principal'}?`)) return
+                  if (!confirm(`Enviar a branch ${d.key} (git push) e abrir o PR${asDraft ? ' como rascunho' : ''} contra ${draft?.base ?? 'a principal'}?`)) return
                   setSending(true)
                   const r = await window.api.demandCreatePr(d.id, { title, body, draft: asDraft })
                   setSending(false)
@@ -338,7 +354,7 @@ export function PrBox({ d, onResult }: { d: Demand; onResult: (r: OpResult) => v
                   if (r.ok) setOpen(false)
                 }}
               >
-                {sending ? <Loader2 size={12} className="animate-spin" /> : <GitPullRequest size={12} />} Enviar e abrir PR
+                {sending ? <Loader2 size={12} className="animate-spin" /> : <GitPullRequest size={12} />} {asDraft ? 'Enviar e abrir rascunho' : 'Enviar e abrir PR'}
               </Button>
             </div>
           </div>

@@ -317,12 +317,28 @@ export interface DiffFile {
 export interface DiffSummary {
   ok: boolean
   message?: string
-  /** local = pasta × último commit · base = pasta × onde a branch saiu da principal */
-  mode: 'local' | 'base'
+  /** local = pasta × último commit · base = pasta × onde a branch saiu da principal · commit = um commit do histórico */
+  mode: 'local' | 'base' | 'commit'
   ref: string
+  /** Modo commit: o próprio commit (o diff é ref → to) */
+  to?: string
   refLabel: string
   branch: string | null
   files: DiffFile[]
+}
+
+/** Um commit do histórico (tela de mudanças → Histórico) */
+export interface GitLogEntry {
+  hash: string
+  short: string
+  author: string
+  /** "há 2 horas" */
+  when: string
+  at: number
+  subject: string
+  /** Já está no remoto (false = só no seu PC, falta push) */
+  pushed: boolean
+  merge: boolean
 }
 
 export interface DiffText {
@@ -1246,7 +1262,11 @@ export interface CommandCenterApi {
   callTest(): Promise<OpResult>
   /** Mudanças do projeto (tela de mudanças) */
   diffSummary(projectId: string, mode: 'local' | 'base'): Promise<DiffSummary>
-  diffFile(projectId: string, file: DiffFile, ref: string): Promise<DiffText>
+  diffFile(projectId: string, file: DiffFile, ref: string, to?: string): Promise<DiffText>
+  /** Histórico da branch atual (últimos commits) */
+  gitLog(projectId: string): Promise<OpResult & { entries?: GitLogEntry[]; branch?: string }>
+  /** Arquivos de um commit do histórico */
+  commitSummary(projectId: string, hash: string): Promise<DiffSummary>
   /** Commit dos arquivos marcados (mensagem com o número do card, se for demanda) */
   commitFiles(projectId: string, files: string[], message: string, demandKey?: string): Promise<OpResult>
   /** A IA sugere a mensagem do commit a partir do diff */

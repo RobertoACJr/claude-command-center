@@ -39,7 +39,7 @@ export function ProjectsPanel({
   onOpenDemand: (d: Demand) => void
   onNewDemand: (projectId: string, preset?: Partial<Pick<Demand, 'key' | 'title' | 'noCard'>>) => void
   gitInfos: Record<string, GitInfo | null | undefined>
-  onGitDiff: (p: Project) => void
+  onGitDiff: (p: Project, mode?: 'local' | 'log') => void
   onGitResult: (r: OpResult) => void
   projects: Project[]
   /** Todos os scripts; o card mostra os que pertencem ao projeto */
@@ -359,7 +359,7 @@ function ProjectCard({
   onOpenDemand: (d: Demand) => void
   onNewDemand: (projectId: string, preset?: Partial<Pick<Demand, 'key' | 'title' | 'noCard'>>) => void
   git: GitInfo | null | undefined
-  onGitDiff: (p: Project) => void
+  onGitDiff: (p: Project, mode?: 'local' | 'log') => void
   onGitResult: (r: OpResult) => void
   onOpenShots: (p: Project) => void
   p: Project
@@ -557,7 +557,7 @@ function ProjectCard({
             defina a pasta neste PC
           </span>
         )}
-        <GitMenu p={p} branch={branch} git={git} onDiff={() => onGitDiff(p)} onResult={onGitResult} />
+        <GitMenu p={p} branch={branch} git={git} onDiff={() => onGitDiff(p)} onLog={() => onGitDiff(p, 'log')} onResult={onGitResult} />
         {git && git.changed > 0 && (
           <button
             type="button"
@@ -572,14 +572,16 @@ function ProjectCard({
           </button>
         )}
         {git && (git.ahead > 0 || git.behind > 0) && (
-          <span
-            title={`${git.ahead} commit(s) seu(s) sem push · ${git.behind} commit(s) novo(s) no remoto (${git.upstream})`}
-            className="rounded-md border border-sky-500/40 px-1.5 py-0.5 font-mono text-[11px] text-sky-300"
+          <button
+            type="button"
+            onClick={() => onGitDiff(p, 'log')}
+            title={`${git.ahead} commit(s) seu(s) sem push · ${git.behind} commit(s) novo(s) no remoto (${git.upstream}). Clique para ver o histórico`}
+            className="cursor-pointer rounded-md border border-sky-500/40 px-1.5 py-0.5 font-mono text-[11px] text-sky-300 hover:bg-white/5"
           >
             {git.ahead > 0 && `↑${git.ahead}`}
             {git.ahead > 0 && git.behind > 0 && ' '}
             {git.behind > 0 && `↓${git.behind}`}
-          </span>
+          </button>
         )}
         {git && !git.upstream && git.branch && git.branch !== git.base && git.branch !== '(detached)' && (
           <span title="Esta branch ainda não existe no remoto" className="rounded-md border border-line px-1.5 py-0.5 text-[11px] text-zinc-500">
@@ -800,12 +802,15 @@ function GitMenu({
   branch,
   git,
   onDiff,
+  onLog,
   onResult
 }: {
   p: Project
   branch: string | null | undefined
   git: GitInfo | null | undefined
   onDiff: () => void
+  /** Histórico de commits (tela de mudanças → Histórico) */
+  onLog: () => void
   onResult: (r: OpResult) => void
 }) {
   const [open, setOpen] = useState(false)
@@ -867,6 +872,16 @@ function GitMenu({
             }}
           >
             ± Ver mudanças ({git.changed} alterado{git.changed === 1 ? '' : 's'})
+          </button>
+          <button
+            type="button"
+            className="block w-full cursor-pointer px-3 py-2 text-left text-zinc-200 hover:bg-white/5"
+            onClick={() => {
+              setOpen(false)
+              onLog()
+            }}
+          >
+            ☰ Histórico de commits {git.ahead ? `(${git.ahead} sem push)` : ''}
           </button>
           <div className="border-t border-line px-3 pt-2 pb-1 text-[10px] uppercase tracking-wide text-zinc-600">Trocar de branch</div>
           <div className="max-h-48 overflow-y-auto pb-1">

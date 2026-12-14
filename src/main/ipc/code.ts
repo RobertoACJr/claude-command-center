@@ -2,7 +2,7 @@ import { ipcMain } from 'electron'
 import type { AppConfig, DiffFile, OpResult } from '../../shared/types'
 import { callMe } from '../callmebot'
 import { commitFiles, pushCurrent, suggestMessage } from '../commit'
-import { diffFile, diffSummary } from '../diff'
+import { commitSummary, diffFile, diffSummary, gitLog } from '../diff'
 import { detectEditors, openInEditor } from '../editor'
 
 /** Tela de mudanças (diff), "Abrir no editor", rascunhos do Vigia e teste da ligação */
@@ -15,10 +15,19 @@ export function registerCodeIpc(d: { config: () => AppConfig; sendDraft: (alertI
     if (!p?.path) return { ok: false, message: 'Projeto sem pasta.', mode, ref: '', refLabel: '', branch: null, files: [] }
     return diffSummary(p, mode === 'base' ? 'base' : 'local')
   })
-  ipcMain.handle('diff:file', async (_e, id: string, file: DiffFile, ref: string) => {
+  ipcMain.handle('diff:file', async (_e, id: string, file: DiffFile, ref: string, to?: string) => {
     const p = project(String(id))
     if (!p?.path) return { text: '', binary: false, truncated: false, error: 'Projeto sem pasta.' }
-    return diffFile(p, file, String(ref))
+    return diffFile(p, file, String(ref), typeof to === 'string' && to ? to : undefined)
+  })
+  ipcMain.handle('diff:log', async (_e, id: string) => {
+    const p = project(String(id))
+    return p?.path ? gitLog(p) : { ok: false, message: 'Projeto sem pasta.' }
+  })
+  ipcMain.handle('diff:commit', async (_e, id: string, hash: string) => {
+    const p = project(String(id))
+    if (!p?.path) return { ok: false, message: 'Projeto sem pasta.', mode: 'commit', ref: '', refLabel: '', branch: null, files: [] }
+    return commitSummary(p, String(hash))
   })
   const files = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string').slice(0, 2000) : [])
   const key = (v: unknown) => (typeof v === 'string' && /^[A-Za-z][A-Za-z0-9_]*-\d+$/.test(v) ? v : undefined)

@@ -2,7 +2,7 @@
 // Clicar no número da linha abre o arquivo no editor, naquela linha.
 import { useEffect, useMemo, useState } from 'react'
 import { Check, Code2, FileDiff, Loader2, RefreshCw, Sparkles, GitCommitHorizontal, Upload } from 'lucide-react'
-import type { DiffFile, DiffSummary, DiffText, Project } from '@shared/types'
+import type { DiffFile, DiffSummary, DiffText, GitLogEntry, Project } from '@shared/types'
 import { parseUnified } from '@shared/diff'
 import { Button, Modal } from './ui'
 import { cn } from '../lib/utils'
@@ -31,10 +31,14 @@ export function DiffModal({
   project: Project | null
   open: boolean
   onClose: () => void
-  initialMode?: 'local' | 'base'
+  initialMode?: 'local' | 'base' | 'log'
   onResult: (r: { ok: boolean; message: string }) => void
 }) {
-  const [mode, setMode] = useState<'local' | 'base'>(initialMode)
+  const [mode, setMode] = useState<'local' | 'base' | 'log'>(initialMode)
+  // Histórico: lista de commits e o commit aberto
+  const [log, setLog] = useState<GitLogEntry[] | null>(null)
+  const [logBranch, setLogBranch] = useState('')
+  const [openCommit, setCommit] = useState<GitLogEntry | null>(null)
   const [sum, setSum] = useState<DiffSummary | null>(null)
   const [loading, setLoading] = useState(false)
   const [sel, setSel] = useState<string | null>(null)
@@ -49,14 +53,25 @@ export function DiffModal({
   const [ahead, setAhead] = useState(false)
 
   useEffect(() => {
-    if (open) setMode(initialMode)
+    if (open) {
+      setMode(initialMode)
+      setCommit(null)
+    }
   }, [open, initialMode])
 
   const load = async () => {
     if (!project) return
     setLoading(true)
     try {
-      const s = await window.api.diffSummary(project.id, mode)
+      if (mode === 'log' && !openCommit) {
+        const r = await window.api.gitLog(project.id)
+        setLog(r.entries ?? [])
+        setLogBranch(r.branch ?? '')
+        setSum(null)
+        if (!r.ok) onResult(r)
+        return
+      }
+      const s = mode === 'log' && openCommit ? await window.api.commitSummary(project.id, openCommit.hash) : await window.api.diffSummary(project.id, mode as 'local' | 'base')
       setSum(s)
       setSkip((cur) => new Set([...cur].filter((x) => s.files.some((f) => f.path === x))))
       setSel((cur) => (cur && s.files.some((f) => f.path === cur) ? cur : s.files[0]?.path ?? null))
@@ -66,7 +81,7 @@ export function DiffModal({
   }
   useEffect(() => {
     if (open) void load()
-  }, [open, mode, project?.id])
+  }, [open, mode, project?.id, openCommit?.hash])
 
   const file = sum?.files.find((f) => f.path === sel) ?? null
   useEffect(() => {
@@ -75,7 +90,7 @@ export function DiffModal({
     if (!open || !project || !file || !sum) return
     let alive = true
     setLoadingFile(true)
-    void window.api.diffFile(project.id, file, sum.ref).then((t) => {
+    void window.api.diffFile(project.id, file, sum.ref, sum.to).then((t) => {
       if (alive) {
         setText(t)
         setLoadingFile(false)
@@ -153,7 +168,8 @@ export function DiffModal({
           {(
             [
               ['local', 'Sem commit', 'O que mudou na pasta desde o último commit'],
-              ['base', 'Desde a base', 'Tudo o que a branch mudou desde que saiu da principal (o que vai no PR), com o que ainda não tem commit']
+              ['base', 'Desde a base', 'Tudo o que a branch mudou desde que saiu da principal (o que vai no PR), com o que ainda não tem commit'],
+              ['log', 'Histórico', 'Os commits da branch atual: clique num para ver o que ele mudou']
             ] as const
           ).map(([m, label, tip]) => (
             <button
@@ -162,7 +178,10 @@ export function DiffModal({
               role="radio"
               aria-checked={mode === m}
               title={tip}
-              onClick={() => setMode(m)}
+              onClick={() => {
+                setMode(m)
+                setCommit(null)
+              }}
               className={cn('cursor-pointer px-2.5 py-1', mode === m ? 'bg-violet/20 text-white' : 'text-zinc-400 hover:text-white')}
             >
               {label}
@@ -190,7 +209,55 @@ export function DiffModal({
         </span>
       </div>
 
-      {sum && !sum.ok ? (
+      {mode === 'log' && openCommit && (
+        <div className="flex items-center gap-2 rounded-lg border border-line bg-bg/40 px-3 py-1.5 text-xs" data-testid="commit-header">
+          <button type="button" onClick={() => setCommit(null)} className="cursor-pointer text-purple hover:underline">
+            ← Commits
+          </button>
+          <span className="font-mono text-zinc-400">{openCommit.short}</span>
+          <span className="min-w-0 flex-1 truncate text-zinc-100">{openCommit.subject}</span>
+          <span className="shrink-0 text-zinc-500">
+            {openCommit.author} · {openCommit.when}
+          </span>
+        </div>
+      )}
+      {mode === 'log' && !openCommit ? (
+        <ul className="max-h-[64vh] overflow-y-auto rounded-lg border border-line bg-bg/40 p-1" data-testid="git-log">
+          {log === null ? (
+            <li className="flex items-center gap-2 p-3 text-xs text-zinc-500">
+              <Loader2 size={12} className="animate-spin" /> Lendo o histórico…
+            </li>
+          ) : !log.length ? (
+            <li className="p-6 text-center text-xs text-zinc-500">Nenhum commit ainda.</li>
+          ) : (
+            <>
+              <li className="px-2 py-1 text-[11px] text-zinc-500">
+                Branch <span className="font-mono text-zinc-300">{logBranch}</span> · {log.filter((x) => !x.pushed).length} sem push
+              </li>
+              {log.map((c) => (
+                <li key={c.hash}>
+                  <button
+                    type="button"
+                    onClick={() => setCommit(c)}
+                    className="flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs hover:bg-white/5"
+                    title={`${c.hash}\n${new Date(c.at).toLocaleString('pt-BR')}`}
+                  >
+                    <span
+                      className={cn('h-2 w-2 shrink-0 rounded-full', c.pushed ? 'bg-zinc-600' : 'bg-purple')}
+                      title={c.pushed ? 'Já está no remoto' : 'Só no seu PC (falta push)'}
+                    />
+                    <span className="w-16 shrink-0 font-mono text-[11px] text-zinc-500">{c.short}</span>
+                    <span className={cn('min-w-0 flex-1 truncate', c.merge ? 'text-zinc-500' : 'text-zinc-200')}>{c.subject}</span>
+                    {!c.pushed && <span className="shrink-0 rounded bg-violet/15 px-1.5 text-[10px] text-purple">sem push</span>}
+                    <span className="w-28 shrink-0 truncate text-right text-[11px] text-zinc-500">{c.author}</span>
+                    <span className="w-24 shrink-0 text-right text-[11px] text-zinc-600">{c.when}</span>
+                  </button>
+                </li>
+              ))}
+            </>
+          )}
+        </ul>
+      ) : sum && !sum.ok ? (
         <div className="rounded-lg border border-line p-6 text-center text-sm text-zinc-400">{sum.message}</div>
       ) : sum && !sum.files.length ? (
         <div className="rounded-lg border border-dashed border-line p-10 text-center text-sm text-zinc-500">
@@ -328,7 +395,7 @@ export function DiffModal({
       )}
 
       {/* Commit: só no modo "Sem commit" (é o que ainda não foi guardado) */}
-      {sum?.ok && (
+      {sum?.ok && mode !== 'log' && (
         <div className="mt-3 rounded-lg border border-line bg-bg/40 p-2.5" data-testid="commit-box">
           {mode === 'local' ? (
             sum.files.length ? (
