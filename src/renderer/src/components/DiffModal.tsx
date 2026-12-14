@@ -1,7 +1,7 @@
 // Tela de mudanças: arquivos alterados à esquerda e o diff à direita, sem abrir o editor.
 // Clicar no número da linha abre o arquivo no editor, naquela linha.
 import { useEffect, useMemo, useState } from 'react'
-import { Check, Code2, FileDiff, Loader2, RefreshCw } from 'lucide-react'
+import { Check, Code2, FileDiff, Loader2, RefreshCw, Sparkles, GitCommitHorizontal, Upload } from 'lucide-react'
 import type { DiffFile, DiffSummary, DiffText, Project } from '@shared/types'
 import { parseUnified } from '@shared/diff'
 import { Button, Modal } from './ui'
@@ -21,8 +21,13 @@ export function DiffModal({
   open,
   onClose,
   initialMode = 'local',
-  onResult
+  onResult,
+  demandKey,
+  demandTitle
 }: {
+  /** Aberto de uma demanda: a mensagem do commit leva o número do card */
+  demandKey?: string
+  demandTitle?: string
   project: Project | null
   open: boolean
   onClose: () => void
@@ -37,6 +42,11 @@ export function DiffModal({
   const [loadingFile, setLoadingFile] = useState(false)
   const [viewed, setViewed] = useState<Set<string>>(new Set())
   const [all, setAll] = useState(false)
+  // Arquivos que entram no commit (começa com todos)
+  const [skip, setSkip] = useState<Set<string>>(new Set())
+  const [msg, setMsg] = useState('')
+  const [busy, setBusy] = useState<'' | 'suggest' | 'commit' | 'push'>('')
+  const [ahead, setAhead] = useState(false)
 
   useEffect(() => {
     if (open) setMode(initialMode)
@@ -48,6 +58,7 @@ export function DiffModal({
     try {
       const s = await window.api.diffSummary(project.id, mode)
       setSum(s)
+      setSkip((cur) => new Set([...cur].filter((x) => s.files.some((f) => f.path === x))))
       setSel((cur) => (cur && s.files.some((f) => f.path === cur) ? cur : s.files[0]?.path ?? null))
     } finally {
       setLoading(false)
@@ -94,6 +105,45 @@ export function DiffModal({
     if (!r.ok) onResult(r)
   }
   const seen = sum ? sum.files.filter((f) => viewed.has(key(f))).length : 0
+  // O commit leva os marcados (renomeado: o nome antigo vai junto, para registrar a saída)
+  const picked = (sum?.files ?? []).filter((f) => !skip.has(f.path))
+  const pickedPaths = picked.flatMap((f) => (f.oldPath ? [f.oldPath, f.path] : [f.path]))
+  const canCommit = mode === 'local' && !!sum?.ok && picked.length > 0
+  const suggest = async () => {
+    if (!project) return
+    setBusy('suggest')
+    const r = await window.api.commitSuggest(project.id, pickedPaths, demandKey, demandTitle)
+    setBusy('')
+    if (r.ok && r.text) setMsg(r.text)
+    else onResult(r)
+  }
+  const commit = async (andPush: boolean) => {
+    if (!project) return
+    setBusy('commit')
+    const r = await window.api.commitFiles(project.id, pickedPaths, msg, demandKey)
+    if (!r.ok) {
+      setBusy('')
+      return onResult(r)
+    }
+    setMsg('')
+    setAhead(true)
+    if (andPush) {
+      setBusy('push')
+      const p = await window.api.pushBranch(project.id)
+      onResult({ ok: p.ok, message: p.ok ? `${r.message} · ${p.message}` : `${r.message}, mas ${p.message.charAt(0).toLowerCase()}${p.message.slice(1)}` })
+      if (p.ok) setAhead(false)
+    } else onResult(r)
+    setBusy('')
+    void load()
+  }
+  const push = async () => {
+    if (!project) return
+    setBusy('push')
+    const p = await window.api.pushBranch(project.id)
+    setBusy('')
+    onResult(p)
+    if (p.ok) setAhead(false)
+  }
   const shown = all ? lines : lines.slice(0, MAX_LINES)
 
   return (
@@ -164,6 +214,23 @@ export function DiffModal({
                     onClick={() => setSel(f.path)}
                     title={f.oldPath ? `${f.oldPath} → ${f.path}` : f.path}
                   >
+                    {mode === 'local' && (
+                      <input
+                        type="checkbox"
+                        checked={!skip.has(f.path)}
+                        title="Entra no commit"
+                        onClick={(e) => e.stopPropagation()}
+                        onChange={(e) =>
+                          setSkip((cur) => {
+                            const n = new Set(cur)
+                            if (e.target.checked) n.delete(f.path)
+                            else n.add(f.path)
+                            return n
+                          })
+                        }
+                        className="shrink-0 cursor-pointer accent-violet-500"
+                      />
+                    )}
                     <span className={cn('w-3 shrink-0 font-mono text-[11px]', st.cls)} title={st.tip}>
                       {st.label}
                     </span>
@@ -257,6 +324,46 @@ export function DiffModal({
             )}
             {text?.truncated && <div className="p-3 font-sans text-[11px] text-zinc-500">Diff muito grande: mostrei o começo. Abra no editor para ver o resto.</div>}
           </div>
+        </div>
+      )}
+
+      {/* Commit: só no modo "Sem commit" (é o que ainda não foi guardado) */}
+      {sum?.ok && (
+        <div className="mt-3 rounded-lg border border-line bg-bg/40 p-2.5" data-testid="commit-box">
+          {mode === 'local' ? (
+            sum.files.length ? (
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-start">
+                <textarea
+                  rows={2}
+                  value={msg}
+                  onChange={(e) => setMsg(e.target.value)}
+                  placeholder={`Mensagem do commit${demandKey && !demandKey.startsWith('ESTUDO-') ? ` (o ${demandKey} entra no começo sozinho)` : ''}`}
+                  className="min-w-0 flex-1 resize-y rounded-lg border border-line bg-bg px-2.5 py-1.5 text-xs text-zinc-200 outline-none focus:border-violet/60"
+                  data-testid="commit-message"
+                />
+                <div className="flex shrink-0 flex-wrap gap-1.5">
+                  <Button size="sm" disabled={!!busy || !picked.length} onClick={() => void suggest()} title="A IA lê o diff dos arquivos marcados e escreve a mensagem (no estilo dos commits do projeto)">
+                    {busy === 'suggest' ? <Loader2 size={12} className="animate-spin" /> : <Sparkles size={12} />} Sugerir
+                  </Button>
+                  <Button size="sm" variant="primary" disabled={!!busy || !canCommit || !msg.trim()} onClick={() => void commit(false)} data-testid="commit-do">
+                    {busy === 'commit' ? <Loader2 size={12} className="animate-spin" /> : <GitCommitHorizontal size={12} />} Commit ({picked.length})
+                  </Button>
+                  <Button size="sm" disabled={!!busy || !canCommit || !msg.trim()} onClick={() => void commit(true)} title="Faz o commit e já envia a branch para o remoto">
+                    <Upload size={12} /> Commit e push
+                  </Button>
+                </div>
+              </div>
+            ) : (
+              <div className="flex items-center justify-between gap-2 text-xs text-zinc-500">
+                <span>Nada sem commit.{ahead ? ' Seu commit ainda não foi enviado.' : ''}</span>
+                <Button size="sm" disabled={!!busy} onClick={() => void push()} title="Envia a branch atual para o remoto">
+                  {busy === 'push' ? <Loader2 size={12} className="animate-spin" /> : <Upload size={12} />} Push
+                </Button>
+              </div>
+            )
+          ) : (
+            <div className="text-xs text-zinc-500">Para fazer commit, volte para "Sem commit" (lá ficam só as mudanças que ainda não foram guardadas).</div>
+          )}
         </div>
       )}
     </Modal>

@@ -1245,6 +1245,12 @@ export interface CommandCenterApi {
   /** Mudanças do projeto (tela de mudanças) */
   diffSummary(projectId: string, mode: 'local' | 'base'): Promise<DiffSummary>
   diffFile(projectId: string, file: DiffFile, ref: string): Promise<DiffText>
+  /** Commit dos arquivos marcados (mensagem com o número do card, se for demanda) */
+  commitFiles(projectId: string, files: string[], message: string, demandKey?: string): Promise<OpResult>
+  /** A IA sugere a mensagem do commit a partir do diff */
+  commitSuggest(projectId: string, files: string[], demandKey?: string, title?: string): Promise<OpResult & { text?: string }>
+  /** Push da branch atual */
+  pushBranch(projectId: string): Promise<OpResult>
   /** Editores encontrados neste PC */
   editors(): Promise<EditorInfo[]>
   /** Abre o projeto (ou um arquivo dele, na linha) no editor */

@@ -1,27 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import {
-  CheckCircle2,
-  ClipboardList,
-  Download,
-  ExternalLink,
-  GitBranch,
-  GitMerge,
-  Copy,
-  Lightbulb,
-  MessageSquare,
-  GitPullRequest,
-  ListTodo,
-  Loader2,
-  MessageSquarePlus,
-  PenLine,
-  Play,
-  RotateCcw,
-  Search,
-  Send,
-  Square,
-  SquareTerminal,
-  Trash2
-} from 'lucide-react'
+import { CheckCircle2, ClipboardList, Download, ExternalLink, GitBranch, GitMerge, Copy, Lightbulb, MessageSquare, GitPullRequest, ListTodo, Loader2, MessageSquarePlus, PenLine, Play, RotateCcw, Search, Send, Square, SquareTerminal, Trash2, GitCommitHorizontal } from 'lucide-react'
 import type { Demand, DemandAi, DemandBusy, DemandQueueCopy, DemandStatus, GitInfo, OpResult, PrComment, PrDraft, Project, ReviewAi } from '@shared/types'
 import { looksLikeRule } from '@shared/text'
 import { ShotsView } from '../ShotsView'
@@ -73,6 +51,14 @@ export function DevTab(props: DemandTabProps) {
                     {git.changed > 0 && <span className="text-amber-300"> Agora há {git.changed} alterado(s) sem commit.</span>}
                   </span>
                 </div>
+                {git.changed > 0 && props.onCommit && (
+                  <div className="flex items-center justify-between gap-2 rounded-lg border border-violet/30 bg-violet/5 px-2.5 py-1.5 text-xs" data-testid="demand-commit">
+                    <span className="text-zinc-300">{git.changed} arquivo(s) sem commit na branch {currentBranch ?? d.key}.</span>
+                    <Button size="sm" variant="primary" onClick={props.onCommit}>
+                      <GitCommitHorizontal size={12} /> Ver e fazer commit
+                    </Button>
+                  </div>
+                )}
                 {conflicts.length > 0 && (
                   <div className="rounded-lg border border-red-500/30 bg-red-500/5 p-2 text-xs text-red-200">
                     Conflito em: {conflicts.join(', ')}

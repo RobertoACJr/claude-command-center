@@ -179,3 +179,23 @@ test('estudo sem card ganha ESTUDO-n', async () => {
   assert.equal(nextStudyKey([]), 'ESTUDO-1')
   assert.equal(nextStudyKey([{ key: 'WEB-3' }, { key: 'ESTUDO-2' }, { key: 'ESTUDO-7' }]), 'ESTUDO-8')
 })
+
+test('commit pelo app: só os arquivos marcados, mensagem com o card', async () => {
+  const { commitFiles, normalizeMessage, suggestPrompt } = await import('../src/main/commit')
+  assert.equal(normalizeMessage('  Ajusta a tela  ', 'WEB-12'), 'WEB-12: Ajusta a tela')
+  assert.equal(normalizeMessage('WEB-12 ajusta a tela', 'WEB-12'), 'WEB-12 ajusta a tela')
+  assert.equal(normalizeMessage('Mensagem: corrige login', 'ESTUDO-2'), 'corrige login')
+  assert.equal(normalizeMessage('```\ncorrige\n```'), 'corrige')
+  assert.match(suggestPrompt('diff', ['feat: x'], 'WEB-1', 'Tela'), /WEB-1 \(Tela\)/)
+  const { work } = makeRepo()
+  const p = project(work)
+  writeFileSync(join(work, 'a.txt'), 'a\n')
+  writeFileSync(join(work, 'b.txt'), 'b\n')
+  assert.equal((await commitFiles(p, [], 'x')).ok, false)
+  assert.equal((await commitFiles(p, ['../fora'], 'x')).ok, false)
+  const r = await commitFiles(p, ['a.txt'], 'adiciona a', 'WEB-7')
+  assert.equal(r.ok, true, r.message)
+  assert.equal(sh(work, 'log', '-1', '--format=%s').trim(), 'WEB-7: adiciona a')
+  // b.txt continua fora do commit
+  assert.match(sh(work, 'status', '--porcelain'), /\?\? b\.txt/)
+})

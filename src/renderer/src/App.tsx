@@ -123,7 +123,7 @@ export default function App() {
   const [dailyOpen, setDailyOpen] = useState(false)
   // Atualizando pelo terminal: mostra o botão de reiniciar
   const [termUpdate, setTermUpdate] = useState(false)
-  const [diffFor, setDiffFor] = useState<{ projectId: string; mode: 'local' | 'base' } | null>(null)
+  const [diffFor, setDiffFor] = useState<{ projectId: string; mode: 'local' | 'base'; key?: string; title?: string } | null>(null)
   const [shotsProject, setShotsProject] = useState<Project | null>(null)
   useEffect(() => {
     window.api.queue().then(setQueueState)
@@ -869,7 +869,7 @@ export default function App() {
               setDemandOpen(null)
               setQueueOpen({ demandId: d.id })
             }}
-            onShowDiff={(projectId) => setDiffFor({ projectId, mode: 'base' })}
+            onShowDiff={(projectId, mode, dm) => setDiffFor({ projectId, mode, key: dm.key, title: dm.title })}
             onOpenTerminal={(d) => {
               setDemandOpen(null)
               ensureTab(`demand:${d.id}`, `${d.key}`)
@@ -882,6 +882,8 @@ export default function App() {
         open={!!diffFor}
         project={config?.projects.find((p) => p.id === diffFor?.projectId) ?? null}
         initialMode={diffFor?.mode ?? 'local'}
+        demandKey={diffFor?.key}
+        demandTitle={diffFor?.title}
         onClose={() => setDiffFor(null)}
         onResult={(r) => showToast(r.message)}
       />

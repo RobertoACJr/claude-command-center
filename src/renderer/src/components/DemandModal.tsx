@@ -71,7 +71,7 @@ export function DemandModal({
   onCreated: (d: Demand) => void
   onOpenTerminal: (d: Demand) => void
   /** Tela de mudanças do projeto da demanda */
-  onShowDiff?: (projectId: string) => void
+  onShowDiff?: (projectId: string, mode: 'local' | 'base', demand: { key: string; title: string }) => void
   onDeleted: () => void
 }) {
   const [draft, setDraft] = useState<Demand | null>(demand)
@@ -177,7 +177,8 @@ export function DemandModal({
   }
 
   /** O que as abas (Contexto, Análise, Desenho, Dev) usam */
-  const tabProps: DemandTabProps = { d, isNew, tab, setTab, act, change, flush, projects, setResult, working, busy, editDesign, setEditDesign, base, setBase, companyRemote, splitRemotes, conflicts, setConflicts, currentBranch, git, goBranch, linkedProjects, msg, setMsg, onGitChanged, onOpenTerminal, onQueue, setLastSent, syncLinked, setSyncLinked }
+  const tabProps: DemandTabProps = {
+    onCommit: onShowDiff && project ? () => onShowDiff(project.id, 'local', { key: d.key, title: d.title || d.jira?.summary || '' }) : undefined, d, isNew, tab, setTab, act, change, flush, projects, setResult, working, busy, editDesign, setEditDesign, base, setBase, companyRemote, splitRemotes, conflicts, setConflicts, currentBranch, git, goBranch, linkedProjects, msg, setMsg, onGitChanged, onOpenTerminal, onQueue, setLastSent, syncLinked, setSyncLinked }
 
   const busyLabel = busy
     ? {
@@ -365,7 +366,7 @@ export function DemandModal({
       {/* ---------------- Revisão ---------------- */}
       {!isNew && tab === 'revisao' && (
         <>
-          <ReviewTab d={d} working={working} reviewing={busy?.what === 'review'} onAi={(reviewAi) => change({ reviewAi })} onResult={setResult} flush={() => flush(d)} onShowDiff={onShowDiff && project ? () => onShowDiff(project.id) : undefined} />
+          <ReviewTab d={d} working={working} reviewing={busy?.what === 'review'} onAi={(reviewAi) => change({ reviewAi })} onResult={setResult} flush={() => flush(d)} onShowDiff={onShowDiff && project ? () => onShowDiff(project.id, 'base', { key: d.key, title: d.title || d.jira?.summary || '' }) : undefined} />
           <PrBox d={d} onResult={setResult} />
           <PrCommentsBox d={d} working={working} onResult={setResult} />
         </>

@@ -1,6 +1,7 @@
 import { ipcMain } from 'electron'
 import type { AppConfig, DiffFile, OpResult } from '../../shared/types'
 import { callMe } from '../callmebot'
+import { commitFiles, pushCurrent, suggestMessage } from '../commit'
 import { diffFile, diffSummary } from '../diff'
 import { detectEditors, openInEditor } from '../editor'
 
@@ -18,6 +19,20 @@ export function registerCodeIpc(d: { config: () => AppConfig; sendDraft: (alertI
     const p = project(String(id))
     if (!p?.path) return { text: '', binary: false, truncated: false, error: 'Projeto sem pasta.' }
     return diffFile(p, file, String(ref))
+  })
+  const files = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string').slice(0, 2000) : [])
+  const key = (v: unknown) => (typeof v === 'string' && /^[A-Za-z][A-Za-z0-9_]*-\d+$/.test(v) ? v : undefined)
+  ipcMain.handle('commit:files', (_e, id: string, list: unknown, message: string, k?: string) => {
+    const p = project(String(id))
+    return p?.path ? commitFiles(p, files(list), String(message ?? ''), key(k)) : { ok: false, message: 'Projeto sem pasta.' }
+  })
+  ipcMain.handle('commit:suggest', (_e, id: string, list: unknown, k?: string, title?: string) => {
+    const p = project(String(id))
+    return p?.path ? suggestMessage(d.config(), p, files(list), key(k), typeof title === 'string' ? title.slice(0, 200) : undefined) : { ok: false, message: 'Projeto sem pasta.' }
+  })
+  ipcMain.handle('commit:push', (_e, id: string) => {
+    const p = project(String(id))
+    return p?.path ? pushCurrent(p) : { ok: false, message: 'Projeto sem pasta.' }
   })
   ipcMain.handle('editor:list', () => detectEditors())
   ipcMain.handle('editor:open', (_e, id: string, file?: string, line?: number) => {

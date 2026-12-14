@@ -3,6 +3,8 @@ import type { Tab } from './shared'
 
 /** Estado e ações da janela da demanda que as abas usam */
 export interface DemandTabProps {
+  /** Abre a tela de mudanças para fazer o commit (com o número do card na mensagem) */
+  onCommit?: () => void
   d: Demand
   isNew: boolean
   tab: Tab
