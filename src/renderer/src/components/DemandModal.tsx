@@ -188,7 +188,8 @@ export function DemandModal({
         dev: 'Claude trabalhando…',
         branch: 'Mexendo no git…',
         review: 'Revisando o código…',
-        plan: 'Dividindo em fases…'
+        plan: 'Dividindo em fases…',
+        ask: 'Respondendo sua pergunta…'
       }[busy.what]
     : ''
 

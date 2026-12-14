@@ -1,9 +1,11 @@
 import { ipcMain } from 'electron'
-import { mkdirSync } from 'fs'
-import { homedir } from 'os'
+import { mkdirSync, mkdtempSync, writeFileSync } from 'fs'
+import { homedir, tmpdir } from 'os'
+import { join } from 'path'
 import type { AppConfig, DemandPlan, OpResult } from '../../shared/types'
 import { accountEnv, accountOf, allAccounts, projectAccounts } from '../accounts'
 import { openSystemTerminal } from '../systerm'
+import { mergeIntoTestBranch } from '../testbranch'
 import type { DemandManager } from '../demands'
 import type { LimitsTracker } from '../limits'
 import type { PlanRunner } from '../plan'
@@ -44,5 +46,30 @@ export function registerLimitsIpc(d: {
   ipcMain.handle('plan:pause', (_e, id: string) => plans.pause(String(id)))
   ipcMain.handle('plan:release', (_e, id: string) => plans.release(String(id)))
   ipcMain.handle('plan:preview', (_e, id: string) => plans.preview(String(id)))
+  ipcMain.handle('demand:ask', (_e, id: string, q: string) => demands.ask(String(id), String(q ?? '').slice(0, 8000)))
+  // Claude interativo no terminal do sistema: continua a conversa da demanda; sem conversa ainda, começa com o contexto dela
+  ipcMain.handle('demand:claudeTerminal', (_e, id: string): OpResult => {
+    const t = demands.terminalClaude(String(id))
+    if (!t.ok) return t
+    const env = accountEnv(accountOf(d.config(), t.projectId))
+    if (t.session) return openSystemTerminal(t.cwd, undefined, `claude --resume ${t.session}`, env)
+    const dir = mkdtempSync(join(tmpdir(), 'helice-demanda-'))
+    const file = join(dir, 'contexto.md')
+    writeFileSync(file, t.context, { mode: 0o600 })
+    const cmd =
+      process.platform === 'win32'
+        ? `claude --append-system-prompt (Get-Content -Raw -LiteralPath '${file.replace(/'/g, "''")}')`
+        : `claude --append-system-prompt "$(cat '${file.replace(/'/g, `'\\''`)}')"`
+    return openSystemTerminal(t.cwd, undefined, cmd, env)
+  })
+  ipcMain.handle('demand:toTestBranch', async (_e, id: string, stage?: string) => {
+    const dm = demands.get(String(id))
+    const p = dm && d.config().projects.find((x) => x.id === dm.projectId)
+    if (!dm || !p?.path) return { ok: false, message: 'Demanda não encontrada.' }
+    const st = stage === 'beta' ? 'beta' : 'testes'
+    const r = await mergeIntoTestBranch(p, dm.key, st)
+    demands.noteFor(dm.id, r.ok ? `Mandada para ${st}: ${r.message}` : `Mandar para ${st} falhou: ${r.message}`)
+    return r
+  })
   ipcMain.handle('demand:linkCard', (_e, id: string, key: string) => demands.linkCard(String(id), String(key ?? '')))
 }

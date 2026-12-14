@@ -64,6 +64,7 @@ export function normDemand(r: Partial<Demand>): Demand {
     timeline: Array.isArray(r.timeline) ? r.timeline.slice(-200) : [],
     plan: normPlan(r.plan),
     noCard: r.noCard === true,
+    qa: Array.isArray(r.qa) ? r.qa.filter((x) => x && typeof x.q === 'string' && typeof x.a === 'string').slice(-30) : [],
     createdAt: num(r.createdAt) ?? now,
     updatedAt: num(r.updatedAt) ?? now
   }
@@ -478,7 +479,9 @@ export class DemandManager {
     string,
     {
       demandId: string
-      what: 'analysis' | 'design' | 'dev' | 'review' | 'review1' | 'plan'
+      what: 'analysis' | 'design' | 'dev' | 'review' | 'review1' | 'plan' | 'ask'
+      /** Pergunta feita (what = ask) */
+      question?: string
       text: string[]
       /** Revisão: dados para guardar no fim (e para a segunda passada da revisão dupla) */
       review?: { base: string; commit: string; scope: string; diff: string; truncated: boolean; ai: ReviewAi }
@@ -804,6 +807,71 @@ export class DemandManager {
     if (d.status === 'nova' || d.status === 'estimada' || d.status === 'desenhada') this.setStatus(d, 'dev')
     this.persist(d)
     return { ok: true, message: first ? 'O Claude começou a implementar.' : 'Mensagem enviada ao Claude.', runId }
+  }
+
+  /**
+   * Pergunta sobre o que foi feito ("isso afetou tal lugar?"): continua a mesma conversa da demanda,
+   * mas sem poder editar nem rodar comandos. Se achar problema, explica onde e como corrigir.
+   */
+  ask(id: string, question: string): OpResult {
+    const d = this.get(id)
+    if (!d) return { ok: false, message: 'Demanda não encontrada.' }
+    if (this.busy.has(id)) return { ok: false, message: 'O Claude ainda está trabalhando nesta demanda.' }
+    const p = this.projectOf(d)
+    if (!p) return { ok: false, message: 'O projeto desta demanda não existe mais.' }
+    const q = question.trim()
+    if (!q) return { ok: false, message: 'Escreva a pergunta.' }
+    const rules =
+      'Só responda: NÃO altere nenhum arquivo e não rode comandos que mudem algo. Leia o código e o diff da branch (git diff) para checar. ' +
+      'Se encontrar um problema, diga onde (arquivo e linha), por que e como corrigir; a correção eu peço depois.'
+    const content = d.sessionId
+      ? `Pergunta sobre o que foi feito nesta demanda. ${rules}
+
+${q}`
+      : `${demandContext(d, p, this.refs(d))}
+
+## Pergunta
+${rules}
+
+${q}`
+    const runId = this.runs.start({
+      kind: 'claude',
+      tab: `demand:${d.id}`,
+      title: `${d.key} · pergunta`,
+      content,
+      cwd: p.path,
+      projectId: p.id,
+      origin: 'demanda',
+      readOnly: true,
+      resumeSessionId: d.sessionId ?? undefined,
+      addDirs: this.extraDirs(d),
+      // Perguntar não deve ficar com o modelo econômico: precisa raciocinar sobre o código
+      tier: 'heavy'
+    })
+    this.running.set(runId, { demandId: id, what: 'ask', text: [], question: q, sessionField: 'sessionId' })
+    this.setBusy(id, { demandId: id, what: 'ask', runId })
+    return { ok: true, message: 'Pergunta enviada. A resposta aparece aqui e no terminal da demanda.' }
+  }
+
+  /** Anota na linha do tempo (de fora: ex. "mandada para testes") */
+  noteFor(id: string, text: string): void {
+    const d = this.get(id)
+    if (!d) return
+    this.note(d, text)
+    this.persist(d)
+  }
+
+  /** O que abrir no terminal do sistema para conversar com o Claude desta demanda */
+  terminalClaude(id: string): { ok: false; message: string } | { ok: true; cwd: string; projectId: string; session: string | null; context: string } {
+    const d = this.get(id)
+    if (!d) return { ok: false, message: 'Demanda não encontrada.' }
+    const p = this.projectOf(d)
+    if (!p?.path) return { ok: false, message: 'O projeto desta demanda não existe mais.' }
+    const session = d.sessionId && /^[\w-]{8,80}$/.test(d.sessionId) ? d.sessionId : null
+    const context =
+      `${demandContext(d, p, this.refs(d))}\n\n` +
+      'Você está no terminal com o desenvolvedor, nesta demanda. Responda dúvidas e faça só o que ele pedir; sem commit nem push sem ele mandar.'
+    return { ok: true, cwd: p.path, projectId: p.id, session, context }
   }
 
   async stop(id: string): Promise<void> {
@@ -1253,6 +1321,15 @@ export class DemandManager {
         d.review = { at: Date.now(), ai: rv.ai, base: rv.base, commit: rv.commit, scope: rv.scope, text: extractResult(text) }
         this.note(d, `Revisão pronta (${rv.scope})`)
       }
+      this.persist(d)
+      return
+    }
+    if (r.what === 'ask') {
+      const a = ok ? extractResult(text).trim() : ''
+      if (a) {
+        d.qa = [...(d.qa ?? []), { q: r.question ?? '', a, at: Date.now() }].slice(-30)
+        this.note(d, `Pergunta respondida: ${(r.question ?? '').slice(0, 80)}`)
+      } else this.note(d, `Pergunta ${e.killed ? 'interrompida' : 'sem resposta'}: veja o terminal da demanda`)
       this.persist(d)
       return
     }

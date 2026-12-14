@@ -880,6 +880,8 @@ export interface Demand {
   plan?: DemandPlan | null
   /** Estudo: ainda sem card no Jira (número ESTUDO-n; liga a um card depois) */
   noCard?: boolean
+  /** Perguntas sobre o que foi feito (o Claude responde sem mexer no código) */
+  qa?: Array<{ q: string; a: string; at: number }>
   createdAt: number
   updatedAt: number
 }
@@ -887,7 +889,7 @@ export interface Demand {
 /** O que a IA está fazendo agora numa demanda */
 export interface DemandBusy {
   demandId: string
-  what: 'jira' | 'analysis' | 'design' | 'dev' | 'branch' | 'review' | 'plan'
+  what: 'jira' | 'analysis' | 'design' | 'dev' | 'branch' | 'review' | 'plan' | 'ask'
   runId?: string
 }
 
@@ -1272,6 +1274,12 @@ export interface CommandCenterApi {
   planPreview(demandId: string): Promise<PlanSlot[]>
   /** Estudo vira demanda: liga ao card do Jira (troca o número e puxa o card) */
   demandLinkCard(demandId: string, key: string): Promise<OpResult>
+  /** Pergunta ao Claude da demanda sobre o que foi feito, sem alterar nada */
+  demandAsk(demandId: string, question: string): Promise<OpResult>
+  /** Abre o Claude interativo no terminal do sistema, continuando a conversa da demanda (ou com o contexto dela) */
+  demandClaudeTerminal(demandId: string): Promise<OpResult>
+  /** Junta a branch da demanda na branch de testes do projeto (variável branch_testes) e envia */
+  demandToTestBranch(demandId: string, stage?: 'testes' | 'beta'): Promise<OpResult & { conflicts?: string[] }>
   /** Relatório da semana em texto (horas por demanda, estimado x registrado) */
   worklogWeekly(): Promise<string>
   /** Confere o status das demandas abertas no Jira e finaliza as concluídas lá */

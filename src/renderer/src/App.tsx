@@ -609,6 +609,17 @@ export default function App() {
       if (!ok) append(activeTab, [{ kind: 'error', text: '✖ Este processo não aceita texto.' }])
       return
     }
+    // 2) Aba de uma demanda: o texto vai para a conversa da demanda (com o card, o desenho e o que já foi feito).
+    //    Começando com "?" é só pergunta: o Claude responde sem mexer no código
+    if (activeTab.startsWith('demand:')) {
+      const id = activeTab.slice('demand:'.length)
+      const ask = text.trim().startsWith('?')
+      const body = ask ? text.trim().slice(1).trim() : text
+      append(activeTab, [{ kind: 'user', text }])
+      const r = ask ? await window.api.demandAsk(id, body) : await window.api.demandImplement(id, body)
+      if (!r.ok) append(activeTab, [{ kind: 'error', text: `✖ ${r.message}` }])
+      return
+    }
     // 2) Aba de projeto parada: o comando roda na pasta do projeto, na própria aba
     if (mode === 'terminal' && termOpen && activeTab.startsWith('project:')) {
       const p = config.projects.find((x) => `project:${x.id}` === activeTab)
@@ -815,7 +826,9 @@ export default function App() {
         inputTarget={
           stdinRunId
             ? 'stdin'
-            : termOpen && config.ui.consoleMode === 'terminal' && activeTab.startsWith('project:')
+            : activeTab.startsWith('demand:')
+              ? 'demand'
+              : termOpen && config.ui.consoleMode === 'terminal' && activeTab.startsWith('project:')
               ? 'project'
               : 'normal'
         }

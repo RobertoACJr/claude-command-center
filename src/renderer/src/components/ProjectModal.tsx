@@ -12,6 +12,7 @@ const VAR_SUGGESTIONS: ProjectVar[] = [
   { key: 'branch_principal', value: 'master' },
   { key: 'remoto_empresa', value: 'empresa' },
   { key: 'remoto_fork', value: 'origin' },
+  { key: 'branch_testes', value: 'homolog' },
   { key: 'branch_beta', value: 'beta' },
   { key: 'apelidos', value: '' }
 ]
@@ -25,7 +26,10 @@ const VAR_HELP: Record<string, string> = {
   remoto_fork:
     'Seu fork pessoal (normalmente origin). Seus pushes vão para ele e o PR sai daqui: origin/MAS-123 → empresa/MAS-123.',
   remote: 'Nome antigo: vale como remoto_fork. Prefira remoto_empresa + remoto_fork.',
-  branch_beta: 'Branch de homologação, para usar nas suas ações globais como {{projeto.branch_beta}}.',
+  branch_testes:
+    'Branch do ambiente de testes (ex: homolog). Na demanda, "Mandar para testes" junta a branch do card nela (no remoto da empresa) e envia, sem mexer na sua pasta.',
+  branch_beta:
+    'Branch de homologação/beta. Na demanda, "Mandar para beta" junta a branch do card nela; também dá para usar nas ações globais como {{projeto.branch_beta}}.',
   apelidos: 'Nomes que o pessoal usa no chat para este projeto, separados por vírgula: o Vigia reconhece o projeto por eles.'
 }
 

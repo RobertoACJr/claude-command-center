@@ -290,7 +290,8 @@ export function TerminalsPanel({
   /** Parar clicado, esperando o processo terminar */
   stopping: boolean
   /** stdin = texto vai para o processo rodando; project = comando roda na pasta da aba do projeto */
-  inputTarget: 'normal' | 'stdin' | 'project'
+  /** demand = a aba é de uma demanda: o texto vai para a conversa dela */
+  inputTarget: 'normal' | 'stdin' | 'project' | 'demand'
   mode: ConsoleMode
   onModeChange: (m: ConsoleMode) => void
   onSubmit: (text: string) => void
@@ -565,6 +566,8 @@ export function TerminalsPanel({
             placeholder={
               inputTarget === 'stdin'
                 ? 'Enviar texto para o processo em execução… (Ctrl+C para parar)'
+                : inputTarget === 'demand'
+                  ? `Fale com o Claude de ${tab?.title ?? 'demanda'} (ele sabe o card e o que foi feito). Comece com ? para só perguntar, sem mexer no código`
                 : inputTarget === 'project'
                   ? `Comando na pasta de ${tab?.title ?? 'projeto'}…`
                   : mode === 'terminal'

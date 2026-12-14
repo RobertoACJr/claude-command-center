@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { CheckCircle2, ClipboardList, Download, ExternalLink, GitBranch, GitMerge, Copy, Lightbulb, MessageSquare, GitPullRequest, ListTodo, Loader2, MessageSquarePlus, PenLine, Play, RotateCcw, Search, Send, Square, SquareTerminal, Trash2, GitCommitHorizontal } from 'lucide-react'
+import { CheckCircle2, ClipboardList, Download, ExternalLink, GitBranch, GitMerge, Copy, Lightbulb, MessageSquare, GitPullRequest, ListTodo, Loader2, MessageSquarePlus, PenLine, Play, RotateCcw, Search, Send, Square, SquareTerminal, Trash2, GitCommitHorizontal, MessageCircleQuestion, Rocket } from 'lucide-react'
 import type { Demand, DemandAi, DemandBusy, DemandQueueCopy, DemandStatus, GitInfo, OpResult, PrComment, PrDraft, Project, ReviewAi } from '@shared/types'
 import { looksLikeRule } from '@shared/text'
 import { ShotsView } from '../ShotsView'
@@ -51,6 +51,7 @@ export function DevTab(props: DemandTabProps) {
                     {git.changed > 0 && <span className="text-amber-300"> Agora há {git.changed} alterado(s) sem commit.</span>}
                   </span>
                 </div>
+                <TestBranchBar d={d} projects={projects} companyRemote={companyRemote} act={act} />
                 {git.changed > 0 && props.onCommit && (
                   <div className="flex items-center justify-between gap-2 rounded-lg border border-violet/30 bg-violet/5 px-2.5 py-1.5 text-xs" data-testid="demand-commit">
                     <span className="text-zinc-300">{git.changed} arquivo(s) sem commit na branch {currentBranch ?? d.key}.</span>
@@ -136,8 +137,16 @@ export function DevTab(props: DemandTabProps) {
             <div className="flex items-center justify-between">
               <span className="text-xs font-semibold text-zinc-200">Conversa com o Claude</span>
               <div className="flex gap-1.5">
-                <Button size="sm" onClick={() => onOpenTerminal(d)}>
-                  <SquareTerminal size={12} /> Abrir no terminal
+                <Button size="sm" onClick={() => onOpenTerminal(d)} title="Mostra a conversa no painel de terminais do app; o que você digitar lá vai para esta demanda (comece com ? para só perguntar)">
+                  <SquareTerminal size={12} /> Ver no painel
+                </Button>
+                <Button
+                  size="sm"
+                  data-testid="demand-claude-terminal"
+                  title="Abre o Claude interativo no terminal do sistema já nesta conversa (ou com o card e o desenho, se ainda não começou)"
+                  onClick={() => act(() => window.api.demandClaudeTerminal(d.id))}
+                >
+                  <SquareTerminal size={12} /> Claude no terminal
                 </Button>
                 {d.sessionId && (
                   <Button
@@ -178,9 +187,26 @@ export function DevTab(props: DemandTabProps) {
                   }
                 }
               }}
-              placeholder={d.sessionId ? 'Ex: o botão ficou desalinhado no mobile… (Ctrl+Enter envia)' : 'Observação opcional para começar (Ctrl+Enter envia)'}
+              placeholder={
+                d.sessionId
+                  ? 'Peça um ajuste (Enviar) ou questione o que foi feito (Perguntar): "isso afetou a tela X?", "por que mudou o Y?"… Ctrl+Enter envia'
+                  : 'Observação opcional para começar (Ctrl+Enter envia), ou uma pergunta sobre o projeto (Perguntar)'
+              }
             />
             <div className="flex justify-end gap-2">
+              <Button
+                size="sm"
+                disabled={working || !msg.trim()}
+                data-testid="demand-ask"
+                title="O Claude da demanda responde sem mexer no código: confere o diff e diz onde está o problema e como corrigir"
+                onClick={() => {
+                  act(() => window.api.demandAsk(d.id, msg))
+                  setLastSent(msg)
+                  setMsg('')
+                }}
+              >
+                <MessageCircleQuestion size={12} /> Perguntar
+              </Button>
               <Button size="sm" onClick={() => onQueue(d)} title="Deixa para o Claude fazer depois (de preferência quando você estiver Ausente)">
                 <ListTodo size={12} /> Pôr na fila
               </Button>
@@ -211,7 +237,66 @@ export function DevTab(props: DemandTabProps) {
                 )}
               </Button>
             </div>
+            {(d.qa?.length ?? 0) > 0 && (
+              <div className="space-y-2" data-testid="demand-qa">
+                {[...(d.qa ?? [])].reverse().slice(0, 5).map((x) => (
+                  <details key={x.at} className="rounded-lg border border-line bg-bg/50 p-2 text-xs" open={x === d.qa![d.qa!.length - 1]}>
+                    <summary className="cursor-pointer text-zinc-300">
+                      <MessageCircleQuestion size={11} className="mr-1 inline text-purple" />
+                      {x.q.length > 140 ? x.q.slice(0, 140) + '…' : x.q}
+                      <span className="ml-1.5 text-[10px] text-zinc-600">{new Date(x.at).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</span>
+                    </summary>
+                    <div className="mt-1.5 border-t border-line pt-1.5">
+                      <Md text={x.a} />
+                    </div>
+                  </details>
+                ))}
+              </div>
+            )}
           </div>
         </div>
+  )
+}
+
+/** Mandar para testes/beta: junta a branch do card na branch do ambiente (variáveis branch_testes e branch_beta do projeto) */
+function TestBranchBar({
+  d,
+  projects,
+  companyRemote,
+  act
+}: Pick<DemandTabProps, 'd' | 'projects' | 'companyRemote' | 'act'>) {
+  const p = projects.find((x) => x.id === d.projectId)
+  const v = (k: string) => p?.vars.find((x) => x.key === k)?.value.trim() ?? ''
+  const envs = (
+    [
+      ['testes', v('branch_testes')],
+      ['beta', v('branch_beta')]
+    ] as const
+  ).filter(([, b]) => !!b)
+  if (d.noCard) return null
+  if (!envs.length) {
+    return (
+      <p className="text-[11px] text-zinc-500">
+        Quer um botão para mandar esta branch para o ambiente de testes? No cadastro do projeto, crie a variável <code>branch_testes</code> (ex:
+        homolog) e/ou <code>branch_beta</code>.
+      </p>
+    )
+  }
+  return (
+    <div className="flex flex-wrap items-center gap-2" data-testid="test-branch-bar">
+      {envs.map(([stage, branch]) => (
+        <Button
+          key={stage}
+          size="sm"
+          title={`Junta a ${d.key} (só o que tem commit) na ${branch} do ${companyRemote} e envia. Feito numa cópia temporária: sua pasta não muda.`}
+          onClick={() => {
+            if (!window.confirm(`Juntar a ${d.key} na ${branch} (${companyRemote}) e enviar?\n\nSó vai o que já tem commit. Se der conflito, nada é enviado.`)) return
+            void act(() => window.api.demandToTestBranch(d.id, stage))
+          }}
+        >
+          <Rocket size={12} /> Mandar para {stage} ({branch})
+        </Button>
+      ))}
+    </div>
   )
 }

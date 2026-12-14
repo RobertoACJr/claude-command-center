@@ -199,3 +199,27 @@ test('commit pelo app: só os arquivos marcados, mensagem com o card', async () 
   // b.txt continua fora do commit
   assert.match(sh(work, 'status', '--porcelain'), /\?\? b\.txt/)
 })
+
+test('mandar para testes: junta a branch do card na de testes do remoto, sem mexer na pasta', async () => {
+  const { mergeIntoTestBranch, testBranchOf } = await import('../src/main/testbranch')
+  const { remote, work } = makeRepo()
+  sh(work, 'push', '-q', 'origin', 'master:homolog')
+  const p = { ...project(work), vars: [{ key: 'branch_testes', value: 'homolog' }] }
+  assert.equal(testBranchOf(p), 'homolog')
+  assert.equal(testBranchOf({ ...p, vars: [{ key: 'branch_testes', value: '--upload-pack=x' }] }), '')
+  assert.equal((await mergeIntoTestBranch({ ...p, vars: [] }, 'WEB-1')).ok, false)
+  sh(work, 'checkout', '-q', '-b', 'WEB-1')
+  writeFileSync(join(work, 'nova.txt'), 'x\n')
+  sh(work, 'add', '.')
+  sh(work, 'commit', '-qm', 'WEB-1: nova')
+  writeFileSync(join(work, 'solto.txt'), 'sem commit\n')
+  const r = await mergeIntoTestBranch(p, 'WEB-1')
+  assert.equal(r.ok, true, r.message)
+  assert.match(r.message, /sem commit/)
+  // O remoto tem o arquivo novo na homolog; a pasta continua na WEB-1 com o arquivo solto
+  assert.match(sh(remote, 'ls-tree', '--name-only', 'homolog'), /nova\.txt/)
+  assert.equal(sh(work, 'rev-parse', '--abbrev-ref', 'HEAD').trim(), 'WEB-1')
+  assert.match(sh(work, 'status', '--porcelain'), /solto\.txt/)
+  // De novo: nada a juntar
+  assert.match((await mergeIntoTestBranch(p, 'WEB-1')).message, /já tem tudo/)
+})
