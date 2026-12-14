@@ -121,6 +121,8 @@ export default function App() {
   const [costGuard, setCostGuard] = useState<CostGuard | null>(null)
   const [costsOpen, setCostsOpen] = useState(false)
   const [dailyOpen, setDailyOpen] = useState(false)
+  // Atualizando pelo terminal: mostra o botão de reiniciar
+  const [termUpdate, setTermUpdate] = useState(false)
   const [diffFor, setDiffFor] = useState<{ projectId: string; mode: 'local' | 'base' } | null>(null)
   const [shotsProject, setShotsProject] = useState<Project | null>(null)
   useEffect(() => {
@@ -681,7 +683,20 @@ export default function App() {
         busy={queueState.tasks.some((t) => t.status === 'rodando') || watcher.phase === 'checking' || demandsBusy.length > 0}
         onOpenPalette={() => setPaletteOpen(true)}
       />
-      {update?.phase === 'available' && (
+      {termUpdate && (
+        <div className="flex shrink-0 items-center justify-between gap-3 border-b border-violet/30 bg-violet/10 px-5 py-2 text-xs text-zinc-200" data-testid="update-restart">
+          <span>Atualizando pelo terminal. Quando ele disser <b>Pronto!</b>, reinicie o Hélice para abrir a versão nova.</span>
+          <span className="flex gap-2">
+            <button type="button" onClick={() => window.api.restartApp()} className="cursor-pointer rounded-lg bg-violet/25 px-3 py-1 font-medium text-white hover:bg-violet/35">
+              Reiniciar o Hélice
+            </button>
+            <button type="button" onClick={() => setTermUpdate(false)} className="cursor-pointer rounded-lg px-2 py-1 text-zinc-400 hover:bg-white/5" title="Esconder">
+              ✕
+            </button>
+          </span>
+        </div>
+      )}
+      {update?.phase === 'available' && !termUpdate && (
         <div className="flex shrink-0 items-center justify-between gap-3 border-b border-violet/30 bg-violet/10 px-5 py-2 text-xs text-zinc-200" data-testid="update-available">
           <span>
             ✨ Versão <b>{update.version}</b> disponível.
@@ -691,7 +706,7 @@ export default function App() {
             {(update.kind === 'deb' || update.kind === 'mac') && (
               <button
                 type="button"
-                onClick={() => void window.api.updateViaTerminal().then((r) => !r.ok && showToast(r.message))}
+                onClick={() => void window.api.updateViaTerminal().then((r) => (r.ok ? setTermUpdate(true) : showToast(r.message)))}
                 className="cursor-pointer rounded-lg bg-violet/25 px-3 py-1 font-medium text-white hover:bg-violet/35"
               >
                 Atualizar pelo terminal

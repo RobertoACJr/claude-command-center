@@ -46,6 +46,7 @@ const api: CommandCenterApi = {
   installUpdate: () => ipcRenderer.invoke('update:install'),
   downloadUpdate: () => ipcRenderer.invoke('update:download'),
   updateViaTerminal: () => ipcRenderer.invoke('update:terminal'),
+  restartApp: () => ipcRenderer.invoke('app:restart'),
   exportConfig: () => ipcRenderer.invoke('config:export'),
   importConfig: () => ipcRenderer.invoke('config:import'),
 
@@ -103,6 +104,7 @@ const api: CommandCenterApi = {
   planPause: (id) => ipcRenderer.invoke('plan:pause', id),
   planRelease: (id) => ipcRenderer.invoke('plan:release', id),
   planPreview: (id) => ipcRenderer.invoke('plan:preview', id),
+  demandLinkCard: (id, key) => ipcRenderer.invoke('demand:linkCard', id, key),
   worklogWeekly: () => ipcRenderer.invoke('worklog:weekly'),
   jiraSync: () => ipcRenderer.invoke('jira:sync'),
   worklogStart: (id) => ipcRenderer.invoke('worklog:start', id),

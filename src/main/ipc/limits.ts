@@ -44,4 +44,5 @@ export function registerLimitsIpc(d: {
   ipcMain.handle('plan:pause', (_e, id: string) => plans.pause(String(id)))
   ipcMain.handle('plan:release', (_e, id: string) => plans.release(String(id)))
   ipcMain.handle('plan:preview', (_e, id: string) => plans.preview(String(id)))
+  ipcMain.handle('demand:linkCard', (_e, id: string, key: string) => demands.linkCard(String(id), String(key ?? '')))
 }

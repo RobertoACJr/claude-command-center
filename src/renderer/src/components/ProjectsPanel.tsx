@@ -1,4 +1,4 @@
-import { Activity, Boxes, ScrollText, AlertTriangle, AppWindow, Camera, ChevronsDownUp, ChevronsUpDown, Link2, Braces, ChevronDown, ChevronRight, Copy, ExternalLink, FolderGit2, GitBranch, Loader2, Pencil, Play, Plus, Radio, RefreshCw, RotateCcw, RotateCw, Square, SquareTerminal, Trash2, Smartphone, Code2, X } from 'lucide-react'
+import { Activity, Boxes, ScrollText, AlertTriangle, AppWindow, Camera, ChevronsDownUp, ChevronsUpDown, Link2, Braces, ChevronDown, ChevronRight, Copy, ExternalLink, FolderGit2, GitBranch, Loader2, Pencil, Play, Plus, Radio, RefreshCw, RotateCcw, RotateCw, Square, SquareTerminal, Trash2, Smartphone, Code2, X, FlaskConical } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { AccountProfile, Demand, DemandBusy, JiraSuggestion, GitInfo, OpResult, Project, ProjectRunState, RemoteSession, Script, WorkProfile } from '@shared/types'
 import { EnvModal, LogModal, PortOwnerChip, ProfilesMenu, SyncLinkedMenu } from './ProjectTools'
@@ -37,7 +37,7 @@ export function ProjectsPanel({
   demands: Demand[]
   demandsBusy: DemandBusy[]
   onOpenDemand: (d: Demand) => void
-  onNewDemand: (projectId: string, preset?: { key: string; title: string }) => void
+  onNewDemand: (projectId: string, preset?: Partial<Pick<Demand, 'key' | 'title' | 'noCard'>>) => void
   gitInfos: Record<string, GitInfo | null | undefined>
   onGitDiff: (p: Project) => void
   onGitResult: (r: OpResult) => void
@@ -211,6 +211,27 @@ export function ProjectsPanel({
 }
 
 const COLLAPSED_KEY = 'helice.projetosRecolhidos'
+
+/** Liga/desliga lembrado neste PC (localStorage) */
+function usePersistentBool(key: string, initial: boolean): [boolean, (v: boolean) => void] {
+  const [v, setV] = useState<boolean>(() => {
+    try {
+      const raw = localStorage.getItem(key)
+      return raw === null ? initial : raw === '1'
+    } catch {
+      return initial
+    }
+  })
+  const set = (next: boolean) => {
+    setV(next)
+    try {
+      localStorage.setItem(key, next ? '1' : '0')
+    } catch {
+      /* só não lembra */
+    }
+  }
+  return [v, set]
+}
 const FILTER_KEY = 'helice.filtroConta'
 
 /** Filtro de contas do painel (só neste PC): '*' = todas, '' = padrão, ou o id da conta */
@@ -336,7 +357,7 @@ function ProjectCard({
   demands: Demand[]
   demandsBusy: DemandBusy[]
   onOpenDemand: (d: Demand) => void
-  onNewDemand: (projectId: string, preset?: { key: string; title: string }) => void
+  onNewDemand: (projectId: string, preset?: Partial<Pick<Demand, 'key' | 'title' | 'noCard'>>) => void
   git: GitInfo | null | undefined
   onGitDiff: (p: Project) => void
   onGitResult: (r: OpResult) => void
@@ -356,7 +377,8 @@ function ProjectCard({
   scriptActions: ScriptActions
 }) {
   const [showScripts, setShowScripts] = useState(true)
-  const [showDemands, setShowDemands] = useState(true)
+  // Aberto/fechado lembrado por projeto
+  const [showDemands, setShowDemands] = usePersistentBool(`helice.demandas.${p.id}`, true)
   const [showDone, setShowDone] = useState(false)
   const [syncingJira, setSyncingJira] = useState(false)
   const openDemands = demands.filter((d) => d.status !== 'feita')
@@ -670,6 +692,7 @@ function ProjectCard({
           >
             {showDemands ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
             Demandas ({openDemands.length})
+            {!showDemands && suggestions.length > 0 && <span className="normal-case tracking-normal text-purple">· {suggestions.length} novo(s) no Jira</span>}
           </button>
           <div className="flex items-center">
           {demands.length > 0 && (
@@ -688,12 +711,15 @@ function ProjectCard({
               {syncingJira ? <Loader2 size={13} className="animate-spin" /> : <RefreshCw size={13} />}
             </IconButton>
           )}
+          <IconButton title="Novo estudo (sem card ainda): analisar um fluxo, investigar algo… vira demanda depois" onClick={() => onNewDemand(p.id, { noCard: true })} data-testid="new-study">
+            <FlaskConical size={13} />
+          </IconButton>
           <IconButton title="Nova demanda (card do Jira)" tone="accent" onClick={() => onNewDemand(p.id)} data-testid="new-demand">
             <Plus size={13} />
           </IconButton>
           </div>
         </div>
-        {suggestions.length > 0 && (
+        {showDemands && suggestions.length > 0 && (
           <div className="mt-1.5 space-y-1" data-testid="jira-suggestions">
             {suggestions.slice(0, 5).map((x) => (
               <SuggestRow key={x.key} x={x} onCreate={() => onNewDemand(p.id, { key: x.key, title: x.summary })} />
@@ -1012,11 +1038,15 @@ function JiraSuggestBox({
   onCreate: (projectId: string, preset: { key: string; title: string }) => void
 }) {
   const [pick, setPick] = useState<Record<string, string>>({})
+  const [open, setOpen] = usePersistentBool('helice.sugestoesJira', true)
   if (!list.length || !projects.length) return null
   return (
     <div className="space-y-1 rounded-xl border border-line bg-card-2 p-2.5" data-testid="jira-suggest-box">
-      <div className="text-[11px] text-zinc-500">Do Jira, atribuídos a você e ainda sem demanda:</div>
-      {list.slice(0, 8).map((x) => (
+      <button type="button" onClick={() => setOpen(!open)} className="flex w-full cursor-pointer items-center gap-1 text-left text-[11px] text-zinc-500 hover:text-zinc-300">
+        {open ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+        Do Jira, atribuídos a você e ainda sem demanda ({list.length})
+      </button>
+      {open && list.slice(0, 8).map((x) => (
         <SuggestRow key={x.key} x={x} onCreate={() => onCreate(pick[x.key] || projects[0].id, { key: x.key, title: x.summary })}>
           <select
             value={pick[x.key] || projects[0].id}

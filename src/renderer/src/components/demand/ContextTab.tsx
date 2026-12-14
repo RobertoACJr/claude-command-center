@@ -1,27 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import {
-  CheckCircle2,
-  ClipboardList,
-  Download,
-  ExternalLink,
-  GitBranch,
-  GitMerge,
-  Copy,
-  Lightbulb,
-  MessageSquare,
-  GitPullRequest,
-  ListTodo,
-  Loader2,
-  MessageSquarePlus,
-  PenLine,
-  Play,
-  RotateCcw,
-  Search,
-  Send,
-  Square,
-  SquareTerminal,
-  Trash2
-} from 'lucide-react'
+import { CheckCircle2, ClipboardList, Download, ExternalLink, GitBranch, GitMerge, Copy, Lightbulb, MessageSquare, GitPullRequest, ListTodo, Loader2, MessageSquarePlus, PenLine, Play, RotateCcw, Search, Send, Square, SquareTerminal, Trash2, Link2 } from 'lucide-react'
 import type { Demand, DemandAi, DemandBusy, DemandQueueCopy, DemandStatus, GitInfo, OpResult, PrComment, PrDraft, Project, ReviewAi } from '@shared/types'
 import { looksLikeRule } from '@shared/text'
 import { ShotsView } from '../ShotsView'
@@ -44,7 +22,8 @@ export function ContextTab(props: DemandTabProps) {
   const { d, isNew, tab, setTab, act, change, flush, projects, setResult, working, busy, editDesign, setEditDesign, base, setBase, companyRemote, splitRemotes, conflicts, setConflicts, currentBranch, git, goBranch, linkedProjects, msg, setMsg, onGitChanged, onOpenTerminal, onQueue, setLastSent, syncLinked, setSyncLinked } = props
   return (
         <div className="space-y-3">
-          {!isNew && (
+          {!isNew && d.noCard && <LinkCardBox d={d} act={act} />}
+          {!isNew && !d.noCard && (
             <div className="rounded-xl border border-line bg-bg/50 p-3">
               <div className="mb-2 flex items-center justify-between gap-2">
                 <span className="text-xs font-semibold text-zinc-200">Card do Jira</span>
@@ -184,5 +163,31 @@ export function ContextTab(props: DemandTabProps) {
             </div>
           )}
         </div>
+  )
+}
+
+/** Estudo sem card: escreva o que quer entender e, quando o card existir, ligue a ele */
+function LinkCardBox({ d, act }: { d: DemandTabProps['d']; act: DemandTabProps['act'] }) {
+  const [key, setKey] = useState('')
+  return (
+    <div className="rounded-xl border border-dashed border-violet/40 bg-violet/5 p-3" data-testid="study-box">
+      <div className="text-xs font-semibold text-zinc-200">Estudo sem card ({d.key})</div>
+      <p className="mt-0.5 text-[11px] text-zinc-500">
+        Escreva abaixo o que você quer entender (o fluxo, os arquivos, as dúvidas) e use a Análise para o Claude investigar o projeto. Quando
+        virar card no Jira, ligue aqui: o número muda e o card é puxado.
+      </p>
+      <div className="mt-2 flex items-center gap-2">
+        <input
+          className={inputCls + ' h-8 w-36 font-mono text-xs uppercase'}
+          placeholder="WEB-482"
+          value={key}
+          onChange={(e) => setKey(e.target.value.toUpperCase().replace(/\s/g, ''))}
+          data-testid="study-link-key"
+        />
+        <Button size="sm" disabled={!/^[A-Z][A-Z0-9_]*-\d+$/.test(key)} onClick={() => act(() => window.api.demandLinkCard(d.id, key))}>
+          <Link2 size={12} /> Ligar ao card
+        </Button>
+      </div>
+    </div>
   )
 }

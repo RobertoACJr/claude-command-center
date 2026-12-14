@@ -181,11 +181,14 @@ export function GeneralTab({ config, save }: { config: AppConfig; save: SaveFn }
           {(up?.kind === 'deb' || up?.kind === 'mac') && (
             <Button size="sm" variant={up.phase === 'available' ? 'primary' : undefined} onClick={async () => {
               const r = await window.api.updateViaTerminal()
-              if (!r.ok) setIo(r)
+              setIo(r.ok ? { ok: true, message: 'Quando o terminal disser "Pronto!", clique em Reiniciar o Hélice.' } : r)
             }}>
               Atualizar pelo terminal
             </Button>
           )}
+          <Button size="sm" onClick={() => window.api.restartApp()} title="Fecha e abre o app de novo (projetos, Vigia e Remote Control são encerrados como no Sair)">
+            Reiniciar o Hélice
+          </Button>
           {up?.phase === 'available' && (
             <Button size="sm" onClick={() => window.api.downloadUpdate()}>
               {up.kind === 'mac' ? 'Abrir a página da versão' : 'Baixar pelo app'}

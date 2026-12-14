@@ -299,7 +299,7 @@ const RULE_RE = /^[\w.-]+(\(.{1,300}\))?$/
 
 function normPerms(x: Partial<ClaudePerms> | undefined): ClaudePerms {
   return {
-    claudeMode: x?.claudeMode === 'edits' || x?.claudeMode === 'readonly' ? x.claudeMode : 'ask',
+    claudeMode: x?.claudeMode === 'edits' || x?.claudeMode === 'readonly' || x?.claudeMode === 'all' ? x.claudeMode : 'ask',
     allowedTools: Array.isArray(x?.allowedTools)
       ? [...new Set(x!.allowedTools.filter((t): t is string => typeof t === 'string' && RULE_RE.test(t.trim())).map((t) => t.trim()))]
       : []

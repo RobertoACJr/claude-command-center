@@ -139,7 +139,8 @@ export function DemandModal({
     } else setResult(r)
     onGitChanged()
   }
-  const keyOk = /^[A-Za-z][A-Za-z0-9_]*-\d+$/.test(d.key.trim())
+  // Estudo (sem card): basta um título; o número ESTUDO-n vem sozinho
+  const keyOk = d.noCard ? !!d.title.trim() : /^[A-Za-z][A-Za-z0-9_]*-\d+$/.test(d.key.trim())
 
   const flush = async (next: Demand) => {
     if (timer.current) clearTimeout(timer.current)
@@ -162,9 +163,15 @@ export function DemandModal({
   }
 
   const create = async () => {
-    const fresh = { ...d, key: d.key.trim().toUpperCase() }
-    await window.api.saveDemand(fresh)
-    onCreated(fresh)
+    const fresh = { ...d, key: d.noCard ? '' : d.key.trim().toUpperCase() }
+    const list = await window.api.saveDemand(fresh)
+    // O número do estudo é dado pelo app
+    const saved = list.find((x) => x.id === fresh.id) ?? fresh
+    onCreated(saved)
+    if (saved.noCard) {
+      setResult({ ok: true, message: `Estudo ${saved.key} criado. Quando virar card, ligue ao Jira na aba Contexto.` })
+      return
+    }
     const r = await window.api.demandFetchJira(fresh.id)
     setResult(r.ok ? r : { ok: false, message: r.message + ' Você pode colar a descrição em Contexto.' })
   }
@@ -203,7 +210,7 @@ export function DemandModal({
         await flush(d)
         onClose()
       }}
-      title={isNew ? 'Nova demanda' : `${d.key} · ${d.title || d.jira?.summary || 'Demanda'}`}
+      title={isNew ? (d.noCard ? 'Novo estudo' : 'Nova demanda') : `${d.key} · ${d.title || d.jira?.summary || 'Demanda'}`}
       icon={<ClipboardList size={16} />}
       width="max-w-5xl"
       footer={
@@ -231,21 +238,27 @@ export function DemandModal({
         )
       }
     >
+      {isNew && (
+        <label className="flex cursor-pointer items-center gap-2 text-xs text-zinc-300" title="Para analisar um fluxo, investigar algo ou rascunhar uma ideia. Ganha o número ESTUDO-n e vira demanda quando o card existir.">
+          <input type="checkbox" checked={!!d.noCard} onChange={(e) => change({ noCard: e.target.checked, key: '' })} data-testid="demand-nocard" />
+          Ainda sem card (estudo): analisar um fluxo, investigar algo… vira demanda depois
+        </label>
+      )}
       {/* Cabeçalho: número, título, etapa, IA */}
       <div className="grid grid-cols-[140px_minmax(0,1fr)_150px] gap-2">
         <input
           data-testid="demand-key"
           className={inputCls + ' font-mono uppercase'}
           value={d.key}
-          disabled={!isNew}
-          placeholder="WEB-482"
+          disabled={!isNew || !!d.noCard}
+          placeholder={d.noCard ? 'ESTUDO-…' : 'WEB-482'}
           onChange={(e) => change({ key: e.target.value.toUpperCase().replace(/\s/g, '') })}
           title="Número do card no Jira. Também vira o nome da branch."
         />
         <input
           className={inputCls}
           value={d.title}
-          placeholder={d.jira?.summary || 'Título (vem do Jira se estiver configurado)'}
+          placeholder={d.noCard ? 'Sobre o que é o estudo (ex: entender o fluxo de checkout)' : d.jira?.summary || 'Título (vem do Jira se estiver configurado)'}
           onChange={(e) => change({ title: e.target.value })}
         />
         <select

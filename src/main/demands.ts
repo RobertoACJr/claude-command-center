@@ -9,6 +9,7 @@ import { readGuides } from './guides'
 import type { RunManager } from './runner'
 import { normPlan, parsePlan, planPrompt } from './plan'
 import { secrets } from './secrets'
+import { jiraConfigured } from './jira'
 import { store } from './store'
 
 const STATUSES: DemandStatus[] = ['nova', 'estimada', 'desenhada', 'dev', 'teste', 'beta', 'feita']
@@ -23,6 +24,12 @@ const CLOSE = 'RESULTADO>>>'
 
 /** Número de card no formato do Jira, que também vira nome de branch */
 export const CARD_RE = /^[A-Za-z][A-Za-z0-9_]*-\d+$/
+
+/** Próximo número de estudo livre: ESTUDO-1, ESTUDO-2… */
+export function nextStudyKey(list: Pick<Demand, 'key'>[]): string {
+  const n = list.map((d) => d.key.match(/^ESTUDO-(\d+)$/)?.[1]).filter(Boolean).map(Number)
+  return `ESTUDO-${(n.length ? Math.max(...n) : 0) + 1}`
+}
 
 const str = (v: unknown) => (typeof v === 'string' ? v : '')
 const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null)
@@ -56,6 +63,7 @@ export function normDemand(r: Partial<Demand>): Demand {
     prCommentsDone: Array.isArray(r.prCommentsDone) ? r.prCommentsDone.filter((x) => typeof x === 'string').slice(-500) : [],
     timeline: Array.isArray(r.timeline) ? r.timeline.slice(-200) : [],
     plan: normPlan(r.plan),
+    noCard: r.noCard === true,
     createdAt: num(r.createdAt) ?? now,
     updatedAt: num(r.updatedAt) ?? now
   }
@@ -602,7 +610,9 @@ export class DemandManager {
     const d = normDemand(input)
     const i = this.list.findIndex((x) => x.id === d.id)
     if (i < 0) {
-      this.note(d, 'Demanda criada')
+      // Estudo (sem card): ganha um número ESTUDO-n, que também serve de nome de branch
+      if (d.noCard && !CARD_RE.test(d.key)) d.key = nextStudyKey(this.list)
+      this.note(d, d.noCard ? 'Estudo criado (sem card ainda)' : 'Demanda criada')
       this.list.unshift(d)
     } else {
       const old = this.list[i]
@@ -662,6 +672,7 @@ export class DemandManager {
   async fetchJira(id: string): Promise<OpResult> {
     const d = this.get(id)
     if (!d) return { ok: false, message: 'Demanda não encontrada.' }
+    if (d.noCard) return { ok: false, message: 'É um estudo sem card: ligue a um card do Jira primeiro (aba Contexto).' }
     if (!CARD_RE.test(d.key)) return { ok: false, message: 'Informe o número do card (ex: WEB-482).' }
     this.setBusy(id, { demandId: id, what: 'jira' })
     const r = await fetchJiraIssue(d.key)
@@ -1128,9 +1139,28 @@ export class DemandManager {
     return d ? doubtsMessage(d) : ''
   }
 
+  /** Estudo vira demanda de verdade: troca ESTUDO-n pelo número do card e puxa o card do Jira */
+  async linkCard(id: string, rawKey: string): Promise<OpResult> {
+    const d = this.get(id)
+    if (!d) return { ok: false, message: 'Demanda não encontrada.' }
+    const key = rawKey.trim().toUpperCase()
+    if (!CARD_RE.test(key) || /^ESTUDO-/.test(key)) return { ok: false, message: 'Informe o número do card do Jira (ex: WEB-482).' }
+    const other = this.list.find((x) => x.id !== id && x.key === key)
+    if (other) return { ok: false, message: `Já existe uma demanda ${key}.` }
+    const old = d.key
+    d.key = key
+    d.noCard = false
+    this.note(d, `Ligada ao card ${key} (era ${old})`)
+    this.persist(d)
+    const r = jiraConfigured() ? await this.fetchJira(id) : { ok: true, message: '' }
+    const branchNote = ` Se você já criou a branch ${old}, ela continua com esse nome (renomeie com git branch -m ${old} ${key}, se quiser).`
+    return { ok: true, message: `Agora é a demanda ${key}.${r.ok ? '' : ' ' + r.message}${branchNote}` }
+  }
+
   async commentJira(id: string, text: string): Promise<OpResult> {
     const d = this.get(id)
     if (!d) return { ok: false, message: 'Demanda não encontrada.' }
+    if (d.noCard) return { ok: false, message: 'É um estudo sem card: ligue a um card do Jira primeiro.' }
     const r = await postJiraComment(d.key, text)
     if (r.ok) {
       this.note(d, 'Dúvidas comentadas no card do Jira')

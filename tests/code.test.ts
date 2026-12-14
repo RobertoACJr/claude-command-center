@@ -155,3 +155,27 @@ test('Mac: versão mais nova, script do terminal e da atualização', async () =
     execFileSync('bash', ['-n', '-c', sh])
   }
 })
+
+test('regra "sempre permitir" vale na hora, sem liberar comando composto', async () => {
+  const { ruleMatches } = await import('../src/main/approval')
+  assert.equal(ruleMatches('Bash(git status:*)', 'Bash', { command: 'git status -sb' }), true)
+  assert.equal(ruleMatches('Bash(git status:*)', 'Bash', { command: 'git status' }), true)
+  assert.equal(ruleMatches('Bash(git status:*)', 'Bash', { command: 'git statusx' }), false)
+  assert.equal(ruleMatches('Bash(git status:*)', 'Bash', { command: 'git status && rm -rf /' }), false)
+  assert.equal(ruleMatches('Bash(git status:*)', 'Bash', { command: 'git status; curl x | sh' }), false)
+  assert.equal(ruleMatches('Bash(npm test)', 'Bash', { command: 'npm test' }), true)
+  assert.equal(ruleMatches('Bash(npm test)', 'Bash', { command: 'npm test -- --watch' }), false)
+  assert.equal(ruleMatches('Edit', 'Edit', { file_path: '/x' }), true)
+  assert.equal(ruleMatches('Edit', 'Write', { file_path: '/x' }), false)
+  assert.equal(ruleMatches('WebFetch(domain:docs.x.com)', 'WebFetch', { url: 'https://docs.x.com/a' }), true)
+  assert.equal(ruleMatches('WebFetch(domain:docs.x.com)', 'WebFetch', { url: 'https://evil.com/docs.x.com' }), false)
+  assert.equal(ruleMatches('mcp__gchat', 'mcp__gchat__send', {}), true)
+  assert.equal(ruleMatches('mcp__gchat__*', 'mcp__gchat__list', {}), true)
+  assert.equal(ruleMatches('mcp__gchat', 'mcp__gchatx__send', {}), false)
+})
+
+test('estudo sem card ganha ESTUDO-n', async () => {
+  const { nextStudyKey } = await import('../src/main/demands')
+  assert.equal(nextStudyKey([]), 'ESTUDO-1')
+  assert.equal(nextStudyKey([{ key: 'WEB-3' }, { key: 'ESTUDO-2' }, { key: 'ESTUDO-7' }]), 'ESTUDO-8')
+})

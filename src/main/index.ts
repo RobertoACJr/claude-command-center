@@ -162,7 +162,7 @@ async function syncJira(manual = false): Promise<OpResult> {
   if (!jiraConfigured()) return { ok: false, message: 'Configure o Jira (Configurações → Integrações) para sincronizar.' }
   const suggested = await refreshJiraSuggestions().catch(() => 0)
   const sugText = suggested ? ` · ${suggested} card(s) seu(s) ainda sem demanda` : ''
-  const open = demands.all().filter((d) => d.status !== 'feita' && /^[A-Z][A-Z0-9_]*-\d+$/.test(d.key))
+  const open = demands.all().filter((d) => d.status !== 'feita' && !d.noCard && /^[A-Z][A-Z0-9_]*-\d+$/.test(d.key))
   if (!open.length) return { ok: true, message: 'Nenhuma demanda aberta para conferir' + sugText + '.' }
   const st = await jiraStatuses(open.map((d) => d.key))
   const finished: string[] = []
@@ -468,6 +468,10 @@ const automation = new Automation(runs, appLog)
 /** Mensagens do Telegram de cada pedido de permissão (para editar com a resposta) */
 const approvalTelegram = new Map<string, number>()
 const approvals = new ApprovalServer({
+  allowedRules: (projectId) => {
+    const cfg = store.get()
+    return (cfg.projects.find((p) => p.id === projectId) ?? cfg.claudeGlobal).allowedTools
+  },
   onRequest: (r) => {
     send('approval:request', r)
     const cfg = store.get()
@@ -482,7 +486,8 @@ const approvals = new ApprovalServer({
             { text: '✅ Permitir', callback_data: `pa:${r.id}` },
             { text: '⛔ Negar', callback_data: `pd:${r.id}` }
           ],
-          [{ text: `♾ Sempre permitir ${r.rule}`.slice(0, 60), callback_data: `pw:${r.id}` }]
+          [{ text: `♾ Sempre permitir ${r.rule}`.slice(0, 60), callback_data: `pw:${r.id}` }],
+          [{ text: '⏩ Permitir tudo até terminar', callback_data: `pr:${r.id}` }]
         ]
       ).then((m) => m.messageId && approvalTelegram.set(r.id, m.messageId))
     }
@@ -513,7 +518,8 @@ function respondApproval(id: string, decision: ApprovalDecision, via: string): s
   const r = approvals.respond(id, decision)
   if (!r) return 'Esse pedido já foi respondido.'
   if (decision === 'always') store.addAllowedTool(r.projectId, r.rule)
-  const label = decision === 'deny' ? 'negado' : decision === 'always' ? `permitido sempre (${r.rule})` : 'permitido'
+  const label =
+    decision === 'deny' ? 'negado' : decision === 'always' ? `permitido sempre (${r.rule})` : decision === 'run' ? 'tudo permitido até esta execução terminar' : 'permitido'
   appLog({ kind: decision === 'deny' ? 'info' : 'success', text: `[Permissão] ${r.scopeName}: ${r.toolName} ${label} ${via}` })
   const chat = store.get().telegram.chatId
   if (tgMsg && chat) {
@@ -637,8 +643,8 @@ const bot = new TelegramBot({
     if (kind === 'ds') return (await automation.dismiss(id, 'pelo Telegram')).message
     if (kind === 'rr') return (await automation.approve(id, 'pelo Telegram', true)).message
     if (kind === 'sd') return (await automation.sendDraft(id, null, 'pelo Telegram')).message
-    if (kind === 'pa' || kind === 'pd' || kind === 'pw') {
-      return respondApproval(id, kind === 'pa' ? 'allow' : kind === 'pd' ? 'deny' : 'always', 'pelo Telegram')
+    if (kind === 'pa' || kind === 'pd' || kind === 'pw' || kind === 'pr') {
+      return respondApproval(id, kind === 'pa' ? 'allow' : kind === 'pd' ? 'deny' : kind === 'pr' ? 'run' : 'always', 'pelo Telegram')
     }
     if (kind === 'vg') {
       const plain = (h: string) => h.replace(/<[^>]+>/g, '')
@@ -1053,6 +1059,7 @@ function registerIpc(): void {
   ipcMain.handle('alert:sendReply', (_e, alertId: string, replyId: string) => automation.sendReply(alertId, replyId, 'manual'))
   ipcMain.handle('gemini:check', () => geminiCheck())
   ipcMain.handle('approval:respond', (_e, id: string, decision: ApprovalDecision) => {
+    if (!['allow', 'deny', 'always', 'run'].includes(decision)) return
     respondApproval(id, decision, 'no app')
   })
   ipcMain.handle('approval:pending', () => approvals.list())
@@ -1092,6 +1099,12 @@ function registerIpc(): void {
   ipcMain.handle('update:check', () => updater.check())
   ipcMain.handle('update:download', () => updater.download())
   ipcMain.handle('update:terminal', () => updater.viaTerminal())
+  // Reinicia pelo caminho normal de saída (o before-quit encerra Vigia, Remote Control e projetos) e abre a versão instalada
+  ipcMain.handle('app:restart', () => {
+    app.relaunch()
+    quitting = true
+    app.quit()
+  })
   ipcMain.handle('update:install', () => {
     quitting = true
     updater.installNow()

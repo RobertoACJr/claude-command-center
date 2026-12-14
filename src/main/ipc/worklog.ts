@@ -26,6 +26,7 @@ export function registerWorklogIpc(d: {
   ipcMain.handle('worklog:push', async (_e, demandId: string, day: string) => {
     const d = demands.get(String(demandId))
     if (!d) return { ok: false, message: 'Demanda não encontrada.' }
+    if (d.noCard) return { ok: false, message: 'É um estudo sem card: ligue a um card do Jira para lançar as horas.' }
     const list = worklog.pending(d.id, String(day))
     if (!list.length) return { ok: false, message: 'Nada para lançar nesse dia (ou já foi lançado).' }
     const secs = list.reduce((t, s) => t + ((s.end ?? Date.now()) - s.start) / 1000, 0)
@@ -35,6 +36,7 @@ export function registerWorklogIpc(d: {
   })
   ipcMain.handle('jira:transitions', (_e, demandId: string) => {
     const d = demands.get(String(demandId))
+    if (d?.noCard) return { ok: false, message: 'Estudo sem card no Jira.' }
     return d ? jiraTransitions(d.key) : { ok: false, message: 'Demanda não encontrada.' }
   })
   ipcMain.handle('jira:transition', async (_e, demandId: string, transitionId: string) => {

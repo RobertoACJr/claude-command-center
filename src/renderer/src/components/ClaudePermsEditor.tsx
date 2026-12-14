@@ -7,6 +7,7 @@ import { cn } from '../lib/utils'
 const MODES: Array<[ClaudeMode, string, string]> = [
   ['ask', 'Perguntar', 'Abre uma janela no app (e no Telegram, se Ausente) para o que não estiver liberado'],
   ['edits', 'Pode editar arquivos', 'Edita arquivos sem perguntar; comandos ainda perguntam'],
+  ['all', 'Liberado', 'Não pergunta nada: edita e roda comandos sozinho. Use só em projeto que você confia'],
   ['readonly', 'Só leitura', 'Bloqueia tudo que precisaria de permissão, sem perguntar']
 ]
 
@@ -21,12 +22,15 @@ export function ClaudePermsEditor({ value, onChange }: { value: ClaudePerms; onC
   }
   return (
     <div className="space-y-2">
-      <div className="grid grid-cols-3 gap-2">
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
         {MODES.map(([m, label, sub]) => (
           <button
             key={m}
             type="button"
-            onClick={() => onChange({ ...value, claudeMode: m })}
+            onClick={() => {
+              if (m === 'all' && value.claudeMode !== 'all' && !window.confirm('Liberar o Claude neste projeto?\n\nEle vai editar arquivos e rodar qualquer comando sem perguntar (inclusive na fila e pelo Telegram). Dá para voltar a qualquer momento.')) return
+              onChange({ ...value, claudeMode: m })
+            }}
             className={cn(
               'cursor-pointer rounded-lg border p-2 text-left transition-colors',
               value.claudeMode === m ? 'border-violet/70 bg-violet/10' : 'border-line bg-bg hover:border-zinc-600'

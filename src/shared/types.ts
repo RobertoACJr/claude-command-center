@@ -189,14 +189,16 @@ export interface PrComment {
  * edits    = pode editar arquivos sem perguntar; comandos ainda perguntam
  * readonly = nada que precise de permissão (bloqueia sem perguntar)
  */
-export type ClaudeMode = 'ask' | 'edits' | 'readonly'
+/** ask = pergunta · edits = edita sem perguntar · all = não pergunta nada · readonly = só leitura */
+export type ClaudeMode = 'ask' | 'edits' | 'all' | 'readonly'
 
 export interface ClaudePerms {
   claudeMode: ClaudeMode
   allowedTools: string[]
 }
 
-export type ApprovalDecision = 'allow' | 'deny' | 'always'
+/** run = permite tudo até esta execução do Claude terminar */
+export type ApprovalDecision = 'allow' | 'deny' | 'always' | 'run'
 
 /** Pedido de permissão do Claude esperando você */
 export interface ApprovalRequest {
@@ -876,6 +878,8 @@ export interface Demand {
   timeline: Array<{ at: number; text: string }>
   /** Plano por fases (execução compassada) */
   plan?: DemandPlan | null
+  /** Estudo: ainda sem card no Jira (número ESTUDO-n; liga a um card depois) */
+  noCard?: boolean
   createdAt: number
   updatedAt: number
 }
@@ -1136,6 +1140,8 @@ export interface CommandCenterApi {
   downloadUpdate(): Promise<void>
   /** Ubuntu (.deb): baixa e instala a última versão num terminal (pede a senha lá) */
   updateViaTerminal(): Promise<OpResult>
+  /** Fecha e abre o app de novo (ex: depois de atualizar pelo terminal) */
+  restartApp(): Promise<void>
   exportConfig(): Promise<OpResult>
   importConfig(): Promise<OpResult>
 
@@ -1258,6 +1264,8 @@ export interface CommandCenterApi {
   planPause(demandId: string): Promise<OpResult>
   planRelease(demandId: string): Promise<OpResult>
   planPreview(demandId: string): Promise<PlanSlot[]>
+  /** Estudo vira demanda: liga ao card do Jira (troca o número e puxa o card) */
+  demandLinkCard(demandId: string, key: string): Promise<OpResult>
   /** Relatório da semana em texto (horas por demanda, estimado x registrado) */
   worklogWeekly(): Promise<string>
   /** Confere o status das demandas abertas no Jira e finaliza as concluídas lá */

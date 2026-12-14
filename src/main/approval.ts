@@ -94,6 +94,41 @@ export function describeTool(toolName: string, input: Record<string, unknown>): 
   return { summary: JSON.stringify(input).slice(0, 300), rule: toolName }
 }
 
+/** Comando com mais de um comando dentro (;, &&, |, $(…), redirecionamento): regra por prefixo não vale */
+const COMPOUND = /[;&|`<>]|\$\(/
+
+/**
+ * A regra "sempre permitir" cobre este pedido? Mesmo formato do Claude Code:
+ * Bash(git status:*) = começa com "git status" · Bash(npm test) = exatamente · WebFetch(domain:x) · Read · mcp__servidor(__*)
+ */
+export function ruleMatches(rule: string, toolName: string, input: Record<string, unknown>): boolean {
+  const r = rule.trim()
+  const m = r.match(/^([\w-]+(?:__[\w-]+)*(?:__\*)?)(?:\((.*)\))?$/)
+  if (!m) return false
+  const [, tool, arg] = m
+  if (tool.endsWith('__*')) return toolName.startsWith(tool.slice(0, -1))
+  if (tool.startsWith('mcp__') && !tool.slice(5).includes('__')) return toolName === tool || toolName.startsWith(tool + '__')
+  if (tool !== toolName) return false
+  if (arg === undefined) return true
+  if (toolName === 'Bash') {
+    const cmd = String(input.command ?? '').trim()
+    if (COMPOUND.test(cmd)) return false
+    if (arg.endsWith(':*')) {
+      const prefix = arg.slice(0, -2).trim()
+      return cmd === prefix || cmd.startsWith(prefix + ' ')
+    }
+    return cmd === arg.trim()
+  }
+  if (toolName === 'WebFetch' && arg.startsWith('domain:')) {
+    try {
+      return new URL(String(input.url ?? '')).hostname === arg.slice(7)
+    } catch {
+      return false
+    }
+  }
+  return false
+}
+
 export class ApprovalServer {
   private server: Server | null = null
   private url = ''
@@ -102,11 +137,15 @@ export class ApprovalServer {
   private pending = new Map<string, Pending>()
   /** runId → projeto (para nome e regras) */
   private runs = new Map<string, { projectId: string; scopeName: string; configPath: string }>()
+  /** Execuções em que você mandou "permitir tudo até terminar" */
+  private runAllowAll = new Set<string>()
 
   constructor(
     private hooks: {
       onRequest: (r: ApprovalRequest) => void
       onResolved: (id: string) => void
+      /** Regras "sempre permitir" atuais do projeto (o Claude só lê as dele ao começar; estas valem na hora) */
+      allowedRules?: (projectId: string) => string[]
     }
   ) {}
 
@@ -154,6 +193,11 @@ export class ApprovalServer {
     const args: string[] = []
     if (perms.allowedTools.length) args.push('--allowedTools', perms.allowedTools.join(','))
     if (perms.claudeMode === 'edits') args.push('--permission-mode', 'acceptEdits')
+    // Liberado: o Claude não pergunta nada (você escolheu isso no projeto)
+    if (perms.claudeMode === 'all') {
+      args.push('--permission-mode', 'bypassPermissions')
+      return args
+    }
     if (perms.claudeMode === 'readonly' || !this.server) return args
 
     const configPath = join(app.getPath('userData'), 'approval', `run-${runId}.json`)
@@ -187,6 +231,7 @@ export class ApprovalServer {
       }
       this.runs.delete(runId)
     }
+    this.runAllowAll.delete(runId)
     for (const [id, p] of this.pending) if (p.req.runId === runId) this.finish(id, { decision: 'deny', message: 'Execução encerrada.' })
   }
 
@@ -200,6 +245,10 @@ export class ApprovalServer {
 
   private ask(runId: string, toolName: string, input: Record<string, unknown>): Promise<{ decision: 'allow' | 'deny'; message?: string }> {
     const info = this.runs.get(runId)
+    // Já liberado: "permitir tudo nesta execução" ou uma regra gravada depois que o Claude começou
+    if (this.runAllowAll.has(runId)) return Promise.resolve({ decision: 'allow' })
+    const rules = this.hooks.allowedRules?.(info?.projectId ?? '') ?? []
+    if (rules.some((r) => ruleMatches(r, toolName, input))) return Promise.resolve({ decision: 'allow' })
     const { summary, rule } = describeTool(toolName, input)
     const req: ApprovalRequest = {
       id: randomUUID(),
@@ -224,6 +273,15 @@ export class ApprovalServer {
     const p = this.pending.get(id)
     if (!p) return undefined
     this.finish(id, decision === 'deny' ? { decision: 'deny' } : { decision: 'allow' })
+    if (decision === 'run') {
+      this.runAllowAll.add(p.req.runId)
+      // Os outros pedidos da mesma execução que estavam esperando também passam
+      for (const [other, q] of [...this.pending]) if (q.req.runId === p.req.runId) this.finish(other, { decision: 'allow' })
+    }
+    if (decision === 'always') {
+      // Pedidos parecidos já na fila passam junto
+      for (const [other, q] of [...this.pending]) if (q.req.projectId === p.req.projectId && q.req.rule === p.req.rule) this.finish(other, { decision: 'allow' })
+    }
     return p.req
   }
 
