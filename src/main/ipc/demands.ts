@@ -24,12 +24,15 @@ export function registerDemandsIpc(deps: {
   ipcMain.handle('demands:save', (_e, d: Demand) => demands.save(d))
   ipcMain.handle('demands:delete', (_e, id: string) => demands.delete(String(id)))
   ipcMain.handle('demands:jira', (_e, id: string) => demands.fetchJira(String(id)))
-  ipcMain.handle('demands:analyze', (_e, id: string, what: 'analysis' | 'design') =>
-    demands.analyze(String(id), what === 'design' ? 'design' : 'analysis')
-  )
-  ipcMain.handle('demands:implement', (_e, id: string, message: string, fresh?: boolean) =>
-    demands.implement(String(id), String(message ?? ''), Boolean(fresh))
-  )
+  // Antes da IA: projetos relacionados (ex: o back) na branch do card, numa cópia só leitura
+  ipcMain.handle('demands:analyze', async (_e, id: string, what: 'analysis' | 'design') => {
+    await demands.readyRefs(String(id))
+    return demands.analyze(String(id), what === 'design' ? 'design' : 'analysis')
+  })
+  ipcMain.handle('demands:implement', async (_e, id: string, message: string, fresh?: boolean) => {
+    await demands.readyRefs(String(id), true)
+    return demands.implement(String(id), String(message ?? ''), Boolean(fresh))
+  })
   ipcMain.handle('demands:branch', (_e, id: string, opts: { base?: string; createOnCompany?: boolean; linked?: boolean }) =>
     demands.branch(String(id), {
       base: typeof opts?.base === 'string' ? opts.base : undefined,
@@ -38,7 +41,16 @@ export function registerDemandsIpc(deps: {
     })
   )
   ipcMain.handle('demands:stop', (_e, id: string) => demands.stop(String(id)))
-  ipcMain.handle('demands:review', (_e, id: string) => demands.review(String(id)))
+  ipcMain.handle('demands:review', async (_e, id: string) => {
+    await demands.readyRefs(String(id))
+    return demands.review(String(id))
+  })
+  ipcMain.handle('demands:contract', async (_e, id: string) => {
+    await demands.readyRefs(String(id))
+    return demands.contract(String(id))
+  })
+  ipcMain.handle('demands:related', (_e, id: string) => demands.relatedBranches(String(id)))
+  ipcMain.handle('demands:relatedCheckout', (_e, id: string, projectId: string) => demands.checkoutRelated(String(id), String(projectId)))
   ipcMain.handle('demands:saveReview', (_e, id: string, text: string) => demands.saveReview(String(id), String(text ?? '')))
   ipcMain.handle('demands:publishReview', (_e, id: string) => demands.publishReview(String(id)))
   ipcMain.handle('queue:state', () => queue.state())

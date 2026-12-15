@@ -37,6 +37,7 @@ import { ContextTab } from './demand/ContextTab'
 import { AnalysisTab } from './demand/AnalysisTab'
 import { DesignTab } from './demand/DesignTab'
 import { ChatTab } from './demand/ChatTab'
+import { ContractTab } from './demand/ContractTab'
 import { ClaudeSessionsList } from './ClaudeSessions'
 import { DevTab } from './demand/DevTab'
 import type { DemandTabProps } from './demand/tabProps'
@@ -191,7 +192,8 @@ export function DemandModal({
         branch: 'Mexendo no git…',
         review: 'Revisando o código…',
         plan: 'Dividindo em fases…',
-        ask: 'Respondendo sua pergunta…'
+        ask: 'Respondendo sua pergunta…',
+        contract: `${AI_LABEL[d.ai]} montando o contrato de API…`
       }[busy.what]
     : ''
 
@@ -199,6 +201,7 @@ export function DemandModal({
     ['contexto', 'Card e contexto'],
     ['analise', 'Análise e estimativa'],
     ['desenho', 'Desenho'],
+    ['contrato', d.contract?.endpoints.length ? `Contrato de API (${d.contract.endpoints.length})` : 'Contrato de API'],
     ['dev', 'Implementação'],
     ['revisao', 'Revisão'],
     ['conversa', d.chatPending ? 'Conversa •' : (d.chat?.length ?? 0) ? `Conversa (${Math.ceil((d.chat?.length ?? 0) / 2)})` : 'Conversa'],
@@ -376,6 +379,8 @@ export function DemandModal({
           <PrCommentsBox d={d} working={working} onResult={setResult} />
         </>
       )}
+
+      {!isNew && tab === 'contrato' && <ContractTab d={d} change={change} act={act} working={working} busy={busy} setResult={setResult} />}
 
       {!isNew && tab === 'conversa' && <ChatTab d={d} change={change} setResult={setResult} />}
 

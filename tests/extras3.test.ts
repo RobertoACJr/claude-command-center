@@ -214,3 +214,71 @@ test('conversas do Claude Code: acha pela pasta, lê falas e ferramentas, ignora
   assert.match(msgs[1].text, /Vou olhar\.\n\nPronto\./)
   assert.deepEqual(msgs[1].tools, ['Bash: npm test'])
 })
+
+test('contrato de API: JSON da IA, markdown/OpenAPI/mock, vale para o front e o back do mesmo card', () => {
+  const { parseContractJson, contractMarkdown, contractOpenApi, mockOf } = require('../src/shared/contract') as typeof import('../src/shared/contract')
+  const c = parseContractJson('lixo antes ```json\n{"endpoints":[{"method":"get","path":"/api/pedidos/{id}","purpose":"detalhe","response":{"id":1,"total":10},"errors":"404: volta","status":"mudar","backNote":"back devolve valor_total"},{"path":""}],"notes":"JWT"}\n```')!
+  assert.equal(c.endpoints.length, 1)
+  const e = c.endpoints[0]
+  assert.equal(e.method, 'GET')
+  assert.equal(e.status, 'mudar')
+  assert.deepEqual(mockOf(e), { id: 1, total: 10 })
+  assert.match(contractMarkdown('WEB-1', c), /`GET \/api\/pedidos\/\{id\}`.*Precisa mudar/)
+  assert.match(contractMarkdown('WEB-1', c), /valor_total/)
+  const y = contractOpenApi('WEB-1', c)
+  assert.match(y, /"\/api\/pedidos\/\{id\}":\n {4}get:/)
+  assert.match(y, /name: id, in: path/)
+  assert.match(y, /example: \{"id":1,"total":10\}/)
+  assert.equal(parseContractJson('sem json'), null)
+
+  const runs = fakeRuns()
+  store.saveProject({ id: 'front', name: 'front', kind: 'front', path: tempDir(), vars: [], guides: [] } as any)
+  store.saveProject({ id: 'back', name: 'back', kind: 'back', path: tempDir(), vars: [], guides: [] } as any)
+  const m = new DemandManager(tempDir(), runs as any, () => {})
+  m.save(normDemand({ id: 'f', projectId: 'front', key: 'WEB-7', context: 'x', refProjectIds: ['back'] }))
+  assert.equal(m.contract('f').ok, true)
+  const req = runs.started.at(-1)!.req
+  assert.equal(req.readOnly, true)
+  assert.match(req.content, /CONFIRA cada endpoint no código do back/)
+  const id = runs.started.at(-1)!.id
+  m.handleRunEvent({ runId: id, tab: 't', type: 'lines', lines: [{ kind: 'claude', text: '<<<RESULTADO\n{"endpoints":[{"method":"POST","path":"/api/x","status":"criar"}]}\nRESULTADO>>>' }] } as any)
+  m.handleRunEvent({ runId: id, tab: 't', type: 'exit', code: 0, signal: null, killed: false } as any)
+  assert.equal(m.get('f')!.contract!.endpoints[0].status, 'criar')
+  // Demanda do mesmo card no back nasce com o contrato e entra no contexto dela
+  m.save(normDemand({ id: 'b', projectId: 'back', key: 'WEB-7' }))
+  assert.equal(m.get('b')!.contract!.endpoints[0].path, '/api/x')
+  const { demandContext } = require('../src/main/demands') as typeof import('../src/main/demands')
+  assert.match(demandContext(m.get('b')!), /## Contrato de API[\s\S]*POST \/api\/x/)
+})
+
+test('relacionados na branch do card: cópia só leitura sem mexer na pasta; botão põe a pasta na branch', async () => {
+  const { relatedSnapshot, relatedStatus, checkoutRelated } = require('../src/main/refsnap') as typeof import('../src/main/refsnap')
+  const { makeRepo, sh } = require('./helpers') as typeof import('./helpers')
+  const { writeFileSync, existsSync, readFileSync } = require('fs') as typeof import('fs')
+  const { join } = require('path') as typeof import('path')
+  const { work, other } = makeRepo()
+  const p = { id: 'back1', name: 'back', path: work, vars: [] } as any
+  // O colega criou a WEB-5 no back e subiu
+  const col = other()
+  sh(col, 'checkout', '-q', '-b', 'WEB-5')
+  writeFileSync(join(col, 'rota.php'), 'nova rota\n')
+  sh(col, 'add', '.')
+  sh(col, 'commit', '-qm', 'WEB-5 back')
+  sh(col, 'push', '-q', 'origin', 'WEB-5')
+  assert.deepEqual((await relatedStatus(p, 'WEB-5')).exists, false, 'sem buscar ainda não sabe')
+  const base = tempDir()
+  const s = await relatedSnapshot(p, 'WEB-5', base)
+  assert.ok(s && !s.own)
+  assert.equal(readFileSync(join(s!.dir, 'rota.php'), 'utf8'), 'nova rota\n')
+  assert.equal(sh(work, 'rev-parse', '--abbrev-ref', 'HEAD'), 'master', 'a pasta do back continua onde estava')
+  assert.ok(!existsSync(join(work, 'rota.php')))
+  const st = await relatedStatus(p, 'WEB-5')
+  assert.equal(st.exists, true)
+  assert.equal(st.where, 'remoto')
+  assert.equal(await relatedSnapshot(p, 'WEB-99', base), null)
+  const r = await checkoutRelated(p, 'WEB-5')
+  assert.equal(r.ok, true, r.message)
+  assert.equal(sh(work, 'rev-parse', '--abbrev-ref', 'HEAD'), 'WEB-5')
+  // Agora a pasta está na branch: a IA lê a própria pasta
+  assert.equal((await relatedSnapshot(p, 'WEB-5', base))!.own, true)
+})

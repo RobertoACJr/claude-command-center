@@ -41,7 +41,10 @@ export function registerLimitsIpc(d: {
     return on ? enableStatusline() : disableStatusline()
   })
   ipcMain.handle('statusline:installed', () => statuslineInstalled())
-  ipcMain.handle('plan:generate', (_e, id: string) => demands.planPhases(String(id)))
+  ipcMain.handle('plan:generate', async (_e, id: string) => {
+    await demands.readyRefs(String(id), true)
+    return demands.planPhases(String(id))
+  })
   ipcMain.handle('plan:edit', (_e, id: string, plan: DemandPlan | null) => plans.edit(String(id), plan))
   ipcMain.handle('plan:start', (_e, id: string) => plans.start(String(id)))
   ipcMain.handle('plan:pause', (_e, id: string) => plans.pause(String(id)))
@@ -110,9 +113,10 @@ export function registerLimitsIpc(d: {
   ipcMain.handle('demand:setText', (_e, id: string, field: string, text: string) =>
     field === 'analysis' ? demands.setText(String(id), field, String(text ?? '')) : { ok: false, message: 'Campo inválido.' }
   )
-  ipcMain.handle('demand:chat', (_e, id: string, text: string, ai: string) =>
-    demands.chat(String(id), String(text ?? ''), ai === 'codex' || ai === 'gemini' ? ai : 'claude')
-  )
+  ipcMain.handle('demand:chat', async (_e, id: string, text: string, ai: string) => {
+    await demands.readyRefs(String(id), true)
+    return demands.chat(String(id), String(text ?? ''), ai === 'codex' || ai === 'gemini' ? ai : 'claude')
+  })
   ipcMain.handle('demand:chatStop', (_e, id: string) => demands.chatStop(String(id)))
   ipcMain.handle('demand:chatClear', (_e, id: string) => demands.chatClear(String(id)))
   ipcMain.handle('demand:reviewPr', (_e, projectId: string, ref: string) => demands.createPrReview(String(projectId), String(ref ?? '')))

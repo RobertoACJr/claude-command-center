@@ -1,11 +1,13 @@
 import { randomUUID } from 'crypto'
 import { mergeChecklist } from '../shared/checklist'
+import { contractForContext, normContract, parseContractJson } from '../shared/contract'
+import { checkoutRelated, relatedSnapshot, relatedStatus, removeSnapshot } from './refsnap'
 import { accuracyByType } from '../shared/estimates'
 export { mergeChecklist, testItems } from '../shared/checklist'
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'fs'
 import { writeFileAtomic } from './fsutil'
 import { join } from 'path'
-import type { ChatMsg, Demand, DemandAi, DemandPlan, DemandBusy, DemandJira, DemandQueueCopy, DemandReview, DemandStatus, DemandTiming, DemandType, OpResult, PrComment, PrDraft, Project, ReviewAi, RunEvent, TaskTier, TestResult } from '../shared/types'
+import type { ChatMsg, Demand, DemandAi, DemandPlan, DemandBusy, DemandJira, DemandQueueCopy, DemandReview, DemandStatus, DemandTiming, DemandType, OpResult, PrComment, PrDraft, Project, RelatedBranch, ReviewAi, RunEvent, TaskTier, TestResult } from '../shared/types'
 import { spawn } from 'child_process'
 import { baseBranch, bringQueueToBranch, dirSize, fetchRemoteBranch, git, gitInfo, githubRepoOf, goToDemandBranch, linkedProjectsOf, queueAhead, remotesOf, remoteUrl, removeWorktree, updateWithBase, type DemandBranchResult } from './git'
 import { readGuides } from './guides'
@@ -72,6 +74,7 @@ export function normDemand(r: Partial<Demand>): Demand {
       : [],
     analysisPrev: prevOf(r.analysisPrev),
     prReview: prReviewOf(r.prReview),
+    contract: normContract(r.contract),
     lastTest: r.lastTest && typeof r.lastTest === 'object' && typeof (r.lastTest as TestResult).ok === 'boolean' ? (r.lastTest as TestResult) : null,
     designPrev: prevOf(r.designPrev),
     images: Array.isArray(r.images) ? r.images.filter((x) => typeof x === 'string').slice(0, 20) : [],
@@ -176,7 +179,7 @@ function prevOf(v: unknown): { text: string; at: number } | null {
 
 export function demandContext(d: Demand, project?: Project, refs: Project[] = []): string {
   const parts: string[] = [`# Demanda ${d.key}: ${d.jira?.summary || d.title}`]
-  if (project) parts.push(`Projeto: ${project.name} (pasta atual: ${project.path}). Trabalho só no front-end.`)
+  if (project) parts.push(`Projeto: ${project.name} (pasta atual: ${project.path}).${project.kind === 'back' ? ' Trabalho só no back-end.' : project.kind === 'front' ? ' Trabalho só no front-end.' : ''}`)
   if (refs.length) {
     parts.push(
       'Projetos relacionados que você pode LER para conferir (nunca alterar):\n' +
@@ -210,6 +213,9 @@ export function demandContext(d: Demand, project?: Project, refs: Project[] = []
     parts.push('## Respostas do refinamento (o time respondeu às dúvidas; vale mais que suposições)\n' + d.doubtsAnswers.trim())
   }
   if (d.transcript.trim()) parts.push('## Transcrição da call de apresentação\n' + d.transcript.trim())
+  if (d.contract?.endpoints.length) {
+    parts.push('## Contrato de API (front ⇄ back) desta demanda: siga; se precisar fugir dele, diga\n' + contractForContext(d.contract))
+  }
   return parts.join('\n\n')
 }
 
@@ -284,6 +290,38 @@ Checklist em ordem de implementação ("- [ ] ..."), em passos pequenos que dá 
 Roteiro de teste manual (caminho feliz e casos de borda).
 ## Pendências
 Dúvidas ainda em aberto ou fora do escopo.`
+}
+
+export function contractPrompt(ctx: string, d: Demand, hasBack: boolean): string {
+  return `${ctx}
+
+${d.design ? '## Desenho\n' + d.design + '\n' : d.analysis ? '## Análise\n' + d.analysis + '\n' : ''}
+---
+Monte o CONTRATO DE API desta demanda: cada endpoint que o front vai usar, o que envia, o que espera de volta e os erros.
+Leia o código do front (serviços, chamadas à API, tipos/interfaces) para usar os nomes e formatos que já existem.
+${
+  hasBack
+    ? 'Há projeto do back relacionado (veja acima): CONFIRA cada endpoint no código do back (rotas, controllers, validações, DTOs/resources). Marque se já existe, se precisa mudar ou se precisa criar, e anote divergências de nome/formato/tipo (ex: o back devolve valor_total, o front espera total).'
+    : 'Não há projeto do back para conferir: use status "duvida" quando não der para saber se o endpoint existe.'
+}
+NÃO altere nenhum arquivo.
+
+Responda SÓ com um JSON entre uma linha "${OPEN}" e uma linha "${CLOSE}", neste formato:
+{
+  "endpoints": [
+    {
+      "method": "GET|POST|PUT|PATCH|DELETE",
+      "path": "/api/pedidos/{id}",
+      "purpose": "para que o front usa (curto)",
+      "request": "query/params/corpo que o front envia; JSON de exemplo quando tiver corpo",
+      "response": "JSON de exemplo do que o front espera (com os campos que ele usa)",
+      "errors": "códigos de erro possíveis e o que a tela faz em cada um",
+      "status": "existe|mudar|criar|duvida",
+      "backNote": "o que conferiu no back e divergências (vazio se não tiver)"
+    }
+  ],
+  "notes": "observações gerais: autenticação, paginação, formato de datas, o que precisa ser combinado"
+}`
 }
 
 export function implementPrompt(ctx: string, d: Demand): string {
@@ -571,7 +609,7 @@ export class DemandManager {
     string,
     {
       demandId: string
-      what: 'analysis' | 'design' | 'dev' | 'review' | 'review1' | 'plan' | 'ask' | 'chat'
+      what: 'analysis' | 'design' | 'dev' | 'review' | 'review1' | 'plan' | 'ask' | 'chat' | 'contract'
       /** Pergunta feita (what = ask) */
       question?: string
       text: string[]
@@ -741,6 +779,11 @@ export class DemandManager {
       // Estudo (sem card): ganha um número ESTUDO-n, que também serve de nome de branch
       if (d.noCard && !CARD_RE.test(d.key)) d.key = nextStudyKey(this.list)
       this.note(d, d.noCard ? 'Estudo criado (sem card ainda)' : 'Demanda criada')
+      // Mesmo card em outro projeto (ex: o back) já tem contrato: vem junto
+      if (!d.contract?.endpoints.length && CARD_RE.test(d.key)) {
+        const sib = this.list.find((o) => o.key.toUpperCase() === d.key.toUpperCase() && o.contract?.endpoints.length)
+        if (sib?.contract) d.contract = { ...sib.contract, endpoints: sib.contract.endpoints.map((e) => ({ ...e })) }
+      }
       this.list.unshift(d)
     } else {
       const old = this.list[i]
@@ -752,6 +795,8 @@ export class DemandManager {
       d.timeline = old.timeline
       d.createdAt = old.createdAt
       if (this.busy.get(d.id)?.what === 'design') d.design = old.design
+      if (this.busy.get(d.id)?.what === 'contract') d.contract = old.contract
+      else if (JSON.stringify(old.contract ?? null) !== JSON.stringify(d.contract ?? null)) queueMicrotask(() => this.spreadContract(d))
       d.review = old.review
       d.queueSessionId = old.queueSessionId
       d.images = old.images
@@ -830,9 +875,123 @@ export class DemandManager {
     return dirs
   }
 
+  /** Projetos que a IA lê: os de consulta da demanda + os ligados ao projeto (ex: o back). Na branch do card quando ela existe lá */
   private refs(d: Demand): Project[] {
     const ps = store.get().projects
-    return d.refProjectIds.filter((x) => x !== d.projectId).map((x) => ps.find((p) => p.id === x)).filter((p): p is Project => !!p)
+    const own = ps.find((p) => p.id === d.projectId)
+    const ids = new Set([...d.refProjectIds, ...(own ? linkedProjectsOf(own, ps).map((p) => p.id) : [])])
+    ids.delete(d.projectId)
+    const snap = this.snaps.get(d.id)
+    return [...ids]
+      .map((x) => ps.find((p) => p.id === x))
+      .filter((p): p is Project => !!p)
+      .map((p) => {
+        const s = snap?.get(p.id)
+        if (!s) return p
+        return { ...p, path: s.dir, name: s.own ? `${p.name} (você já está na branch ${d.key} lá)` : `${p.name} (cópia só leitura na branch ${d.key}${s.commit ? ` @ ${s.commit.slice(0, 8)}` : ''})` }
+      })
+  }
+
+  /** Cópias dos relacionados na branch do card (por demanda → projeto) */
+  private snaps = new Map<string, Map<string, { dir: string; commit: string; own: boolean }>>()
+
+  /**
+   * Antes de a IA trabalhar: deixa os projetos relacionados na branch do card para leitura (sem mexer na pasta
+   * deles). Ex: o back já tem a WEB-123 → a análise do front lê o back da WEB-123, não o que estiver aberto lá.
+   */
+  /** prepareRefs com teto de tempo (rede lenta não segura a análise) */
+  async readyRefs(id: string, onlyIfMissing = false): Promise<void> {
+    if (onlyIfMissing && this.snaps.has(id)) return
+    await Promise.race([this.prepareRefs(id), new Promise((r) => setTimeout(r, 25_000))])
+  }
+
+  async prepareRefs(id: string): Promise<void> {
+    const d = this.get(id)
+    if (!d || !CARD_RE.test(d.key)) return
+    const ps = store.get().projects
+    const own = ps.find((p) => p.id === d.projectId)
+    const ids = new Set([...d.refProjectIds, ...(own ? linkedProjectsOf(own, ps).map((p) => p.id) : [])])
+    ids.delete(d.projectId)
+    const m = new Map<string, { dir: string; commit: string; own: boolean }>()
+    for (const pid of ids) {
+      const p = ps.find((x) => x.id === pid)
+      if (!p?.path) continue
+      try {
+        const s = await relatedSnapshot(p, d.key, this.base)
+        if (s) m.set(p.id, s)
+      } catch {
+        /* sem a cópia: lê a pasta como está */
+      }
+    }
+    const before = this.snaps.get(id)
+    this.snaps.set(id, m)
+    const fresh = [...m.entries()].filter(([pid, s]) => !s.own && before?.get(pid)?.commit !== s.commit)
+    if (fresh.length) {
+      this.note(d, `Relacionados lidos na branch ${d.key}: ${fresh.map(([pid]) => ps.find((p) => p.id === pid)?.name ?? '?').join(', ')}`)
+      this.persist(d)
+    }
+  }
+
+  /** A IA monta o contrato de API (front ⇄ back) conferindo o back relacionado. Só leitura */
+  contract(id: string): OpResult {
+    const d = this.get(id)
+    if (!d) return { ok: false, message: 'Demanda não encontrada.' }
+    if (this.busy.has(id)) return { ok: false, message: 'Essa demanda já está com uma tarefa em andamento.' }
+    const p = this.projectOf(d)
+    if (!p) return { ok: false, message: 'O projeto desta demanda não existe mais.' }
+    if (!d.jira && !d.context.trim() && !d.design.trim() && !d.analysis.trim()) {
+      return { ok: false, message: 'Sem contexto: puxe o card, faça a análise ou o desenho antes.' }
+    }
+    const refs = this.refs(d)
+    const hasBack = refs.some((r) => r.kind === 'back' || r.kind === 'fullstack') || p.kind === 'back'
+    const runId = this.runs.start({
+      kind: d.ai,
+      tab: `demand:${d.id}`,
+      title: `${d.key} · contrato de API`,
+      content: contractPrompt(demandContext({ ...d, contract: null }, p, refs), d, hasBack),
+      cwd: p.path,
+      projectId: p.id,
+      origin: 'demanda',
+      readOnly: true,
+      addDirs: this.extraDirs(d)
+    })
+    this.running.set(runId, { demandId: id, what: 'contract', text: [] })
+    this.setBusy(id, { demandId: id, what: 'contract', runId })
+    return { ok: true, message: hasBack ? 'Montando o contrato e conferindo no back…' : 'Montando o contrato…' }
+  }
+
+  /** O contrato vale para todas as demandas do mesmo card (front e back) */
+  private spreadContract(from: Demand): void {
+    for (const o of this.list) {
+      if (o.id === from.id || o.key.toUpperCase() !== from.key.toUpperCase() || !CARD_RE.test(o.key)) continue
+      if (JSON.stringify(o.contract ?? null) === JSON.stringify(from.contract ?? null)) continue
+      o.contract = from.contract ? { ...from.contract, endpoints: from.contract.endpoints.map((e) => ({ ...e })) } : null
+      this.persist(o)
+    }
+  }
+
+  /** Situação dos projetos relacionados em relação à branch do card */
+  async relatedBranches(id: string): Promise<RelatedBranch[]> {
+    const d = this.get(id)
+    if (!d) return []
+    const ps = store.get().projects
+    const own = ps.find((p) => p.id === d.projectId)
+    const ids = new Set([...d.refProjectIds, ...(own ? linkedProjectsOf(own, ps).map((p) => p.id) : [])])
+    ids.delete(d.projectId)
+    const list = [...ids].map((x) => ps.find((p) => p.id === x)).filter((p): p is Project => !!p?.path)
+    return Promise.all(list.map((p) => relatedStatus(p, d.key)))
+  }
+
+  async checkoutRelated(id: string, projectId: string): Promise<OpResult> {
+    const d = this.get(id)
+    const p = store.get().projects.find((x) => x.id === projectId)
+    if (!d || !p?.path) return { ok: false, message: 'Projeto não encontrado.' }
+    const r = await checkoutRelated(p, d.key)
+    if (r.ok) {
+      this.note(d, r.message)
+      this.persist(d)
+    }
+    return r
   }
 
   /** Análise (dúvidas + estimativa) ou desenho, com a IA escolhida na demanda. Só leitura. */
@@ -1353,6 +1512,15 @@ ${q}`
 
   /** Demanda feita: apaga a cópia da fila se todo o trabalho dela já está na branch do card */
   async cleanupCopy(id: string): Promise<boolean> {
+    // As cópias só leitura dos relacionados também saem (demanda feita)
+    const dd = this.get(id)
+    if (dd) {
+      for (const pid of this.snaps.get(id)?.keys() ?? []) {
+        const rp = store.get().projects.find((x) => x.id === pid)
+        if (rp) void removeSnapshot(rp, dd.key, this.base)
+      }
+      this.snaps.delete(id)
+    }
     const d = this.get(id)
     const p = d && this.projectOf(d)
     if (!d || !p || !existsSync(this.queueCopyDir(d))) return false
@@ -1662,6 +1830,23 @@ ${q}`
         this.note(d, `Pergunta respondida: ${(r.question ?? '').slice(0, 80)}`)
       } else this.note(d, `Pergunta ${e.killed ? 'interrompida' : 'sem resposta'}: veja o terminal da demanda`)
       this.persist(d)
+      return
+    }
+    if (r.what === 'contract') {
+      const c = ok ? parseContractJson(extractResult(text)) : null
+      if (c) {
+        // O que já estava combinado continua combinado (mesmo método e rota)
+        const agreed = new Set((d.contract?.endpoints ?? []).filter((e) => e.agreed).map((e) => `${e.method} ${e.path}`))
+        c.endpoints = c.endpoints.map((e) => ({ ...e, agreed: agreed.has(`${e.method} ${e.path}`) }))
+        d.contract = { ...c, generatedAt: Date.now(), updatedAt: Date.now() }
+        const n = (s: string) => c.endpoints.filter((e) => e.status === s).length
+        this.note(d, `Contrato de API: ${c.endpoints.length} endpoint(s) (${n('existe')} existem, ${n('mudar')} mudam, ${n('criar')} a criar)`)
+        this.persist(d)
+        this.spreadContract(d)
+      } else {
+        this.note(d, `Contrato de API ${e.killed ? 'interrompido' : 'falhou'}: a IA não devolveu o JSON (veja a aba da demanda nos terminais)`)
+        this.persist(d)
+      }
       return
     }
     if (r.what === 'plan') {

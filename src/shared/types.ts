@@ -926,6 +926,8 @@ export interface Demand {
   doubtsAnswers?: string
   /** Checklist do "Como testar" (sai do desenho; você marca o que já testou; vai para o PR) */
   testChecklist?: Array<{ text: string; done: boolean }>
+  /** Contrato de API (front ⇄ back); igual em todas as demandas do mesmo card */
+  contract?: ApiContract | null
   /** Último resultado do botão Rodar testes */
   lastTest?: TestResult | null
   /** Revisão de PR de outra pessoa (a demanda existe só para revisar esse PR) */
@@ -957,7 +959,7 @@ export interface Demand {
 /** O que a IA está fazendo agora numa demanda */
 export interface DemandBusy {
   demandId: string
-  what: 'jira' | 'analysis' | 'design' | 'dev' | 'branch' | 'review' | 'plan' | 'ask'
+  what: 'jira' | 'analysis' | 'design' | 'dev' | 'branch' | 'review' | 'plan' | 'ask' | 'contract'
   runId?: string
 }
 
@@ -1055,6 +1057,49 @@ export interface QueueTask {
 }
 
 /** Situação da cópia da fila de uma demanda */
+/** Um endpoint do contrato entre front e back */
+export interface ApiEndpoint {
+  id: string
+  method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
+  path: string
+  /** Para que o front usa */
+  purpose: string
+  /** O que o front envia (query, params, corpo; JSON de exemplo ou descrição) */
+  request: string
+  /** O que espera de volta (JSON de exemplo ou descrição) */
+  response: string
+  /** Erros possíveis e como o front trata */
+  errors: string
+  /** existe no back / precisa mudar / precisa criar / a confirmar */
+  status: 'existe' | 'mudar' | 'criar' | 'duvida'
+  /** Divergência achada no back (ex: devolve valor_total, o front espera total) */
+  backNote: string
+  /** Combinado com quem faz o back */
+  agreed: boolean
+}
+
+export interface ApiContract {
+  endpoints: ApiEndpoint[]
+  notes: string
+  updatedAt: number
+  /** Quando a IA montou (0 = feito à mão) */
+  generatedAt: number
+}
+
+/** Projeto relacionado (ex: o back) e a branch do card nele */
+export interface RelatedBranch {
+  projectId: string
+  name: string
+  /** Branch em que a pasta está agora */
+  current: string | null
+  /** A branch do card existe lá (local ou no remoto da empresa) */
+  exists: boolean
+  where: 'local' | 'remoto' | null
+  /** Arquivos alterados sem commit na pasta */
+  changed: number
+  isGit: boolean
+}
+
 /** Conversa do Claude Code gravada no PC (~/.claude/projects) */
 export interface ClaudeSession {
   id: string
@@ -1399,6 +1444,12 @@ export interface CommandCenterApi {
   demandAsk(demandId: string, question: string): Promise<OpResult>
   /** Grava a análise depois de você editar em tela cheia (só o app escreve nela) */
   demandSetText(demandId: string, field: 'analysis', text: string): Promise<OpResult>
+  /** Projetos relacionados (ex: o back) e a branch do card em cada um */
+  demandRelated(demandId: string): Promise<RelatedBranch[]>
+  /** A IA monta (ou refaz) o contrato de API, conferindo o back relacionado */
+  demandContract(demandId: string): Promise<OpResult>
+  /** Põe o projeto relacionado na branch do card */
+  demandRelatedCheckout(demandId: string, projectId: string): Promise<OpResult>
   /** Conversa da demanda: manda a mensagem para o agente escolhido (só leitura) */
   demandChat(demandId: string, text: string, ai: DemandAi): Promise<OpResult>
   demandChatStop(demandId: string): Promise<OpResult>

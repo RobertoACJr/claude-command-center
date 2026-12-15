@@ -31,6 +31,7 @@ import { DemandWorkBar } from '../Worklog'
 import { Button, Modal } from '../ui'
 
 import { AI_LABEL, DEMAND_STATUS, Md, areaCls, days, fmtBytes, inputCls, newDemand, realDays, statusInfo, REVIEW_LABEL, type Tab, FullText } from './shared'
+import { RelatedBranchesBox } from './RelatedBranches'
 import { AiRow, DemandImages, DoubtsBox, LearnBox, PrBox, PrCommentsBox, QueueCopyBox, PrevVersion } from './boxes'
 import { ReviewTab } from './ReviewTab'
 
@@ -44,6 +45,7 @@ export function AnalysisTab(props: DemandTabProps) {
   const { d, isNew, tab, setTab, act, change, flush, projects, setResult, working, busy, editDesign, setEditDesign, base, setBase, companyRemote, splitRemotes, conflicts, setConflicts, currentBranch, git, goBranch, linkedProjects, msg, setMsg, onGitChanged, onOpenTerminal, onQueue, setLastSent, syncLinked, setSyncLinked } = props
   return (
         <div className="space-y-3">
+          {!isNew && <RelatedBranchesBox d={d} onResult={setResult} />}
           <AiRow
             ai={d.ai}
             onAi={(ai) => change({ ai })}

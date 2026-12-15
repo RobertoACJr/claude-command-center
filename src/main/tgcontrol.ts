@@ -16,6 +16,7 @@ import { tmpdir } from 'os'
 import { join } from 'path'
 import { spawnShell } from './proc'
 import { getGitBranch, gitBranches, gitCheckout, gitPull } from './git'
+import { contractMarkdown } from '../shared/contract'
 
 type Buttons = InlineButton[][]
 type Action = () => Promise<string | void>
@@ -860,7 +861,8 @@ export class TelegramControl {
       [b('📄 Ver análise', async () => void (await this.showText(id, 'analysis'))), b('📄 Ver desenho', async () => void (await this.showText(id, 'design')))],
       [b('🌿 Branch', async () => this.demandBranch(id)), b('🛠 Implementar', async () => void (await this.implementMenu(id)))],
       [b('🔎 Revisar', async () => this.demandRun(id, 'review')), b('➡ Mudar etapa', async () => void (await this.stageMenu(id)))],
-      [b('🧪 Testes da demanda', async () => this.tests(id, 'demanda')), b('🧪 Todos os testes', async () => this.tests(id, 'todos'))]
+      [b('🧪 Testes da demanda', async () => this.tests(id, 'demanda')), b('🧪 Todos os testes', async () => this.tests(id, 'todos'))],
+      [b('📑 Ver contrato de API', async () => void (await this.showContract(id))), b('📑 Montar contrato', async () => this.demandContract(id))]
     ])
   }
 
@@ -919,6 +921,7 @@ export class TelegramControl {
   private async demandRun(id: string, what: 'analysis' | 'design' | 'review'): Promise<string> {
     const d = this.d.demands.get(id)
     if (!d) return 'Demanda não encontrada.'
+    await this.d.demands.readyRefs(id)
     const r = what === 'review' ? await this.d.demands.review(id) : this.d.demands.analyze(id, what)
     if (!r.ok) {
       await this.say('⚠️ ' + escapeHtml(r.message))
@@ -945,6 +948,30 @@ export class TelegramControl {
     this.runs.set(r.runId, { kind: 'script', title: `Testes · ${d.key}`, projectKey: `demand:${id}`, lines: [] })
     await this.say(`🧪 ${escapeHtml(r.message)} Mando o resultado aqui.`)
     return 'Rodando.'
+  }
+
+  private async showContract(id: string): Promise<void> {
+    const d = this.d.demands.get(id)
+    if (!d) return
+    if (!d.contract?.endpoints.length) return void (await this.say('Sem contrato de API ainda. Use 📑 Montar contrato.'))
+    const t = contractMarkdown(d.key, d.contract)
+    await this.say(`<pre>${escapeHtml(t.length > MAX_MSG ? t.slice(0, MAX_MSG) + '\n…(continua no app)' : t)}</pre>`)
+  }
+
+  private async demandContract(id: string): Promise<string> {
+    await this.d.demands.readyRefs(id)
+    const r = this.d.demands.contract(id)
+    if (!r.ok) {
+      await this.say('⚠️ ' + escapeHtml(r.message))
+      return 'Não deu.'
+    }
+    this.track(id, 'contrato de API', () => {
+      const c = this.d.demands.get(id)?.contract
+      const t = c?.endpoints.length ? contractMarkdown(this.d.demands.get(id)!.key, c) : ''
+      return t.length > MAX_MSG ? t.slice(0, MAX_MSG) + '\n…(continua no app)' : t
+    })
+    await this.say(`⏳ ${escapeHtml(r.message)} Mando o contrato aqui quando terminar.`)
+    return 'Começou.'
   }
 
   private async demandBranch(id: string): Promise<string> {

@@ -1,0 +1,190 @@
+import { useState } from 'react'
+import { Check, ChevronDown, ChevronRight, Copy, FileCode2, Loader2, Plus, Sparkles, Trash2 } from 'lucide-react'
+import type { ApiContract, ApiEndpoint } from '@shared/types'
+import { EP_STATUS, METHODS, contractMarkdown, contractOpenApi, mockOf, newEndpointId } from '@shared/contract'
+import { Button } from '../ui'
+import { cn } from '../../lib/utils'
+import { AI_LABEL, FullText, areaCls, inputCls } from './shared'
+import type { DemandTabProps } from './tabProps'
+import { RelatedBranchesBox } from './RelatedBranches'
+
+const STATUS_CLS: Record<ApiEndpoint['status'], string> = {
+  existe: 'border-line text-zinc-400',
+  mudar: 'border-violet/40 text-purple',
+  criar: 'border-rose-400/40 text-rose-300',
+  duvida: 'border-sky-400/30 text-sky-300'
+}
+
+const METHOD_CLS: Record<ApiEndpoint['method'], string> = {
+  GET: 'text-sky-300',
+  POST: 'text-purple',
+  PUT: 'text-pink-300',
+  PATCH: 'text-pink-300',
+  DELETE: 'text-rose-300'
+}
+
+/**
+ * Contrato de API da demanda: o que o front chama, envia e espera do back. A IA monta conferindo o back
+ * relacionado (na branch do card); você ajusta, marca o que foi combinado e manda para o back.
+ */
+export function ContractTab({ d, change, act, working, busy, setResult }: Pick<DemandTabProps, 'd' | 'change' | 'act' | 'working' | 'busy' | 'setResult'>) {
+  const c: ApiContract = d.contract ?? { endpoints: [], notes: '', updatedAt: 0, generatedAt: 0 }
+  const [open, setOpen] = useState<Record<string, boolean>>({})
+  const set = (next: Partial<ApiContract>) => change({ contract: { ...c, ...next, updatedAt: Date.now() } })
+  const setEp = (id: string, patch: Partial<ApiEndpoint>) => set({ endpoints: c.endpoints.map((e) => (e.id === id ? { ...e, ...patch } : e)) })
+  const copy = (text: string, what: string) => {
+    void navigator.clipboard.writeText(text)
+    setResult({ ok: true, message: `${what} copiado.` })
+  }
+  const generating = busy?.what === 'contract'
+  const mocks = Object.fromEntries(c.endpoints.flatMap((e) => (mockOf(e) !== undefined ? [[`${e.method} ${e.path}`, mockOf(e)]] : [])))
+  const agreed = c.endpoints.filter((e) => e.agreed).length
+  const count = (s: ApiEndpoint['status']) => c.endpoints.filter((e) => e.status === s).length
+
+  return (
+    <div className="space-y-3" data-testid="demand-contract">
+      <p className="text-[11px] text-zinc-500">
+        Quais endpoints a demanda usa, o que envia, o que espera de volta e os erros. A IA monta lendo o front e conferindo o back relacionado na branch {d.key}. Vale para
+        todas as demandas deste card (front e back) e entra no contexto da implementação e da revisão.
+      </p>
+
+      <RelatedBranchesBox d={d} onResult={setResult} />
+
+      <div className="flex flex-wrap items-center gap-2">
+        <Button variant="primary" size="sm" disabled={working} onClick={() => void act(() => window.api.demandContract(d.id))} data-testid="contract-generate">
+          {generating ? <Loader2 size={12} className="animate-spin" /> : <Sparkles size={12} />}
+          {c.endpoints.length ? 'Refazer com a IA' : 'Montar com a IA'} ({AI_LABEL[d.ai]})
+        </Button>
+        <Button
+          size="sm"
+          onClick={() => {
+            const ep: ApiEndpoint = { id: newEndpointId(), method: 'GET', path: '/api/', purpose: '', request: '', response: '', errors: '', status: 'duvida', backNote: '', agreed: false }
+            set({ endpoints: [...c.endpoints, ep] })
+            setOpen({ ...open, [ep.id]: true })
+          }}
+        >
+          <Plus size={12} /> Endpoint
+        </Button>
+        {c.endpoints.length > 0 && (
+          <div className="ml-auto flex flex-wrap gap-1.5">
+            <Button size="sm" onClick={() => copy(contractMarkdown(d.key, c), 'Contrato em markdown')} title="Para colar no Chat, no Jira ou no PR" data-testid="contract-copy-md">
+              <Copy size={12} /> Markdown
+            </Button>
+            <Button size="sm" onClick={() => copy(contractOpenApi(d.key, c), 'Trecho OpenAPI')} title="Para quem usa Swagger/OpenAPI">
+              <FileCode2 size={12} /> OpenAPI
+            </Button>
+            <Button
+              size="sm"
+              disabled={!Object.keys(mocks).length}
+              onClick={() => copy(JSON.stringify(mocks, null, 2), 'Mocks')}
+              title="Exemplos JSON das respostas, para desenvolver o front antes do back ficar pronto"
+            >
+              <Copy size={12} /> Mocks
+            </Button>
+            <FullText title={`Contrato de API · ${d.key}`} text={contractMarkdown(d.key, c)} />
+          </div>
+        )}
+      </div>
+
+      {c.endpoints.length > 0 && (
+        <div className="flex flex-wrap gap-3 text-[11px] text-zinc-500">
+          <span>{c.endpoints.length} endpoint(s)</span>
+          {count('existe') > 0 && <span>{count('existe')} já existe(m)</span>}
+          {count('mudar') > 0 && <span className="text-purple">{count('mudar')} precisa(m) mudar</span>}
+          {count('criar') > 0 && <span className="text-rose-300">{count('criar')} a criar</span>}
+          {count('duvida') > 0 && <span className="text-sky-300">{count('duvida')} a confirmar</span>}
+          <span className={cn(agreed === c.endpoints.length && 'text-purple')}>
+            {agreed}/{c.endpoints.length} combinado(s) com o back
+          </span>
+          {c.generatedAt > 0 && <span>montado em {new Date(c.generatedAt).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })}</span>}
+        </div>
+      )}
+
+      {!c.endpoints.length && !generating && <p className="rounded-xl border border-dashed border-line p-4 text-center text-xs text-zinc-500">Nenhum endpoint ainda.</p>}
+
+      <div className="space-y-2">
+        {c.endpoints.map((e) => {
+          const isOpen = open[e.id] ?? false
+          return (
+            <div key={e.id} className="rounded-xl border border-line bg-bg/40" data-testid="contract-endpoint">
+              <div className="flex items-center gap-2 px-3 py-2">
+                <button type="button" className="cursor-pointer text-zinc-500 hover:text-zinc-300" onClick={() => setOpen({ ...open, [e.id]: !isOpen })}>
+                  {isOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+                </button>
+                <span className={cn('w-14 shrink-0 font-mono text-[11px] font-semibold', METHOD_CLS[e.method])}>{e.method}</span>
+                <button type="button" className="min-w-0 flex-1 cursor-pointer text-left" onClick={() => setOpen({ ...open, [e.id]: !isOpen })}>
+                  <span className="block truncate font-mono text-xs text-zinc-200">{e.path}</span>
+                  {e.purpose && <span className="block truncate text-[11px] text-zinc-500">{e.purpose}</span>}
+                </button>
+                <span className={cn('shrink-0 rounded-md border px-1.5 py-px text-[10px]', STATUS_CLS[e.status])}>{EP_STATUS[e.status]}</span>
+                <button
+                  type="button"
+                  title={e.agreed ? 'Combinado com o back (desfazer)' : 'Marcar como combinado com o back'}
+                  onClick={() => setEp(e.id, { agreed: !e.agreed })}
+                  className={cn('flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-md border px-1.5 text-[10px]', e.agreed ? 'border-violet/50 bg-violet/15 text-purple' : 'border-line text-zinc-500 hover:text-zinc-300')}
+                >
+                  <Check size={11} /> combinado
+                </button>
+              </div>
+              {e.backNote && !isOpen && <p className="px-3 pb-2 pl-[88px] text-[11px] text-zinc-500">{e.backNote}</p>}
+              {isOpen && (
+                <div className="space-y-2 border-t border-line px-3 py-3">
+                  <div className="flex flex-wrap gap-2">
+                    <select value={e.method} onChange={(ev) => setEp(e.id, { method: ev.target.value as ApiEndpoint['method'] })} className={inputCls + ' h-8 w-24 font-mono text-xs'}>
+                      {METHODS.map((m) => (
+                        <option key={m}>{m}</option>
+                      ))}
+                    </select>
+                    <input className={inputCls + ' h-8 min-w-[200px] flex-1 font-mono text-xs'} value={e.path} onChange={(ev) => setEp(e.id, { path: ev.target.value })} placeholder="/api/pedidos/{id}" />
+                    <select value={e.status} onChange={(ev) => setEp(e.id, { status: ev.target.value as ApiEndpoint['status'] })} className={inputCls + ' h-8 text-xs'}>
+                      {Object.entries(EP_STATUS).map(([k, v]) => (
+                        <option key={k} value={k}>
+                          {v}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <input className={inputCls + ' h-8 w-full text-xs'} value={e.purpose} onChange={(ev) => setEp(e.id, { purpose: ev.target.value })} placeholder="Para que o front usa" />
+                  <div className="grid gap-2 md:grid-cols-2">
+                    <label className="space-y-1">
+                      <span className="text-[11px] text-zinc-400">O front envia</span>
+                      <textarea className={areaCls + ' min-h-[110px] font-mono text-[11px]'} value={e.request} onChange={(ev) => setEp(e.id, { request: ev.target.value })} placeholder={'{ "dataInicio": "2026-12-01" }'} />
+                    </label>
+                    <label className="space-y-1">
+                      <span className="text-[11px] text-zinc-400">O front espera de volta</span>
+                      <textarea className={areaCls + ' min-h-[110px] font-mono text-[11px]'} value={e.response} onChange={(ev) => setEp(e.id, { response: ev.target.value })} placeholder={'{ "itens": [], "total": 0 }'} />
+                    </label>
+                  </div>
+                  <label className="block space-y-1">
+                    <span className="text-[11px] text-zinc-400">Erros e como a tela trata</span>
+                    <textarea className={areaCls + ' min-h-[60px] text-xs'} value={e.errors} onChange={(ev) => setEp(e.id, { errors: ev.target.value })} placeholder="422: mostra as mensagens nos campos · 404: volta para a lista" />
+                  </label>
+                  <label className="block space-y-1">
+                    <span className="text-[11px] text-zinc-400">Sobre o back (o que foi conferido, divergências)</span>
+                    <textarea className={areaCls + ' min-h-[50px] text-xs'} value={e.backNote} onChange={(ev) => setEp(e.id, { backNote: ev.target.value })} />
+                  </label>
+                  <div className="flex justify-end">
+                    <button
+                      type="button"
+                      className="flex cursor-pointer items-center gap-1 text-[11px] text-zinc-500 hover:text-rose-300"
+                      onClick={() => window.confirm(`Tirar ${e.method} ${e.path} do contrato?`) && set({ endpoints: c.endpoints.filter((x) => x.id !== e.id) })}
+                    >
+                      <Trash2 size={11} /> tirar do contrato
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          )
+        })}
+      </div>
+
+      {(c.endpoints.length > 0 || c.notes) && (
+        <label className="block space-y-1">
+          <span className="text-xs font-medium text-zinc-300">Observações gerais</span>
+          <textarea className={areaCls + ' min-h-[60px]'} value={c.notes} onChange={(e) => set({ notes: e.target.value })} placeholder="Autenticação, paginação, formato de datas, o que falta combinar…" />
+        </label>
+      )}
+    </div>
+  )
+}

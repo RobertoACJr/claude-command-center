@@ -263,6 +263,7 @@ export class QueueManager {
       const w = await ensureWorktree(p, dm.key, cwd)
       if (!w.ok) return this.fail(t, w.message)
       t.warning = w.warn
+      await this.d.demands.readyRefs(dm.id, true)
       const r = this.d.demands.implement(dm.id, t.prompt + QUEUE_COPY_NOTE + QUEUE_SUFFIX, false, 'fila', { cwd, queueCopy: true, tier: t.tier })
       if (!r.ok || !r.runId) return this.fail(t, r.message)
       runId = r.runId
