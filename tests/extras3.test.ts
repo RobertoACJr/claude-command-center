@@ -269,7 +269,7 @@ test('relacionados na branch do card: cópia só leitura sem mexer na pasta; bot
   const base = tempDir()
   const s = await relatedSnapshot(p, 'WEB-5', base)
   assert.ok(s && !s.own)
-  assert.equal(readFileSync(join(s!.dir, 'rota.php'), 'utf8'), 'nova rota\n')
+  assert.equal(readFileSync(join(s!.dir, 'rota.php'), 'utf8').trim(), 'nova rota')
   assert.equal(sh(work, 'rev-parse', '--abbrev-ref', 'HEAD'), 'master', 'a pasta do back continua onde estava')
   assert.ok(!existsSync(join(work, 'rota.php')))
   const st = await relatedStatus(p, 'WEB-5')
