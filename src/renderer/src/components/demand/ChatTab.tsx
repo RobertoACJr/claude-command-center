@@ -1,0 +1,205 @@
+import { useEffect, useRef, useState } from 'react'
+import { ClipboardPlus, Copy, Loader2, MessageSquareReply, Send, Square, Trash2 } from 'lucide-react'
+import type { ChatMsg, DemandAi } from '@shared/types'
+import { Button } from '../ui'
+import { cn } from '../../lib/utils'
+import { onlyEnabled, useAis } from '../../lib/ais'
+import { AI_LABEL, FullText, Md, areaCls } from './shared'
+import type { DemandTabProps } from './tabProps'
+
+const PREF = 'helice.chatAi'
+
+const SUGGESTIONS = [
+  'Onde no código isso é feito hoje?',
+  'O que pode quebrar se eu mudar isso?',
+  'Explica a análise como se eu fosse do negócio',
+  'Isso que foi feito cobre o que o card pede?'
+]
+
+/**
+ * Conversa da demanda: dúvidas pontuais com o Claude, ChatGPT ou Gemini, sem mexer no código.
+ * Cada agente continua a própria conversa e recebe o que os outros responderam.
+ */
+export function ChatTab({ d, change, setResult }: Pick<DemandTabProps, 'd' | 'change' | 'setResult'>) {
+  const ais = useAis()
+  const options = onlyEnabled(['claude', 'codex', 'gemini'] as DemandAi[], ais)
+  const [ai, setAi] = useState<DemandAi>(() => {
+    try {
+      const v = localStorage.getItem(PREF) as DemandAi | null
+      return v === 'codex' || v === 'gemini' ? v : 'claude'
+    } catch {
+      return 'claude'
+    }
+  })
+  const [text, setText] = useState('')
+  const [sending, setSending] = useState(false)
+  const end = useRef<HTMLDivElement>(null)
+  const chat: ChatMsg[] = d.chat ?? []
+  const pending = d.chatPending
+  const current = options.includes(ai) ? ai : options[0] ?? 'claude'
+
+  useEffect(() => {
+    end.current?.scrollIntoView({ block: 'end' })
+  }, [chat.length, !!pending])
+
+  const pick = (a: DemandAi) => {
+    setAi(a)
+    try {
+      localStorage.setItem(PREF, a)
+    } catch {
+      /* só nesta janela */
+    }
+  }
+
+  const send = async (msg = text) => {
+    const t = msg.trim()
+    if (!t || pending || sending) return
+    setSending(true)
+    const r = await window.api.demandChat(d.id, t, current)
+    setSending(false)
+    if (r.ok) setText('')
+    else setResult(r)
+  }
+
+  const toContext = (m: ChatMsg) => {
+    const block = `\n\n---\nDa conversa (${AI_LABEL[m.ai]}, ${new Date(m.at).toLocaleDateString()}):\n${m.text}`
+    change({ context: (d.context || '').trimEnd() + block })
+    setResult({ ok: true, message: 'Resposta adicionada ao "Contexto extra": entra nas próximas análises, desenhos e na implementação.' })
+  }
+
+  const quote = (m: ChatMsg) => setText((t) => `> ${m.text.split('\n').slice(0, 6).join('\n> ')}\n\n${t}`)
+
+  return (
+    <div className="flex flex-col gap-3" data-testid="demand-chat">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-[11px] text-zinc-500">
+          Dúvidas pontuais sobre a demanda e o código. Só leitura: ninguém mexe em arquivo daqui. Cada agente continua a própria conversa e vê o que os outros
+          responderam.
+        </p>
+        {chat.length > 0 && (
+          <button
+            type="button"
+            className="flex cursor-pointer items-center gap-1 text-[11px] text-zinc-500 hover:text-zinc-300 disabled:opacity-40"
+            disabled={!!pending}
+            onClick={async () => {
+              if (!window.confirm('Apagar a conversa desta demanda? Os agentes começam do zero na próxima mensagem.')) return
+              const r = await window.api.demandChatClear(d.id)
+              if (!r.ok) setResult(r)
+            }}
+          >
+            <Trash2 size={11} /> limpar conversa
+          </button>
+        )}
+      </div>
+
+      <div className="min-h-[200px] space-y-3 overflow-y-auto rounded-xl border border-line bg-bg/40 p-3 max-h-[52vh]">
+        {!chat.length && !pending && (
+          <div className="space-y-2 py-6 text-center">
+            <p className="text-xs text-zinc-500">Nada conversado ainda. Algumas ideias:</p>
+            <div className="flex flex-wrap justify-center gap-1.5">
+              {SUGGESTIONS.map((s) => (
+                <button
+                  key={s}
+                  type="button"
+                  onClick={() => setText(s)}
+                  className="cursor-pointer rounded-full border border-line px-2.5 py-1 text-[11px] text-zinc-400 hover:border-violet/50 hover:text-zinc-200"
+                >
+                  {s}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+        {chat.map((m, i) =>
+          m.role === 'user' ? (
+            <div key={i} className="flex justify-end">
+              <div className="max-w-[80%] rounded-xl rounded-br-sm bg-violet/15 px-3 py-2 text-xs whitespace-pre-wrap text-zinc-100 selectable">
+                <div className="mb-0.5 text-[10px] text-purple/80">para {AI_LABEL[m.ai]}</div>
+                {m.text}
+              </div>
+            </div>
+          ) : (
+            <div key={i} className="group flex">
+              <div className={cn('max-w-[92%] rounded-xl rounded-bl-sm border px-3 py-2', m.failed ? 'border-rose-400/30 bg-rose-500/5' : 'border-line bg-card')}>
+                <div className="mb-1 flex items-center gap-2 text-[10px] text-zinc-500">
+                  <span className="font-medium text-zinc-300">{AI_LABEL[m.ai]}</span>
+                  <span>{new Date(m.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+                  {!m.failed && (
+                    <span className="ml-auto flex items-center gap-2 opacity-0 transition-opacity group-hover:opacity-100">
+                      <button type="button" title="Responder citando" className="cursor-pointer hover:text-zinc-200" onClick={() => quote(m)}>
+                        <MessageSquareReply size={12} />
+                      </button>
+                      <button
+                        type="button"
+                        title="Copiar"
+                        className="cursor-pointer hover:text-zinc-200"
+                        onClick={() => {
+                          void navigator.clipboard.writeText(m.text)
+                          setResult({ ok: true, message: 'Copiado.' })
+                        }}
+                      >
+                        <Copy size={12} />
+                      </button>
+                      <button type="button" title="Levar para o contexto da demanda" className="cursor-pointer hover:text-zinc-200" onClick={() => toContext(m)}>
+                        <ClipboardPlus size={12} />
+                      </button>
+                      <FullText title={`${AI_LABEL[m.ai]} · ${d.key}`} text={m.text} label="" />
+                    </span>
+                  )}
+                </div>
+                {m.failed ? <p className="text-xs text-rose-200/80">{m.text}</p> : <Md text={m.text} />}
+              </div>
+            </div>
+          )
+        )}
+        {pending && (
+          <div className="flex items-center gap-2 text-xs text-zinc-500" data-testid="chat-pending">
+            <Loader2 size={13} className="animate-spin text-purple" /> {AI_LABEL[pending.ai]} está pensando…
+            <button type="button" className="ml-1 flex cursor-pointer items-center gap-1 text-[11px] hover:text-zinc-300" onClick={() => void window.api.demandChatStop(d.id)}>
+              <Square size={10} /> parar
+            </button>
+          </div>
+        )}
+        <div ref={end} />
+      </div>
+
+      <div className="space-y-2">
+        <textarea
+          className={areaCls + ' min-h-[70px]'}
+          value={text}
+          data-testid="chat-input"
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+              e.preventDefault()
+              void send()
+            }
+          }}
+          placeholder={`Pergunte ao ${AI_LABEL[current]}… (Ctrl+Enter envia)`}
+        />
+        <div className="flex flex-wrap items-center gap-2">
+          {options.length > 1 && (
+            <div className="flex overflow-hidden rounded-lg border border-line" data-testid="chat-ai">
+              {options.map((a) => (
+                <button
+                  key={a}
+                  type="button"
+                  onClick={() => pick(a)}
+                  className={cn('cursor-pointer px-3 py-1.5 text-xs', current === a ? 'bg-violet/20 text-purple' : 'text-zinc-400 hover:text-zinc-200')}
+                >
+                  {AI_LABEL[a]}
+                </button>
+              ))}
+            </div>
+          )}
+          <span className="text-[11px] text-zinc-600">
+            {d.chatSessions?.[current] ? `continua a conversa com o ${AI_LABEL[current]}` : `o ${AI_LABEL[current]} recebe o card, o contexto, a análise e o desenho`}
+          </span>
+          <Button variant="primary" size="sm" className="ml-auto" disabled={!text.trim() || !!pending || sending} onClick={() => void send()} data-testid="chat-send">
+            {sending ? <Loader2 size={12} className="animate-spin" /> : <Send size={12} />} Enviar
+          </Button>
+        </div>
+      </div>
+    </div>
+  )
+}

@@ -110,3 +110,48 @@ test('PR de outra pessoa: número ou link; backup junta demandas e jornadas', ()
   assert.equal(w.importSessions([{ id: 's1', demandId: 'a', key: 'A-1', title: '', projectId: '', start: Date.now() - 1000, end: Date.now() }, { nada: 1 }]), 1)
   assert.equal(w.importSessions([{ id: 's1', start: 1, end: 2 }]), 0)
 })
+
+test('conversa da demanda: sessão por agente, o outro agente recebe o que perdeu, não ocupa a demanda', () => {
+  const runs = fakeRuns()
+  store.saveProject({ id: 'pc', name: 'pc', path: tempDir(), vars: [], guides: [] } as any)
+  const m = new DemandManager(tempDir(), runs as any, () => {})
+  m.save(normDemand({ id: 'c', projectId: 'pc', key: 'C-1', context: 'tela de pedidos', qa: [{ q: 'antiga?', a: 'sim', at: 1000 }] }))
+  // Perguntas antigas viram o começo da conversa
+  assert.deepEqual(m.get('c')!.chat!.map((x) => x.role + ':' + x.text), ['user:antiga?', 'ai:sim'])
+  const finish = (text: string, sid?: string) => {
+    const id = runs.started.at(-1)!.id
+    if (sid) m.handleRunEvent({ runId: id, tab: 't', type: 'session', sessionId: sid } as any)
+    m.handleRunEvent({ runId: id, tab: 't', type: 'lines', lines: [{ kind: 'claude', text }] } as any)
+    m.handleRunEvent({ runId: id, tab: 't', type: 'exit', code: 0, signal: null, killed: false } as any)
+  }
+  assert.equal(m.chat('c', 'onde fica o filtro?', 'claude').ok, true)
+  const r1 = runs.started.at(-1)!.req
+  assert.equal(r1.readOnly, true)
+  assert.match(r1.content, /tela de pedidos/)
+  assert.equal(r1.resumeSessionId, undefined)
+  assert.equal(m.chat('c', 'outra', 'claude').ok, false, 'uma resposta por vez')
+  assert.equal(m.busyList().length, 0, 'não ocupa a demanda')
+  finish('Em `Filtro.vue:12`.', 'aaaaaaaa-1111-2222-3333-444444444444')
+  assert.equal(m.get('c')!.chat!.at(-1)!.text, 'Em `Filtro.vue:12`.')
+  assert.equal(m.get('c')!.chatPending, null)
+  // Mesmo agente: continua a sessão, sem mandar o contexto de novo
+  m.chat('c', 'e o export?', 'claude')
+  const r2 = runs.started.at(-1)!.req
+  assert.equal(r2.resumeSessionId, 'aaaaaaaa-1111-2222-3333-444444444444')
+  assert.doesNotMatch(r2.content, /tela de pedidos/)
+  finish('No ExportService.')
+  // Outro agente: recebe o contexto e a conversa que não viu
+  m.chat('c', 'concorda?', 'codex')
+  const r3 = runs.started.at(-1)!.req
+  assert.equal(r3.kind, 'codex')
+  assert.match(r3.content, /Conversa até aqui/)
+  assert.match(r3.content, /ExportService/)
+  finish('', undefined)
+  assert.equal(m.get('c')!.chat!.at(-1)!.failed, true)
+  // A tela não apaga a conversa ao salvar
+  m.save({ ...m.get('c')!, chat: [] })
+  assert.ok(m.get('c')!.chat!.length >= 6)
+  assert.equal(m.chatClear('c').ok, true)
+  assert.equal(m.get('c')!.chat!.length, 0)
+  assert.deepEqual(m.get('c')!.chatSessions, {})
+})

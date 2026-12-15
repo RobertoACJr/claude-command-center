@@ -883,15 +883,29 @@ export class TelegramControl {
 
   private startAsk(id: string): string {
     this.askAt = id
-    void this.say('❓ Mande a pergunta (ex: "essa mudança afetou o relatório de vendas?"). O Claude responde sem mexer no código.')
+    void this.say('❓ Mande a pergunta (ex: "essa mudança afetou o relatório de vendas?"). O Claude responde sem mexer no código, na mesma conversa da aba Conversa.')
     return 'Pode perguntar.'
   }
 
   private async askDemand(id: string, q: string): Promise<void> {
-    const r = this.d.demands.ask(id, q)
+    const r = this.d.demands.chat(id, q, 'claude')
     if (!r.ok) return void (await this.say('⚠️ ' + escapeHtml(r.message)))
-    this.track(id, 'pergunta')
-    await this.say('🤔 ' + escapeHtml(r.message))
+    const d = this.d.demands.get(id)
+    const runId = d?.chatPending?.runId
+    if (d && runId) {
+      this.runs.set(runId, {
+        kind: 'claude',
+        title: `${d.key} · conversa`,
+        projectKey: `demand:${id}`,
+        lines: [],
+        summary: () => {
+          const last = this.d.demands.get(id)?.chat?.at(-1)
+          const t = last?.role === 'ai' ? last.text : ''
+          return t.length > MAX_MSG ? t.slice(0, MAX_MSG) + '\n…(continua no app)' : t
+        }
+      })
+    }
+    await this.say('🤔 Perguntei ao Claude. A resposta vem aqui e fica na aba Conversa da demanda.')
   }
 
   /** Acompanha a execução que a demanda acabou de começar e manda o resultado aqui */

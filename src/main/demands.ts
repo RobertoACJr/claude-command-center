@@ -5,7 +5,7 @@ export { mergeChecklist, testItems } from '../shared/checklist'
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'fs'
 import { writeFileAtomic } from './fsutil'
 import { join } from 'path'
-import type { Demand, DemandAi, DemandPlan, DemandBusy, DemandJira, DemandQueueCopy, DemandReview, DemandStatus, DemandTiming, DemandType, OpResult, PrComment, PrDraft, Project, ReviewAi, RunEvent, TaskTier, TestResult } from '../shared/types'
+import type { ChatMsg, Demand, DemandAi, DemandPlan, DemandBusy, DemandJira, DemandQueueCopy, DemandReview, DemandStatus, DemandTiming, DemandType, OpResult, PrComment, PrDraft, Project, ReviewAi, RunEvent, TaskTier, TestResult } from '../shared/types'
 import { spawn } from 'child_process'
 import { baseBranch, bringQueueToBranch, dirSize, fetchRemoteBranch, git, gitInfo, githubRepoOf, goToDemandBranch, linkedProjectsOf, queueAhead, remotesOf, remoteUrl, removeWorktree, updateWithBase, type DemandBranchResult } from './git'
 import { readGuides } from './guides'
@@ -80,6 +80,9 @@ export function normDemand(r: Partial<Demand>): Demand {
     plan: normPlan(r.plan),
     noCard: r.noCard === true,
     qa: Array.isArray(r.qa) ? r.qa.filter((x) => x && typeof x.q === 'string' && typeof x.a === 'string').slice(-30) : [],
+    chat: normChat(r.chat, r.qa),
+    chatSessions: normChatSessions(r.chatSessions),
+    chatPending: null,
     createdAt: num(r.createdAt) ?? now,
     updatedAt: num(r.updatedAt) ?? now
   }
@@ -115,6 +118,41 @@ export const TYPE_NOTE: Record<DemandType, string> = {
   tarefa:
     'Tarefa técnica (dependências, configuração, build, infra). Foque no impacto em quem usa o projeto, nos passos para aplicar e voltar atrás e em como validar.'
 }
+
+/** Conversa da demanda; sem conversa ainda, as perguntas antigas (Perguntar) viram o começo dela */
+function normChat(v: unknown, qa: unknown): ChatMsg[] {
+  if (Array.isArray(v)) {
+    return (v as ChatMsg[])
+      .filter((m) => m && (m.role === 'user' || m.role === 'ai') && typeof m.text === 'string' && typeof m.at === 'number')
+      .slice(-200)
+      .map((m) => ({ role: m.role, ai: AIS.includes(m.ai) ? m.ai : 'claude', text: m.text.slice(0, 60_000), at: m.at, ...(m.failed ? { failed: true } : {}) }))
+  }
+  if (!Array.isArray(qa)) return []
+  return (qa as Array<{ q: string; a: string; at: number }>)
+    .filter((x) => x && typeof x.q === 'string' && typeof x.a === 'string')
+    .flatMap((x) => [
+      { role: 'user' as const, ai: 'claude' as const, text: x.q, at: x.at - 1 },
+      { role: 'ai' as const, ai: 'claude' as const, text: x.a, at: x.at }
+    ])
+}
+
+function normChatSessions(v: unknown): Partial<Record<DemandAi, string>> {
+  const o = (v && typeof v === 'object' ? v : {}) as Record<string, unknown>
+  const out: Partial<Record<DemandAi, string>> = {}
+  for (const a of AIS) if (typeof o[a] === 'string' && /^[\w-]{6,80}$/.test(o[a] as string)) out[a] = o[a] as string
+  return out
+}
+
+/** Mensagens da conversa em texto, para o agente que ainda não viu (ou para quem trocou de agente) */
+export function chatTranscript(msgs: ChatMsg[]): string {
+  const name: Record<DemandAi, string> = { claude: 'Claude', codex: 'ChatGPT (Codex)', gemini: 'Gemini' }
+  return msgs.map((m) => `**${m.role === 'user' ? 'Dev' : name[m.ai]}:** ${m.text.length > 6000 ? m.text.slice(0, 6000) + '…' : m.text}`).join('\n\n')
+}
+
+const CHAT_RULES =
+  'Isto é uma conversa para tirar dúvidas sobre a demanda: responda direto e curto, em português, como um colega. ' +
+  'NÃO altere arquivos nem rode comandos que mudem algo; pode ler o código e rodar comandos de leitura (git diff, git log, grep) para conferir. ' +
+  'Cite arquivo e linha quando falar de código. Se não souber, diga; se a pergunta pedir uma mudança, explique o que mudaria e diga que ela pode pedir na implementação.'
 
 function prReviewOf(v: unknown): Demand['prReview'] {
   const o = v as Record<string, unknown> | null
@@ -533,16 +571,20 @@ export class DemandManager {
     string,
     {
       demandId: string
-      what: 'analysis' | 'design' | 'dev' | 'review' | 'review1' | 'plan' | 'ask'
+      what: 'analysis' | 'design' | 'dev' | 'review' | 'review1' | 'plan' | 'ask' | 'chat'
       /** Pergunta feita (what = ask) */
       question?: string
       text: string[]
       /** Revisão: dados para guardar no fim (e para a segunda passada da revisão dupla) */
       review?: { base: string; commit: string; scope: string; diff: string; truncated: boolean; ai: ReviewAi }
       sessionField?: 'sessionId' | 'queueSessionId'
+      chatAi?: DemandAi
     }
   >()
   private dir: string
+
+  /** Resposta da conversa chegou (para avisar) */
+  onChat?: (d: Demand, ok: boolean) => void
 
   constructor(
     private base: string,
@@ -720,6 +762,10 @@ export class DemandManager {
       d.plan = old.plan
       d.prReview = old.prReview
       d.lastTest = old.lastTest
+      d.chat = old.chat
+      d.chatSessions = old.chatSessions
+      d.chatPending = old.chatPending
+      d.qa = old.qa
       d.analysisPrev = old.analysisPrev
       d.designPrev = old.designPrev
       // Desenho editado à mão: o checklist acompanha (mantendo o que já foi marcado)
@@ -907,7 +953,79 @@ export class DemandManager {
    * Pergunta sobre o que foi feito ("isso afetou tal lugar?"): continua a mesma conversa da demanda,
    * mas sem poder editar nem rodar comandos. Se achar problema, explica onde e como corrigir.
    */
+  /**
+   * Conversa da demanda: cada agente tem a própria sessão (continua de onde parou) e recebe o que foi dito
+   * desde a última vez que falou (inclusive o que os outros agentes responderam). Só leitura.
+   * Não ocupa a demanda: dá para conversar enquanto a análise ou a implementação roda.
+   */
+  chat(id: string, text: string, ai: DemandAi = 'claude'): OpResult {
+    const d = this.get(id)
+    if (!d) return { ok: false, message: 'Demanda não encontrada.' }
+    const p = this.projectOf(d)
+    if (!p) return { ok: false, message: 'O projeto desta demanda não existe mais.' }
+    const q = text.trim()
+    if (!q) return { ok: false, message: 'Escreva a mensagem.' }
+    if (d.chatPending) return { ok: false, message: 'Espere a resposta anterior (ou pare).' }
+    const chat = d.chat ?? []
+    const sid = d.chatSessions?.[ai]
+    // O que esse agente ainda não viu: tudo desde a última resposta dele
+    let lastOwn = -1
+    for (let i = chat.length - 1; i >= 0; i--) if (chat[i].role === 'ai' && chat[i].ai === ai && !chat[i].failed) {
+      lastOwn = i
+      break
+    }
+    const unseen = chat.slice(lastOwn + 1).filter((m) => !m.failed)
+    const recap = unseen.length ? `## Conversa até aqui (o que você ainda não viu)\n${chatTranscript(unseen.slice(-20))}\n\n` : ''
+    const branch = `A branch da demanda é ${d.key}${d.sessionId ? ' (já tem implementação: use git diff para ver o que mudou)' : ''}.`
+    const content =
+      sid && lastOwn >= 0
+        ? `${recap}## Nova mensagem\n${q}`
+        : `${demandContext(d, p, this.refs(d))}\n\n## Como responder\n${CHAT_RULES} ${branch}\n\n${recap}## Mensagem\n${q}`
+    const runId = this.runs.start({
+      kind: ai,
+      tab: `demand:${d.id}`,
+      title: `${d.key} · conversa`,
+      content,
+      cwd: p.path,
+      projectId: p.id,
+      origin: 'demanda',
+      readOnly: true,
+      resumeSessionId: sid && lastOwn >= 0 ? sid : undefined,
+      addDirs: this.extraDirs(d)
+    })
+    d.chat = [...chat, { role: 'user' as const, ai, text: q.slice(0, 60_000), at: Date.now() }].slice(-200)
+    d.chatPending = { runId, ai, at: Date.now() }
+    this.running.set(runId, { demandId: id, what: 'chat', text: [], chatAi: ai })
+    this.persist(d)
+    return { ok: true, message: '' }
+  }
+
+  async chatStop(id: string): Promise<OpResult> {
+    const d = this.get(id)
+    if (!d?.chatPending) return { ok: false, message: 'Nada respondendo agora.' }
+    await this.runs.stop(d.chatPending.runId)
+    return { ok: true, message: 'Parando…' }
+  }
+
+  chatClear(id: string): OpResult {
+    const d = this.get(id)
+    if (!d) return { ok: false, message: 'Demanda não encontrada.' }
+    if (d.chatPending) return { ok: false, message: 'Espere a resposta (ou pare) antes de limpar.' }
+    d.chat = []
+    d.chatSessions = {}
+    d.qa = []
+    this.persist(d)
+    return { ok: true, message: 'Conversa apagada.' }
+  }
+
+  /** Perguntar (implementação e Telegram): vai para a conversa, com o Claude */
   ask(id: string, question: string): OpResult {
+    const r = this.chat(id, question, 'claude')
+    return r.ok ? { ok: true, message: 'Pergunta enviada: a resposta aparece na aba Conversa.' } : r
+  }
+
+  /** Antigo "Perguntar" (resumia a sessão da implementação); mantido para referência */
+  private askInImplementation(id: string, question: string): OpResult {
     const d = this.get(id)
     if (!d) return { ok: false, message: 'Demanda não encontrada.' }
     if (this.busy.has(id)) return { ok: false, message: 'O Claude ainda está trabalhando nesta demanda.' }
@@ -1468,6 +1586,31 @@ ${q}`
     const d = this.get(r.demandId)
     if (e.type === 'lines') {
       for (const l of e.lines) if (l.kind === 'claude') r.text.push(l.text)
+      return
+    }
+    if (r.what === 'chat') {
+      if (e.type === 'session' && d && r.chatAi) {
+        d.chatSessions = { ...(d.chatSessions ?? {}), [r.chatAi]: e.sessionId }
+        return
+      }
+      if (e.type !== 'exit') return
+      this.running.delete(e.runId)
+      if (!d) return
+      const answer = extractResult(r.text.join('\n')).trim()
+      const ok = !e.killed && e.code === 0 && !!answer
+      d.chat = [
+        ...(d.chat ?? []),
+        {
+          role: 'ai' as const,
+          ai: r.chatAi ?? 'claude',
+          text: ok ? answer : e.killed ? 'Interrompida.' : answer || 'Sem resposta (veja a aba da demanda nos terminais).',
+          at: Date.now(),
+          ...(ok ? {} : { failed: true })
+        }
+      ].slice(-200)
+      d.chatPending = null
+      this.persist(d)
+      this.onChat?.(d, ok)
       return
     }
     if (e.type === 'session' && r.what === 'dev' && d) {

@@ -75,6 +75,11 @@ export function registerLimitsIpc(d: {
   ipcMain.handle('demand:setText', (_e, id: string, field: string, text: string) =>
     field === 'analysis' ? demands.setText(String(id), field, String(text ?? '')) : { ok: false, message: 'Campo inválido.' }
   )
+  ipcMain.handle('demand:chat', (_e, id: string, text: string, ai: string) =>
+    demands.chat(String(id), String(text ?? ''), ai === 'codex' || ai === 'gemini' ? ai : 'claude')
+  )
+  ipcMain.handle('demand:chatStop', (_e, id: string) => demands.chatStop(String(id)))
+  ipcMain.handle('demand:chatClear', (_e, id: string) => demands.chatClear(String(id)))
   ipcMain.handle('demand:reviewPr', (_e, projectId: string, ref: string) => demands.createPrReview(String(projectId), String(ref ?? '')))
   ipcMain.handle('demand:linkCard', (_e, id: string, key: string) => demands.linkCard(String(id), String(key ?? '')))
 }

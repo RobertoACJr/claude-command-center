@@ -36,6 +36,7 @@ import { ReviewTab } from './demand/ReviewTab'
 import { ContextTab } from './demand/ContextTab'
 import { AnalysisTab } from './demand/AnalysisTab'
 import { DesignTab } from './demand/DesignTab'
+import { ChatTab } from './demand/ChatTab'
 import { DevTab } from './demand/DevTab'
 import type { DemandTabProps } from './demand/tabProps'
 
@@ -199,6 +200,7 @@ export function DemandModal({
     ['desenho', 'Desenho'],
     ['dev', 'Implementação'],
     ['revisao', 'Revisão'],
+    ['conversa', d.chatPending ? 'Conversa •' : (d.chat?.length ?? 0) ? `Conversa (${Math.ceil((d.chat?.length ?? 0) / 2)})` : 'Conversa'],
     ...(project && project.kind !== 'outro'
       ? [['telas', project.kind === 'back' ? 'API' : project.kind === 'front' ? 'Telas' : 'Telas e API'] as [Tab, string]]
       : []),
@@ -336,7 +338,7 @@ export function DemandModal({
         <div
           className={cn(
             'rounded-lg border px-3 py-2 text-xs',
-            result.ok ? 'border-emerald-500/30 bg-emerald-500/5 text-emerald-200' : 'border-amber-400/30 bg-amber-400/5 text-amber-200'
+            result.ok ? 'border-violet/30 bg-violet/5 text-zinc-200' : 'border-rose-400/30 bg-rose-500/5 text-rose-200'
           )}
         >
           {result.message}
@@ -373,6 +375,8 @@ export function DemandModal({
           <PrCommentsBox d={d} working={working} onResult={setResult} />
         </>
       )}
+
+      {!isNew && tab === 'conversa' && <ChatTab d={d} change={change} setResult={setResult} />}
 
       {!isNew && tab === 'telas' && project && <ShotsView project={project} demandId={d.id} />}
 

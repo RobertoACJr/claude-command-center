@@ -601,6 +601,8 @@ const watcher = new Watcher(
   appLog,
   (a) => automation.onNewAlert(a)
 )
+demands.onChat = (dm, ok) =>
+  notify(`💬 ${dm.key} · conversa`, ok ? (dm.chat?.at(-1)?.text ?? '').replace(/\s+/g, ' ').slice(0, 140) : 'A resposta não veio.', `demand:${dm.id}`, 'demanda', 'unfocused')
 
 // ---------- Telegram: botões e comandos ----------
 const fmtTime = (t: number) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })

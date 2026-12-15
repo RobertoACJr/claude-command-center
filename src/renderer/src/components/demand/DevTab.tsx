@@ -201,9 +201,9 @@ export function DevTab(props: DemandTabProps) {
                 size="sm"
                 disabled={working || !msg.trim()}
                 data-testid="demand-ask"
-                title="O Claude da demanda responde sem mexer no código: confere o diff e diz onde está o problema e como corrigir"
+                title="O Claude responde na aba Conversa, sem mexer no código: confere o diff e diz onde está o problema e como corrigir"
                 onClick={() => {
-                  act(() => window.api.demandAsk(d.id, msg))
+                  void act(() => window.api.demandAsk(d.id, msg)).then(() => setTab('conversa'))
                   setLastSent(msg)
                   setMsg('')
                 }}
@@ -240,22 +240,13 @@ export function DevTab(props: DemandTabProps) {
                 )}
               </Button>
             </div>
-            {(d.qa?.length ?? 0) > 0 && (
-              <div className="space-y-2" data-testid="demand-qa">
-                {[...(d.qa ?? [])].reverse().slice(0, 5).map((x) => (
-                  <details key={x.at} className="rounded-lg border border-line bg-bg/50 p-2 text-xs" open={x === d.qa![d.qa!.length - 1]}>
-                    <summary className="cursor-pointer text-zinc-300">
-                      <MessageCircleQuestion size={11} className="mr-1 inline text-purple" />
-                      {x.q.length > 140 ? x.q.slice(0, 140) + '…' : x.q}
-                      <span className="ml-1.5 text-[10px] text-zinc-600">{new Date(x.at).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</span>
-                    </summary>
-                    <div className="mt-1.5 border-t border-line pt-1.5">
-                      <Md text={x.a} />
-                    </div>
-                  </details>
-                ))}
-              </div>
-            )}
+            <p className="text-right text-[11px] text-zinc-500">
+              Perguntar vai para a aba{' '}
+              <button type="button" className="cursor-pointer text-purple hover:underline" onClick={() => setTab('conversa')}>
+                Conversa
+              </button>
+              , onde dá para falar também com o ChatGPT ou o Gemini.
+            </p>
           </div>
         </div>
   )

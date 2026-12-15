@@ -849,6 +849,16 @@ export type DemandStatus = 'nova' | 'estimada' | 'desenhada' | 'dev' | 'teste' |
 /** IA que estima e desenha (a implementação é sempre com o Claude) */
 export type DemandAi = 'claude' | 'codex' | 'gemini'
 
+export interface ChatMsg {
+  role: 'user' | 'ai'
+  /** Quem respondeu (ou para quem foi a pergunta) */
+  ai: DemandAi
+  text: string
+  at: number
+  /** Resposta que não veio (interrompida ou erro) */
+  failed?: boolean
+}
+
 export interface DemandJira {
   summary: string
   status: string
@@ -922,6 +932,12 @@ export interface Demand {
   noCard?: boolean
   /** Perguntas sobre o que foi feito (o Claude responde sem mexer no código) */
   qa?: Array<{ q: string; a: string; at: number }>
+  /** Conversa da demanda (aba Conversa): dúvidas pontuais com o Claude ou outro agente, sem mexer no código */
+  chat?: ChatMsg[]
+  /** Sessão de cada agente na conversa (continua de onde parou) */
+  chatSessions?: Partial<Record<DemandAi, string>>
+  /** Resposta em andamento na conversa */
+  chatPending?: { runId: string; ai: DemandAi; at: number } | null
   createdAt: number
   updatedAt: number
 }
@@ -1339,6 +1355,11 @@ export interface CommandCenterApi {
   demandAsk(demandId: string, question: string): Promise<OpResult>
   /** Grava a análise depois de você editar em tela cheia (só o app escreve nela) */
   demandSetText(demandId: string, field: 'analysis', text: string): Promise<OpResult>
+  /** Conversa da demanda: manda a mensagem para o agente escolhido (só leitura) */
+  demandChat(demandId: string, text: string, ai: DemandAi): Promise<OpResult>
+  demandChatStop(demandId: string): Promise<OpResult>
+  /** Apaga a conversa (e começa sessões novas) */
+  demandChatClear(demandId: string): Promise<OpResult>
   /** Rodar testes: da demanda (scope demanda, precisa do demandId) ou do projeto inteiro */
   runTests(projectId: string, scope: 'demanda' | 'todos', demandId?: string): Promise<OpResult & { runId?: string }>
   /** Revisar o PR de outra pessoa (número ou link): cria a demanda PR-n e começa a revisão */
