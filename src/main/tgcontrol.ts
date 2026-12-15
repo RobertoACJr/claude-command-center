@@ -15,6 +15,7 @@ import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'f
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { spawnShell } from './proc'
+import { getGitBranch, gitBranches, gitCheckout, gitPull } from './git'
 
 type Buttons = InlineButton[][]
 type Action = () => Promise<string | void>
@@ -59,10 +60,12 @@ export class TelegramControl {
   private claudeAt: string | null = null
   /** Demanda escolhida: o texto livre vai para a conversa do Claude dela */
   private demandAt: string | null = null
+  /** A próxima mensagem é uma pergunta para esta demanda (sem mexer no código) */
+  private askAt: string | null = null
   /** Conversa contínua com o Claude por projeto */
   private sessions = new Map<string, string>()
   /** Execuções disparadas pelo Telegram (para responder quando terminarem) */
-  private runs = new Map<string, { kind: 'claude' | 'script'; title: string; projectKey: string; lines: string[] }>()
+  private runs = new Map<string, { kind: 'claude' | 'script'; title: string; projectKey: string; lines: string[]; summary?: () => string }>()
   /** Projetos cujo link do Remote Control foi pedido pelo Telegram */
   private remoteAsked = new Set<string>()
 
@@ -184,7 +187,10 @@ export class TelegramControl {
     '/log nome · log da aplicação do projeto (ex.: laravel.log); sem log configurado, a saída da última execução',
     '/rodar · scripts e ações globais (pergunta as variáveis aqui)',
     '/claude · escolhe o projeto; depois é só mandar texto que vira ordem para o Claude',
-    '/demandas · escolhe uma demanda; o texto vai para a conversa do Claude dela (ou /demanda WEB-482 texto)',
+    '/demandas · escolhe uma demanda e o que fazer: linha do tempo, analisar, desenhar, branch, implementar, revisar, perguntar, mudar etapa (ou /demanda WEB-482 texto)',
+    '/nova · cria uma demanda (número do card) ou um estudo; /nova WEB-482',
+    '/estudo · cria um estudo sem card (analisar um fluxo, investigar algo); /estudo título',
+    '/branch · em que branch cada projeto está; troca de branch ou puxa do remoto',
     '/fila · tarefas na fila; /fila WEB-482 texto (ou /fila NomeDoProjeto texto) põe uma tarefa na fila',
     '/daily · resumo de ontem/hoje/impedimentos para a daily',
     '/novo · começa uma conversa nova com o Claude',
@@ -245,6 +251,18 @@ export class TelegramControl {
       case 'd':
         await this.chooseDemand(args)
         return true
+      case 'nova':
+      case 'novademanda':
+        await this.newDemand(args, false)
+        return true
+      case 'estudo':
+        await this.newDemand(args, true)
+        return true
+      case 'branch':
+      case 'branches':
+      case 'b':
+        await this.chooseBranchProject()
+        return true
       case 'fila':
       case 'f':
         await this.queueCmd(args)
@@ -296,6 +314,12 @@ export class TelegramControl {
       const w = this.waiting
       this.waiting = null
       w.resolve(t)
+      return
+    }
+    if (this.askAt) {
+      const id = this.askAt
+      this.askAt = null
+      await this.askDemand(id, t)
       return
     }
     if (this.demandAt) {
@@ -693,16 +717,15 @@ export class TelegramControl {
       this.demandAt = byKey.id
       this.claudeAt = null
       if (rest.length) return this.sendToDemand(byKey.id, rest.join(' '))
-      await this.say(this.demandSummary(byKey.id) + '\n\n💬 Mande o que o Claude deve fazer nesta demanda.')
-      return
+      return this.demandMenu(byKey.id)
     }
     const open = this.d.demands.all().filter((d) => d.status !== 'feita').slice(0, 20)
-    if (!open.length) return void (await this.say('Nenhuma demanda aberta. Crie pelo card do projeto no app.'))
+    if (!open.length) return void (await this.say('Nenhuma demanda aberta. Crie com /nova ou /estudo.'))
     const buttons = open.map((d) => [
       this.btn(`${d.key} · ${d.title || d.jira?.summary || ''}`.slice(0, 50), async () => {
         this.demandAt = d.id
         this.claudeAt = null
-        await this.say(this.demandSummary(d.id) + '\n\n💬 Mande o que o Claude deve fazer nesta demanda.')
+        await this.demandMenu(d.id)
         return d.key
       })
     ])
@@ -808,6 +831,212 @@ export class TelegramControl {
   // ------------------------------------------------------------ eventos
 
   /** Junta a resposta do Claude / saída do script e manda quando terminar */
+  // ------------------------------------------------------------ ações da demanda
+
+  /** Resumo + botões com o que dá para fazer nesta demanda */
+  private async demandMenu(id: string): Promise<void> {
+    const d = this.d.demands.get(id)
+    if (!d) return void (await this.say('Demanda não encontrada.'))
+    this.demandAt = id
+    this.claudeAt = null
+    const b = (t: string, fn: Action) => this.btn(t, fn)
+    await this.say(this.demandSummary(id) + '\n\n💬 Ou mande um texto: ele vai para a conversa do Claude desta demanda.', [
+      [b('📜 Linha do tempo', async () => void (await this.timeline(id))), b('❓ Perguntar', async () => this.startAsk(id))],
+      [b('🔍 Analisar', async () => this.demandRun(id, 'analysis')), b('📐 Desenhar', async () => this.demandRun(id, 'design'))],
+      [b('📄 Ver análise', async () => void (await this.showText(id, 'analysis'))), b('📄 Ver desenho', async () => void (await this.showText(id, 'design')))],
+      [b('🌿 Branch', async () => this.demandBranch(id)), b('🛠 Implementar', async () => void (await this.implementMenu(id)))],
+      [b('🔎 Revisar', async () => this.demandRun(id, 'review')), b('➡ Mudar etapa', async () => void (await this.stageMenu(id)))]
+    ])
+  }
+
+  private async timeline(id: string): Promise<void> {
+    const d = this.d.demands.get(id)
+    if (!d) return
+    const items = d.timeline.slice(-15)
+    const body = items.length ? items.map((t) => `${fmt(t.at)} · ${escapeHtml(t.text)}`).join('\n') : 'Nada ainda.'
+    await this.say(`📜 <b>${escapeHtml(d.key)}</b> · linha do tempo\n\n${body}`)
+  }
+
+  private async showText(id: string, field: 'analysis' | 'design'): Promise<void> {
+    const d = this.d.demands.get(id)
+    if (!d) return
+    const t = d[field].trim()
+    const name = field === 'analysis' ? 'Análise' : 'Desenho'
+    if (!t) return void (await this.say(`${name} ainda não feita. Use os botões da demanda.`))
+    await this.say(`📄 <b>${escapeHtml(d.key)}</b> · ${name}\n\n${escapeHtml(t.length > MAX_MSG ? t.slice(0, MAX_MSG) + '\n…(continua no app)' : t)}`)
+  }
+
+  private startAsk(id: string): string {
+    this.askAt = id
+    void this.say('❓ Mande a pergunta (ex: "essa mudança afetou o relatório de vendas?"). O Claude responde sem mexer no código.')
+    return 'Pode perguntar.'
+  }
+
+  private async askDemand(id: string, q: string): Promise<void> {
+    const r = this.d.demands.ask(id, q)
+    if (!r.ok) return void (await this.say('⚠️ ' + escapeHtml(r.message)))
+    this.track(id, 'pergunta')
+    await this.say('🤔 ' + escapeHtml(r.message))
+  }
+
+  /** Acompanha a execução que a demanda acabou de começar e manda o resultado aqui */
+  private track(id: string, what: string, summary?: () => string): void {
+    const d = this.d.demands.get(id)
+    const b = this.d.demands.busyList().find((x) => x.demandId === id)
+    if (!d || !b?.runId) return
+    this.runs.set(b.runId, { kind: 'claude', title: `${d.key} · ${what}`, projectKey: `demand:${id}`, lines: [], summary })
+  }
+
+  private async demandRun(id: string, what: 'analysis' | 'design' | 'review'): Promise<string> {
+    const d = this.d.demands.get(id)
+    if (!d) return 'Demanda não encontrada.'
+    const r = what === 'review' ? await this.d.demands.review(id) : this.d.demands.analyze(id, what)
+    if (!r.ok) {
+      await this.say('⚠️ ' + escapeHtml(r.message))
+      return 'Não deu.'
+    }
+    const label = what === 'analysis' ? 'análise' : what === 'design' ? 'desenho' : 'revisão'
+    this.track(id, label, () => {
+      const now = this.d.demands.get(id)
+      const t = (what === 'review' ? now?.review?.text : what === 'analysis' ? now?.analysis : now?.design)?.trim() ?? ''
+      return t ? (t.length > MAX_MSG ? t.slice(0, MAX_MSG) + '\n…(continua no app)' : t) : ''
+    })
+    await this.say(`⏳ ${escapeHtml(r.message)} Mando o resultado aqui quando terminar.`)
+    return 'Começou.'
+  }
+
+  private async demandBranch(id: string): Promise<string> {
+    const r = await this.d.demands.branch(id, {})
+    await this.say(`${r.ok ? '🌿' : '⚠️'} ${escapeHtml(r.message)}`)
+    return r.ok ? 'Pronto.' : 'Não deu.'
+  }
+
+  private async implementMenu(id: string): Promise<void> {
+    const d = this.d.demands.get(id)
+    if (!d) return
+    const warn = d.designApproved ? '' : '\n⚠️ O desenho ainda não foi aprovado no app.'
+    const prompt = 'Pode implementar seguindo o desenho aprovado. Ao terminar, diga o que mudou e como testar.'
+    await this.say(`🛠 Implementar <b>${escapeHtml(d.key)}</b>: agora na conversa, ou pela fila (roda quando você estiver Ausente, na cópia separada se ligada)?${warn}`, [
+      [
+        this.btn('▶ Agora', async () => {
+          await this.sendToDemand(id, prompt)
+          return 'Mandei.'
+        }),
+        this.btn('🗂 Pela fila', async () => {
+          const r = this.d.queue.add({ projectId: d.projectId, demandId: id, prompt, origin: 'telegram' })
+          await this.say(`${r.ok ? '🗂' : '⚠️'} ${escapeHtml(r.message)}`)
+          return r.ok ? 'Na fila.' : 'Não deu.'
+        })
+      ]
+    ])
+  }
+
+  private async stageMenu(id: string): Promise<void> {
+    const d = this.d.demands.get(id)
+    if (!d) return
+    const labels: Record<string, string> = { nova: 'Nova', estimada: 'Estimada', desenhada: 'Desenhada', dev: 'Em dev', teste: 'Em teste', beta: 'Beta', feita: 'Feita' }
+    const rows = Object.entries(labels).map(([st, label]) =>
+      this.btn(`${d.status === st ? '● ' : ''}${label}`, async () => {
+        const cur = this.d.demands.get(id)
+        if (!cur) return 'Demanda não encontrada.'
+        this.d.demands.save({ ...cur, status: st as Demand['status'] })
+        await this.say(`➡ <b>${escapeHtml(cur.key)}</b> agora está em <b>${label}</b>.`)
+        return label
+      })
+    )
+    await this.say(`Etapa de <b>${escapeHtml(d.key)}</b> (atual: ${labels[d.status] ?? d.status}). No app, mudar a etapa também oferece mover o card no Jira.`, [rows.slice(0, 4), rows.slice(4)])
+  }
+
+  // ------------------------------------------------------------ /nova e /estudo
+
+  private async newDemand(args: string, study: boolean): Promise<void> {
+    const ps = this.projectsList().filter((p) => p.path)
+    if (!ps.length) return void (await this.say('Nenhum projeto cadastrado.'))
+    const create = async (projectId: string, text: string): Promise<void> => {
+      const t = text.trim()
+      const isCard = !study && /^[A-Za-z][A-Za-z0-9_]*-\d+$/.test(t)
+      if (!t) return void (await this.say('Nada criado: faltou o número do card ou o título.'))
+      if (isCard && this.d.demands.findByKey(t)) {
+        await this.say(`Já existe a demanda ${escapeHtml(t.toUpperCase())}.`)
+        return this.demandMenu(this.d.demands.findByKey(t)!.id)
+      }
+      const draft = { id: randomBytes(8).toString('hex'), projectId, key: isCard ? t.toUpperCase() : '', title: isCard ? '' : t, noCard: !isCard } as Demand
+      const list = this.d.demands.save(draft)
+      const d = list.find((x) => x.id === draft.id)
+      if (!d) return void (await this.say('⚠️ Não consegui criar.'))
+      if (isCard) {
+        const r = await this.d.demands.fetchJira(d.id)
+        if (!r.ok) await this.say('ℹ️ ' + escapeHtml(r.message))
+      }
+      await this.say(`✅ ${d.noCard ? 'Estudo' : 'Demanda'} <b>${escapeHtml(d.key)}</b> criado${d.noCard ? '' : 'a'}.`)
+      await this.demandMenu(d.id)
+    }
+    const pick = async (projectId: string): Promise<void> => {
+      if (args.trim()) return create(projectId, args)
+      const p = ps.find((x) => x.id === projectId)
+      await this.say(
+        study
+          ? `🧪 Estudo em <b>${escapeHtml(p?.name ?? '')}</b>: mande o título (ex: "entender o fluxo de checkout").`
+          : `📋 Nova demanda em <b>${escapeHtml(p?.name ?? '')}</b>: mande o número do card (ex: WEB-482), ou um título para criar como estudo.`
+      )
+      const text = await this.ask(study ? 'título do estudo' : 'número do card')
+      await create(projectId, text)
+    }
+    if (ps.length === 1) return pick(ps[0].id)
+    await this.say(
+      study ? '🧪 Novo estudo: em qual projeto?' : '📋 Nova demanda: em qual projeto?',
+      ps.map((p) => [
+        this.btn(p.name, async () => {
+          await pick(p.id)
+          return p.name
+        })
+      ])
+    )
+  }
+
+  // ------------------------------------------------------------ /branch
+
+  private async chooseBranchProject(): Promise<void> {
+    const ps = this.projectsList().filter((p) => p.path)
+    if (!ps.length) return void (await this.say('Nenhum projeto cadastrado.'))
+    const names = await Promise.all(ps.map((p) => getGitBranch(p.path)))
+    await this.say(
+      '🌿 <b>Branches</b>\n' + ps.map((p, i) => `${escapeHtml(p.name)}: <code>${escapeHtml(names[i] ?? 'sem git')}</code>`).join('\n'),
+      ps
+        .filter((_, i) => names[i])
+        .map((p) => [
+          this.btn(`🌿 ${p.name}`, async () => {
+            await this.branchMenu(p.id)
+            return p.name
+          })
+        ])
+    )
+  }
+
+  private async branchMenu(projectId: string): Promise<void> {
+    const p = this.projectsList().find((x) => x.id === projectId)
+    if (!p) return
+    const [cur, list] = await Promise.all([getGitBranch(p.path), gitBranches(p)])
+    const others = list.filter((b) => b !== cur).slice(0, 10)
+    const rows: Buttons = [
+      [
+        this.btn('⬇ Puxar do remoto', async () => {
+          const r = await gitPull(p)
+          await this.say(`${r.ok ? '⬇' : '⚠️'} ${escapeHtml(p.name)}: ${escapeHtml(r.message)}`)
+          return r.ok ? 'Pronto.' : 'Não deu.'
+        })
+      ],
+      ...others.map((b) => [
+        this.btn(`↪ ${b}`.slice(0, 60), async () => {
+          const r = await gitCheckout(p, b)
+          await this.say(`${r.ok ? '↪' : '⚠️'} ${escapeHtml(p.name)}: ${escapeHtml(r.message)}`)
+          return r.ok ? b : 'Não deu.'
+        })
+      ])
+    ]
+    await this.say(`🌿 <b>${escapeHtml(p.name)}</b> está em <code>${escapeHtml(cur ?? '?')}</code>. Trocar para (mais recentes primeiro):`, rows)
+  }
+
   handleRunEvent(e: RunEvent): void {
     const r = this.runs.get(e.runId)
     if (!r) return
@@ -821,6 +1050,15 @@ export class TelegramControl {
     if (e.type === 'error') r.lines.push('⚠️ ' + e.message)
     if (e.type !== 'exit') return
     this.runs.delete(e.runId)
+    if (r.kind === 'claude' && r.summary && !e.killed && e.code === 0) {
+      // Análise/desenho/revisão: espera a demanda gravar e manda o documento pronto (não o fim do log)
+      const summary = r.summary
+      setTimeout(() => {
+        const body = summary() || tailText(r.lines) || '(sem resposta em texto)'
+        void this.say(`🤖 <b>${escapeHtml(r.title)}</b> pronta\n\n${escapeHtml(body)}`)
+      }, 1500)
+      return
+    }
     if (r.kind === 'claude') {
       const body = tailText(r.lines) || (e.killed ? '(interrompido)' : '(sem resposta em texto)')
       void this.say(`🤖 <b>${escapeHtml(r.title)}</b>${e.code === 0 || e.killed ? '' : ' · ❌ falhou'}\n\n${escapeHtml(body)}`)

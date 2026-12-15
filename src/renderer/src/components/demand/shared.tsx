@@ -1,6 +1,8 @@
 // Peças comuns da janela da demanda (etapas, rótulos, markdown simples)
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import {
+  Maximize2,
+  Minimize2,
   CheckCircle2,
   ClipboardList,
   Download,
@@ -165,3 +167,94 @@ export const fmtBytes = (b: number) => (b > 1e9 ? `${(b / 1e9).toFixed(1)} GB` :
 /** Cópia separada onde a fila trabalha (git worktree) */
 
 export const REVIEW_LABEL: Record<ReviewAi, string> = { claude: 'Claude', codex: 'ChatGPT', gemini: 'Gemini', dupla: 'ChatGPT → Claude' }
+
+/**
+ * Botão "Tela cheia": abre um texto grande (análise, desenho, contexto…) ocupando a janela, para ler com calma.
+ * Com onSave, dá para editar ali e salvar; sem salvar, nada muda.
+ */
+export function FullText({ title, text, onSave, label = 'Tela cheia' }: { title: string; text: string; onSave?: (text: string) => void | Promise<void>; label?: string }) {
+  const [open, setOpen] = useState(false)
+  const [edit, setEdit] = useState(false)
+  const [draft, setDraft] = useState(text)
+  const [saving, setSaving] = useState(false)
+  useEffect(() => {
+    if (open) {
+      setDraft(text)
+      setEdit(false)
+    }
+  }, [open])
+  const dirty = edit && draft !== text
+  const close = () => {
+    if (dirty && !window.confirm('Fechar sem salvar o que você editou?')) return
+    setOpen(false)
+  }
+  // Esc fecha (pede confirmação se tiver edição pendente)
+  useEffect(() => {
+    if (!open) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation()
+        close()
+      }
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [open, dirty])
+  return (
+    <>
+      <button type="button" onClick={() => setOpen(true)} className="inline-flex cursor-pointer items-center gap-1 text-[11px] text-zinc-500 hover:text-purple" title="Abrir em tela cheia" data-testid="fulltext-open">
+        <Maximize2 size={11} /> {label}
+      </button>
+      {open && (
+        <div className="fixed inset-0 z-[60] flex flex-col bg-bg/95 p-4 backdrop-blur-sm" data-testid="fulltext">
+          <div className="mx-auto flex w-full max-w-5xl items-center gap-2 pb-3">
+            <div className="min-w-0 flex-1 truncate text-sm font-semibold text-zinc-100">{title}</div>
+            {onSave && !edit && (
+              <Button size="sm" onClick={() => setEdit(true)}>
+                <PenLine size={12} /> Editar
+              </Button>
+            )}
+            {onSave && edit && (
+              <>
+                <Button size="sm" variant="ghost" onClick={() => (dirty && !window.confirm('Descartar o que você editou?') ? null : (setDraft(text), setEdit(false)))}>
+                  Descartar
+                </Button>
+                <Button
+                  size="sm"
+                  variant="primary"
+                  disabled={!dirty || saving}
+                  data-testid="fulltext-save"
+                  onClick={async () => {
+                    setSaving(true)
+                    await onSave(draft)
+                    setSaving(false)
+                    setEdit(false)
+                  }}
+                >
+                  {saving ? <Loader2 size={12} className="animate-spin" /> : null} Salvar
+                </Button>
+              </>
+            )}
+            <Button size="sm" variant="ghost" onClick={close} title="Fechar (Esc)">
+              <Minimize2 size={12} /> Fechar
+            </Button>
+          </div>
+          <div className="mx-auto min-h-0 w-full max-w-5xl flex-1 overflow-y-auto rounded-xl border border-line bg-card p-5">
+            {edit ? (
+              <textarea
+                autoFocus
+                value={draft}
+                onChange={(e) => setDraft(e.target.value)}
+                className="h-full min-h-[60vh] w-full resize-none bg-transparent font-mono text-[13px] leading-relaxed text-zinc-200 outline-none"
+              />
+            ) : (
+              <div className="text-[14px] leading-relaxed">
+                {text.trim() ? <Md text={text} /> : <p className="text-zinc-500">Vazio.</p>}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+    </>
+  )
+}

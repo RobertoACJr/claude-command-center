@@ -30,7 +30,7 @@ import { onlyEnabled, useAis } from '../../lib/ais'
 import { DemandWorkBar } from '../Worklog'
 import { Button, Modal } from '../ui'
 
-import { AI_LABEL, DEMAND_STATUS, Md, areaCls, days, fmtBytes, inputCls, newDemand, realDays, statusInfo, REVIEW_LABEL, type Tab } from './shared'
+import { AI_LABEL, DEMAND_STATUS, Md, areaCls, days, fmtBytes, inputCls, newDemand, realDays, statusInfo, REVIEW_LABEL, type Tab, FullText } from './shared'
 import { AiRow, DemandImages, DoubtsBox, LearnBox, PrBox, PrCommentsBox, QueueCopyBox } from './boxes'
 import { ReviewTab } from './ReviewTab'
 
@@ -54,13 +54,33 @@ export function AnalysisTab(props: DemandTabProps) {
             testid="demand-analyze"
           />
           {d.analysis ? (
-            <div data-testid="demand-analysis" className="max-h-[42vh] overflow-y-auto rounded-xl border border-line bg-bg/50 p-3">
-              <Md text={d.analysis} />
+            <div className="space-y-1">
+              <div className="flex justify-end">
+                <FullText
+                  title={`Análise · ${d.key}`}
+                  text={d.analysis}
+                  onSave={working ? undefined : async (t) => setResult(await window.api.demandSetText(d.id, 'analysis', t))}
+                />
+              </div>
+              <div data-testid="demand-analysis" className="max-h-[42vh] overflow-y-auto rounded-xl border border-line bg-bg/50 p-3">
+                <Md text={d.analysis} />
+              </div>
             </div>
           ) : (
             !working && <p className="text-xs text-zinc-500">Ainda sem análise.</p>
           )}
-          {d.analysis && !working && <DoubtsBox d={d} jira={!!d.jira} onResult={setResult} />}
+          {d.analysis && !working && (
+            <DoubtsBox
+              d={d}
+              jira={!!d.jira && !d.noCard}
+              onResult={setResult}
+              change={change}
+              reanalyze={async () => {
+                await flush(d)
+                await act(() => window.api.demandAnalyze(d.id, 'analysis'))
+              }}
+            />
+          )}
           <div className="flex flex-wrap items-center gap-3 rounded-xl border border-line bg-bg/50 p-3">
             <span className="text-xs text-zinc-300">Sua estimativa</span>
             <input

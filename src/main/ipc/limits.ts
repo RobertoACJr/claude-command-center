@@ -71,5 +71,8 @@ export function registerLimitsIpc(d: {
     demands.noteFor(dm.id, r.ok ? `Mandada para ${st}: ${r.message}` : `Mandar para ${st} falhou: ${r.message}`)
     return r
   })
+  ipcMain.handle('demand:setText', (_e, id: string, field: string, text: string) =>
+    field === 'analysis' ? demands.setText(String(id), field, String(text ?? '')) : { ok: false, message: 'Campo inválido.' }
+  )
   ipcMain.handle('demand:linkCard', (_e, id: string, key: string) => demands.linkCard(String(id), String(key ?? '')))
 }

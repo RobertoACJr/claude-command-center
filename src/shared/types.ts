@@ -579,6 +579,9 @@ export interface ProjectAccounts {
   claude: AccountInfo
 }
 
+/** feature = funcionalidade nova · melhoria = evolução do que já existe · bug · refatoracao = muda o código sem mudar o comportamento · tarefa = técnica (dependências, configuração, infra) */
+export type DemandType = 'feature' | 'melhoria' | 'bug' | 'refatoracao' | 'tarefa'
+
 /** Uma janela de uso do Claude (5h ou semana) */
 export interface LimitWindow {
   /** Quanto já usou, 0–100 (null = o Claude não informou) */
@@ -885,8 +888,12 @@ export interface Demand {
   prUrl: string | null
   /** Quando a etapa mudou (para estimado × real) */
   statusLog: Array<{ at: number; status: DemandStatus }>
-  /** Funcionalidade ou correção de bug (muda a análise e a implementação) */
-  type: 'feature' | 'bug'
+  /** Tipo (muda o que a IA procura na análise, no desenho e na implementação) */
+  type: DemandType
+  /** Mensagem das dúvidas para o refinamento, do jeito que você editou */
+  doubtsText?: string
+  /** O que o time respondeu às dúvidas (entra na próxima análise e no desenho) */
+  doubtsAnswers?: string
   /** Prints e imagens colados na demanda (arquivos na pasta de dados do app) */
   images: string[]
   /** Comentários do PR já mandados para o Claude */
@@ -1296,6 +1303,8 @@ export interface CommandCenterApi {
   demandLinkCard(demandId: string, key: string): Promise<OpResult>
   /** Pergunta ao Claude da demanda sobre o que foi feito, sem alterar nada */
   demandAsk(demandId: string, question: string): Promise<OpResult>
+  /** Grava a análise depois de você editar em tela cheia (só o app escreve nela) */
+  demandSetText(demandId: string, field: 'analysis', text: string): Promise<OpResult>
   /** Abre o Claude interativo no terminal do sistema, continuando a conversa da demanda (ou com o contexto dela) */
   demandClaudeTerminal(demandId: string): Promise<OpResult>
   /** Junta a branch da demanda na branch de testes do projeto (variável branch_testes) e envia */

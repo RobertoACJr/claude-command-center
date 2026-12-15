@@ -8,7 +8,7 @@ import { cn, uid } from '../../lib/utils'
 import { onlyEnabled, useAis } from '../../lib/ais'
 import { DemandWorkBar } from '../Worklog'
 import { Button, Modal } from '../ui'
-import { DEMAND_STATUS, AI_LABEL, statusInfo, newDemand, days, Md, areaCls, inputCls, realDays, fmtBytes, REVIEW_LABEL, type Tab } from './shared'
+import { DEMAND_STATUS, AI_LABEL, statusInfo, newDemand, days, Md, areaCls, inputCls, realDays, fmtBytes, REVIEW_LABEL, type Tab, FullText } from './shared'
 import { AiRow, PrBox, PrCommentsBox } from './boxes'
 
 export function ReviewTab({
@@ -92,7 +92,15 @@ export function ReviewTab({
               {new Date(rv.at).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })}
               {rv.publishedAt && <span className="text-emerald-300"> · publicada no PR</span>}
             </span>
-            <div className="flex gap-1.5">
+            <div className="flex items-center gap-1.5">
+              <FullText
+                title={`Revisão · ${d.key}`}
+                text={edit ? text : rv.text}
+                onSave={async (t) => {
+                  setText(t)
+                  await window.api.demandSaveReview(d.id, t)
+                }}
+              />
               <Button
                 size="sm"
                 onClick={async () => {

@@ -30,7 +30,7 @@ import { onlyEnabled, useAis } from '../../lib/ais'
 import { DemandWorkBar } from '../Worklog'
 import { Button, Modal } from '../ui'
 
-import { AI_LABEL, DEMAND_STATUS, Md, areaCls, days, fmtBytes, inputCls, newDemand, realDays, statusInfo, REVIEW_LABEL, type Tab } from './shared'
+import { AI_LABEL, DEMAND_STATUS, Md, areaCls, days, fmtBytes, inputCls, newDemand, realDays, statusInfo, REVIEW_LABEL, type Tab, FullText } from './shared'
 import { AiRow, DemandImages, DoubtsBox, LearnBox, PrBox, PrCommentsBox, QueueCopyBox } from './boxes'
 import { ReviewTab } from './ReviewTab'
 
@@ -74,6 +74,13 @@ export function DesignTab(props: DemandTabProps) {
                 >
                   <CheckCircle2 size={12} /> {d.designApproved ? 'Aprovado (desfazer)' : 'Aprovar desenho'}
                 </Button>
+              </div>
+              <div className="flex justify-end">
+                <FullText
+                  title={`Desenho · ${d.key}`}
+                  text={d.design}
+                  onSave={working ? undefined : (t) => change({ design: t, designApproved: t === d.design ? d.designApproved : false })}
+                />
               </div>
               {editDesign ? (
                 <textarea

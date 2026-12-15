@@ -1,28 +1,6 @@
 // Caixas da janela da demanda: imagens, dúvidas, comentários do PR, aprendizado, cópia da fila, PR, escolha da IA
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import {
-  CheckCircle2,
-  ClipboardList,
-  Download,
-  ExternalLink,
-  GitBranch,
-  GitMerge,
-  Copy,
-  Lightbulb,
-  MessageSquare,
-  GitPullRequest,
-  ListTodo,
-  Loader2,
-  MessageSquarePlus,
-  PenLine,
-  Play,
-  RotateCcw,
-  Search,
-  Send,
-  Square,
-  SquareTerminal,
-  Trash2
-} from 'lucide-react'
+import { CheckCircle2, ClipboardList, Download, ExternalLink, GitBranch, GitMerge, Copy, Lightbulb, MessageSquare, GitPullRequest, ListTodo, Loader2, MessageSquarePlus, PenLine, Play, RotateCcw, Search, Send, Square, SquareTerminal, Trash2 } from 'lucide-react'
 import type { Demand, DemandAi, DemandBusy, DemandQueueCopy, DemandStatus, GitInfo, OpResult, PrComment, PrDraft, Project, ReviewAi } from '@shared/types'
 import { looksLikeRule } from '@shared/text'
 import { ShotsView } from '../ShotsView'
@@ -30,7 +8,7 @@ import { cn, uid } from '../../lib/utils'
 import { onlyEnabled, useAis } from '../../lib/ais'
 import { DemandWorkBar } from '../Worklog'
 import { Button, Modal } from '../ui'
-import { DEMAND_STATUS, AI_LABEL, statusInfo, newDemand, days, Md, areaCls, inputCls, realDays, fmtBytes, REVIEW_LABEL, type Tab } from './shared'
+import { DEMAND_STATUS, AI_LABEL, statusInfo, newDemand, days, Md, areaCls, inputCls, realDays, fmtBytes, REVIEW_LABEL, type Tab, FullText } from './shared'
 
 export function DemandImages({ d }: { d: Demand }) {
   const [srcs, setSrcs] = useState<Record<string, string>>({})
@@ -58,17 +36,43 @@ export function DemandImages({ d }: { d: Demand }) {
 }
 
 /** Dúvidas da análise → mensagem pronta (copiar) ou comentário no card do Jira */
-export function DoubtsBox({ d, jira, onResult }: { d: Demand; jira: boolean; onResult: (r: OpResult) => void }) {
-  const [text, setText] = useState('')
+export function DoubtsBox({
+  d,
+  jira,
+  onResult,
+  change,
+  reanalyze
+}: {
+  d: Demand
+  jira: boolean
+  onResult: (r: OpResult) => void
+  /** Grava na demanda (o texto editado e as respostas não se perdem ao trocar de aba) */
+  change: (patch: Partial<Demand>) => void
+  /** Refaz a análise levando as respostas do time */
+  reanalyze: () => Promise<void>
+}) {
+  const [generated, setGenerated] = useState('')
   const [copied, setCopied] = useState(false)
   useEffect(() => {
-    window.api.demandDoubts(d.id).then(setText)
+    window.api.demandDoubts(d.id).then(setGenerated)
   }, [d.id, d.analysis])
-  if (!text) return null
+  // O que você editou vale mais que o texto gerado
+  const text = d.doubtsText?.trim() ? d.doubtsText : generated
+  if (!text && !d.doubtsAnswers?.trim()) return null
   return (
     <div data-testid="doubts" className="space-y-2 rounded-xl border border-line bg-bg/50 p-3">
-      <div className="text-xs font-semibold text-zinc-200">Dúvidas para levar ao refinamento</div>
-      <textarea rows={7} className={areaCls} value={text} onChange={(e) => setText(e.target.value)} />
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-xs font-semibold text-zinc-200">Dúvidas para levar ao refinamento</span>
+        <span className="flex items-center gap-3">
+          {d.doubtsText?.trim() && generated && d.doubtsText !== generated && (
+            <button type="button" className="cursor-pointer text-[11px] text-zinc-500 hover:text-zinc-300" onClick={() => change({ doubtsText: '' })} title="Volta para o texto que a análise gerou">
+              restaurar o gerado
+            </button>
+          )}
+          <FullText title={`Dúvidas · ${d.key}`} text={text} onSave={(t) => change({ doubtsText: t })} />
+        </span>
+      </div>
+      <textarea rows={7} className={areaCls} value={text} onChange={(e) => change({ doubtsText: e.target.value })} data-testid="doubts-text" />
       <div className="flex justify-end gap-2">
         <Button
           size="sm"
@@ -91,6 +95,28 @@ export function DoubtsBox({ d, jira, onResult }: { d: Demand; jira: boolean; onR
             <Send size={12} /> Comentar no card
           </Button>
         )}
+      </div>
+
+      {/* Respostas do time: entram na próxima análise e no desenho */}
+      <div className="space-y-1.5 border-t border-line pt-2">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-xs font-semibold text-zinc-200">Respostas do refinamento</span>
+          <FullText title={`Respostas do refinamento · ${d.key}`} text={d.doubtsAnswers ?? ''} onSave={(t) => change({ doubtsAnswers: t })} />
+        </div>
+        <textarea
+          rows={4}
+          className={areaCls}
+          value={d.doubtsAnswers ?? ''}
+          onChange={(e) => change({ doubtsAnswers: e.target.value })}
+          placeholder={'O que o time respondeu. Ex:\n1. Só administradores veem o botão.\n2. O filtro vale também para o relatório.'}
+          data-testid="doubts-answers"
+        />
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-[11px] text-zinc-500">As respostas entram na análise e no desenho (e na conversa do Claude, se ela começar depois).</span>
+          <Button size="sm" variant="primary" disabled={!d.doubtsAnswers?.trim()} onClick={() => void reanalyze()} data-testid="doubts-reanalyze">
+            <RotateCcw size={12} /> Refazer a análise com as respostas
+          </Button>
+        </div>
       </div>
     </div>
   )

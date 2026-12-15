@@ -8,7 +8,7 @@ import { onlyEnabled, useAis } from '../../lib/ais'
 import { DemandWorkBar } from '../Worklog'
 import { Button, Modal } from '../ui'
 
-import { AI_LABEL, DEMAND_STATUS, Md, areaCls, days, fmtBytes, inputCls, newDemand, realDays, statusInfo, REVIEW_LABEL, type Tab } from './shared'
+import { AI_LABEL, DEMAND_STATUS, Md, areaCls, days, fmtBytes, inputCls, newDemand, realDays, statusInfo, REVIEW_LABEL, type Tab, FullText } from './shared'
 import { AiRow, DemandImages, DoubtsBox, LearnBox, PrBox, PrCommentsBox, QueueCopyBox } from './boxes'
 import { ReviewTab } from './ReviewTab'
 
@@ -64,16 +64,20 @@ export function ContextTab(props: DemandTabProps) {
 
           <div className="flex items-center gap-3">
             <span className="text-xs font-medium text-zinc-300">Tipo</span>
-            <div className="flex overflow-hidden rounded-lg border border-line" data-testid="demand-type">
+            <div className="flex flex-wrap overflow-hidden rounded-lg border border-line" data-testid="demand-type">
               {(
                 [
-                  ['feature', 'Funcionalidade'],
-                  ['bug', 'Bug']
+                  ['feature', 'Funcionalidade', 'Algo novo'],
+                  ['melhoria', 'Melhoria', 'Evolução de algo que já existe: a IA compara o comportamento atual com o desejado'],
+                  ['bug', 'Bug', 'Correção: a IA procura a causa e como reproduzir'],
+                  ['refatoracao', 'Refatoração', 'Muda o código sem mudar o comportamento: a IA mapeia o que pode quebrar e como provar'],
+                  ['tarefa', 'Tarefa técnica', 'Dependências, configuração, build, infra']
                 ] as const
-              ).map(([t, label]) => (
+              ).map(([t, label, tip]) => (
                 <button
                   key={t}
                   type="button"
+                  title={tip}
                   onClick={() => change({ type: t })}
                   className={cn('cursor-pointer px-3 py-1 text-xs', d.type === t ? (t === 'bug' ? 'bg-red-500/15 text-red-300' : 'bg-violet/20 text-purple') : 'text-zinc-400 hover:text-zinc-200')}
                 >
@@ -85,8 +89,11 @@ export function ContextTab(props: DemandTabProps) {
               <span className="text-[11px] text-zinc-500">A análise procura a causa; a correção começa por um teste que reproduz o bug.</span>
             )}
           </div>
-          <label className="block space-y-1">
-            <span className="text-xs font-medium text-zinc-300">{d.type === 'bug' ? 'Como reproduzir / erro' : 'Contexto extra'}</span>
+          <div className="block space-y-1">
+            <span className="flex items-center justify-between gap-2">
+              <span className="text-xs font-medium text-zinc-300">{d.type === 'bug' ? 'Como reproduzir / erro' : 'Contexto extra'}</span>
+              <FullText title={`${d.type === 'bug' ? 'Como reproduzir' : 'Contexto'} · ${d.key || 'nova demanda'}`} text={d.context} onSave={(t) => change({ context: t })} />
+            </span>
             <span className="block text-[11px] text-zinc-500">
               {d.type === 'bug'
                 ? 'Passo a passo, mensagem de erro, onde acontece. Cole prints aqui mesmo (Ctrl+V).'
@@ -113,7 +120,7 @@ export function ContextTab(props: DemandTabProps) {
               }}
               placeholder={d.type === 'bug' ? 'Ex: ao filtrar por data, a lista fica vazia… (cole prints com Ctrl+V)' : 'Cole aqui o que chegou pelo chat…'}
             />
-          </label>
+          </div>
           {d.images.length > 0 && <DemandImages d={d} />}
           <label className="block space-y-1">
             <span className="text-xs font-medium text-zinc-300">Transcrição da apresentação</span>

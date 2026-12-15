@@ -123,6 +123,27 @@ test('Telegram: projetos, scripts com variável, Claude contínuo, demanda, fila
   assert.match(last().text, /servidor no ar/)
   await ctl.command('historico', '')
   assert.match(last().text, /Últimas execuções/)
+  // /demanda sem texto → menu de ações: linha do tempo, etapa
+  await ctl.command('demanda', 'WEB-482')
+  assert.match(last().text, /WEB-482/)
+  await click('📜 Linha do tempo')
+  assert.match(last().text, /linha do tempo/)
+  await click('➡ Mudar etapa')
+  await click('Em dev')
+  assert.equal(demands.get('d1')!.status, 'dev')
+  assert.match(last().text, /agora está em <b>Em dev<\/b>/)
+
+  // /estudo com título cria um estudo sem card no único projeto
+  const before = demands.all().length
+  await ctl.command('estudo', 'entender o checkout')
+  const study = demands.all().find((x) => x.title === 'entender o checkout')
+  assert.ok(study?.noCard)
+  assert.equal(demands.all().length, before + 1)
+
+  // /branch: pasta sem git aparece como tal
+  await ctl.command('branch', '')
+  assert.match(last().text, /Loja Web: <code>sem git<\/code>/)
+
   assert.equal(await ctl.command('naoexiste', ''), false)
   assert.equal(await ctl.callback('chave-velha'), 'Esse botão expirou. Mande o comando de novo.')
   tg.server.close()

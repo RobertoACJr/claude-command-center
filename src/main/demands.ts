@@ -2,7 +2,7 @@ import { randomUUID } from 'crypto'
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'fs'
 import { writeFileAtomic } from './fsutil'
 import { join } from 'path'
-import type { Demand, DemandAi, DemandPlan, DemandBusy, DemandJira, DemandQueueCopy, DemandReview, DemandStatus, DemandTiming, OpResult, PrComment, PrDraft, Project, ReviewAi, RunEvent, TaskTier } from '../shared/types'
+import type { Demand, DemandAi, DemandPlan, DemandBusy, DemandJira, DemandQueueCopy, DemandReview, DemandStatus, DemandTiming, DemandType, OpResult, PrComment, PrDraft, Project, ReviewAi, RunEvent, TaskTier } from '../shared/types'
 import { spawn } from 'child_process'
 import { baseBranch, bringQueueToBranch, dirSize, fetchRemoteBranch, git, gitInfo, githubRepoOf, goToDemandBranch, linkedProjectsOf, queueAhead, remotesOf, remoteUrl, removeWorktree, updateWithBase, type DemandBranchResult } from './git'
 import { readGuides } from './guides'
@@ -58,7 +58,9 @@ export function normDemand(r: Partial<Demand>): Demand {
     queueSessionId: str(r.queueSessionId) || null,
     prUrl: str(r.prUrl) || null,
     statusLog: Array.isArray(r.statusLog) ? r.statusLog.filter((x) => x && typeof x.at === 'number').slice(-100) : [],
-    type: r.type === 'bug' ? 'bug' : 'feature',
+    type: (['feature', 'melhoria', 'bug', 'refatoracao', 'tarefa'] as const).includes(r.type as DemandType) ? (r.type as DemandType) : 'feature',
+    doubtsText: typeof r.doubtsText === 'string' ? r.doubtsText.slice(0, 20_000) : '',
+    doubtsAnswers: typeof r.doubtsAnswers === 'string' ? r.doubtsAnswers.slice(0, 20_000) : '',
     images: Array.isArray(r.images) ? r.images.filter((x) => typeof x === 'string').slice(0, 20) : [],
     prCommentsDone: Array.isArray(r.prCommentsDone) ? r.prCommentsDone.filter((x) => typeof x === 'string').slice(-500) : [],
     timeline: Array.isArray(r.timeline) ? r.timeline.slice(-200) : [],
@@ -89,6 +91,18 @@ export function extractHours(text: string): number | null {
 const hoursLabel = (h: number) => `${h}h (≈ ${Math.round((h / 8) * 10) / 10} dia${h > 8 ? 's' : ''})`
 
 /** Contexto completo da demanda, em markdown, para a IA */
+/** O que muda na abordagem da IA por tipo (bug tem prompts próprios) */
+export const TYPE_NOTE: Record<DemandType, string> = {
+  feature: '',
+  bug: '',
+  melhoria:
+    'Melhoria: evolução de algo que já existe. Descreva o comportamento atual (com os arquivos), o que muda e o que precisa continuar igual; atenção a quem já usa a tela/fluxo.',
+  refatoracao:
+    'Refatoração: mudar o código SEM mudar o comportamento. Mapeie onde o código é usado, o que pode quebrar e como provar que nada mudou (testes existentes, testes novos antes de mexer).',
+  tarefa:
+    'Tarefa técnica (dependências, configuração, build, infra). Foque no impacto em quem usa o projeto, nos passos para aplicar e voltar atrás e em como validar.'
+}
+
 export function demandContext(d: Demand, project?: Project, refs: Project[] = []): string {
   const parts: string[] = [`# Demanda ${d.key}: ${d.jira?.summary || d.title}`]
   if (project) parts.push(`Projeto: ${project.name} (pasta atual: ${project.path}). Trabalho só no front-end.`)
@@ -118,7 +132,12 @@ export function demandContext(d: Demand, project?: Project, refs: Project[] = []
   if (d.images?.length) {
     parts.push('## Prints anexados (abra e veja cada imagem)\n' + d.images.map((f) => `- ${f}`).join('\n'))
   }
+  const tn = TYPE_NOTE[d.type]
+  if (tn) parts.push(`## Tipo da demanda\n${tn}`)
   if (d.context.trim()) parts.push(`## ${d.type === 'bug' ? 'Como reproduzir / erro' : 'Contexto extra (chat, anotações)'}\n` + d.context.trim())
+  if (d.doubtsAnswers?.trim()) {
+    parts.push('## Respostas do refinamento (o time respondeu às dúvidas; vale mais que suposições)\n' + d.doubtsAnswers.trim())
+  }
   if (d.transcript.trim()) parts.push('## Transcrição da call de apresentação\n' + d.transcript.trim())
   return parts.join('\n\n')
 }
@@ -1201,6 +1220,17 @@ ${q}`
   }
 
   // ---------------------------------------------------------------- dúvidas e Jira
+
+  /** Você editou a análise ou a revisão em tela cheia */
+  setText(id: string, field: 'analysis', text: string): OpResult {
+    const d = this.get(id)
+    if (!d) return { ok: false, message: 'Demanda não encontrada.' }
+    if (this.busy.has(id)) return { ok: false, message: 'Espere o Claude terminar antes de editar.' }
+    d[field] = text.slice(0, 200_000)
+    this.note(d, 'Análise editada à mão')
+    this.persist(d)
+    return { ok: true, message: 'Salvo.' }
+  }
 
   doubts(id: string): string {
     const d = this.get(id)

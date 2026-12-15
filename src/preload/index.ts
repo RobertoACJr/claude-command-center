@@ -111,6 +111,7 @@ const api: CommandCenterApi = {
   planPreview: (id) => ipcRenderer.invoke('plan:preview', id),
   demandLinkCard: (id, key) => ipcRenderer.invoke('demand:linkCard', id, key),
   demandAsk: (id, q) => ipcRenderer.invoke('demand:ask', id, q),
+  demandSetText: (id, field, text) => ipcRenderer.invoke('demand:setText', id, field, text),
   demandClaudeTerminal: (id) => ipcRenderer.invoke('demand:claudeTerminal', id),
   demandToTestBranch: (id, stage) => ipcRenderer.invoke('demand:toTestBranch', id, stage),
   worklogWeekly: () => ipcRenderer.invoke('worklog:weekly'),
