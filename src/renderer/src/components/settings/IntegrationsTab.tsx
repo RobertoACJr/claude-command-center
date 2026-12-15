@@ -241,6 +241,18 @@ export function IntegrationsTab({ config, sec, save }: { config: AppConfig; sec:
           </Field>
         </div>
         <Field
+          label="Campo do projeto no card"
+          hint="Nome do campo do Jira que diz o projeto (ex: Projeto). As sugestões de cards vão para o projeto daqui com o mesmo nome; dá para ajustar o nome no cadastro de cada projeto (Nomes no Jira). Vazio = usar só o prefixo do card."
+        >
+          <input
+            className={inputCls + ' w-60'}
+            value={jira.projectField ?? ''}
+            onChange={(e) => setJira({ ...jira, projectField: e.target.value })}
+            placeholder="Projeto"
+            data-testid="jira-project-field"
+          />
+        </Field>
+        <Field
           label="API Token"
           hint={
             <>

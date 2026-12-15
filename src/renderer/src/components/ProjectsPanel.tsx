@@ -1,7 +1,8 @@
-import { Activity, Boxes, ScrollText, AlertTriangle, AppWindow, Camera, ChevronsDownUp, ChevronsUpDown, Link2, Braces, ChevronDown, ChevronRight, Copy, ExternalLink, FolderGit2, GitBranch, Loader2, Pencil, Play, Plus, Radio, RefreshCw, RotateCcw, RotateCw, Square, SquareTerminal, Trash2, Smartphone, Code2, X, FlaskConical } from 'lucide-react'
+import { Activity, AlertTriangle, AppWindow, Boxes, Braces, Camera, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, Code2, Copy, ExternalLink, FlaskConical, FolderGit2, GitBranch, History, Link2, Loader2, Pencil, Play, Plus, Radio, RefreshCw, RotateCcw, RotateCw, ScrollText, Smartphone, Square, SquareTerminal, Trash2, X } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { AccountProfile, Demand, DemandBusy, JiraSuggestion, GitInfo, OpResult, Project, ProjectRunState, RemoteSession, Script, WorkProfile } from '@shared/types'
 import { EnvModal, LogModal, PortOwnerChip, ProfilesMenu, SyncLinkedMenu } from './ProjectTools'
+import { ClaudeSessionsModal } from './ClaudeSessions'
 import { statusInfo } from './DemandModal'
 import { Button, EmptyState, IconButton } from './ui'
 import { ScriptRow, type ScriptActions } from './ScriptsPanel'
@@ -82,10 +83,16 @@ export function ProjectsPanel({
   )
   const [envFor, setEnvFor] = useState<string | null>(null)
   const [logFor, setLogFor] = useState<string | null>(null)
+  const [sessionsFor, setSessionsFor] = useState<string | null>(null)
   useEffect(() => {
     const h = (e: Event) => setLogFor(String((e as CustomEvent).detail))
+    const s = (e: Event) => setSessionsFor(String((e as CustomEvent).detail))
     window.addEventListener('helice:open-log', h)
-    return () => window.removeEventListener('helice:open-log', h)
+    window.addEventListener('helice:claude-sessions', s)
+    return () => {
+      window.removeEventListener('helice:open-log', h)
+      window.removeEventListener('helice:claude-sessions', s)
+    }
   }, [])
   const toolResult = (r: OpResult) => (r.ok ? onGitResult(r) : onError(r.message))
   const toggle = (id: string) =>
@@ -205,6 +212,12 @@ export function ProjectsPanel({
         ))}
         <EnvModal p={projects.find((x) => x.id === envFor) ?? null} onClose={() => setEnvFor(null)} onResult={toolResult} />
         <LogModal p={projects.find((x) => x.id === logFor) ?? null} onClose={() => setLogFor(null)} onResult={toolResult} />
+        <ClaudeSessionsModal
+          open={!!sessionsFor}
+          onClose={() => setSessionsFor(null)}
+          projectId={sessionsFor ?? ''}
+          projectName={projects.find((x) => x.id === sessionsFor)?.name ?? ''}
+        />
       </div>
     </section>
   )
@@ -647,6 +660,14 @@ function ProjectCard({
             <Boxes size={12} /> Ambiente
           </Button>
         )}
+        <Button
+          size="sm"
+          onClick={() => window.dispatchEvent(new CustomEvent('helice:claude-sessions', { detail: p.id }))}
+          title="Conversas do Claude Code nesta pasta (histórico local): ler e continuar no terminal"
+          data-testid="project-sessions"
+        >
+          <History size={12} /> Conversas
+        </Button>
         {p.logSource && p.logSource.kind !== 'none' && (
           <Button size="sm" onClick={onOpenLog} title="Log da aplicação ao vivo, com filtro e análise pelo Claude" data-testid="project-log">
             <ScrollText size={12} /> Log
@@ -1006,7 +1027,7 @@ function RemoteBadge({ projects, remote }: { projects: Project[]; remote: Record
 }
 
 /** Cards do Jira atribuídos a você sem demanda (vêm da sincronização: ao abrir o app e no botão) */
-function useJiraSuggestions(): JiraSuggestion[] {
+export function useJiraSuggestions(): JiraSuggestion[] {
   const [list, setList] = useState<JiraSuggestion[]>([])
   useEffect(() => {
     void window.api.jiraSuggestions().then(setList)
@@ -1015,14 +1036,18 @@ function useJiraSuggestions(): JiraSuggestion[] {
   return list
 }
 
-function SuggestRow({ x, onCreate, children }: { x: JiraSuggestion; onCreate: () => void; children?: ReactNode }) {
+export function SuggestRow({ x, onCreate, children }: { x: JiraSuggestion; onCreate: () => void; children?: ReactNode }) {
   const [hidden, setHidden] = useState(false)
   if (hidden) return null
   return (
-    <div className="flex items-center gap-2 rounded-lg border border-dashed border-violet/40 bg-violet/5 px-2.5 py-1.5 text-xs" title={`No Jira: ${x.status}`}>
+    <div
+      className="flex items-center gap-2 rounded-lg border border-dashed border-violet/40 bg-violet/5 px-2.5 py-1.5 text-xs"
+      title={`No Jira: ${x.status}${x.jiraProject ? ` · Projeto: ${x.jiraProject}` : ''}`}
+    >
       <span className="shrink-0 rounded bg-violet/15 px-1 text-[10px] text-purple">novo</span>
       <span className="shrink-0 font-mono text-[11px] text-purple">{x.key}</span>
       <span className="min-w-0 flex-1 truncate text-zinc-300">{x.summary}</span>
+      {x.jiraProject && !x.projectId && <span className="shrink-0 truncate text-[10px] text-zinc-500" title="Valor do campo Projeto no Jira que não casou com nenhum projeto daqui (ajuste em Nomes no Jira no cadastro do projeto)">{x.jiraProject}</span>}
       {children}
       <button type="button" onClick={onCreate} className="shrink-0 cursor-pointer text-[11px] text-purple hover:underline" data-testid="jira-suggest-create">
         Criar demanda

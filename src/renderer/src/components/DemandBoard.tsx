@@ -1,10 +1,11 @@
 import { useMemo, useState } from 'react'
-import { Columns3, GitPullRequest, Loader2, Plus } from 'lucide-react'
+import { Columns3, GitPullRequest, Loader2, Plus, X } from 'lucide-react'
 import type { Demand, DemandBusy, DemandStatus, DemandType, Project } from '@shared/types'
 import { Modal } from './ui'
 import { DEMAND_STATUS, newDemand } from './demand/shared'
 import { cn } from '../lib/utils'
 import { lastActivity } from '@shared/stale'
+import { useJiraSuggestions } from './ProjectsPanel'
 
 export const TYPE_LABEL: Record<DemandType, string> = {
   feature: 'Funcionalidade',
@@ -45,6 +46,10 @@ export function DemandBoard({
   const [prRef, setPrRef] = useState('')
   const [prBusy, setPrBusy] = useState(false)
   const [prMsg, setPrMsg] = useState('')
+  const suggestions = useJiraSuggestions()
+  const [pick, setPick] = useState<Record<string, string>>({})
+  const [gone, setGone] = useState<string[]>([])
+  const shownSugg = suggestions.filter((x) => !gone.includes(x.key) && (!project || x.projectId === project || !x.projectId))
 
   const name = (id: string) => projects.find((p) => p.id === id)?.name ?? '?'
   const shown = useMemo(() => {
@@ -203,6 +208,56 @@ export function DemandBoard({
                 <button type="button" className="cursor-pointer px-1.5 text-left text-[11px] text-zinc-600 hover:text-zinc-400" onClick={() => setShowOld(true)}>
                   + {hidden} mais antiga(s)
                 </button>
+              )}
+              {st.id === 'nova' && shownSugg.length > 0 && (
+                <div className="space-y-1" data-testid="board-suggestions">
+                  <div className="px-1 text-[10px] text-zinc-500">Do Jira, atribuídos a você ({shownSugg.length})</div>
+                  {shownSugg.map((x) => {
+                    const pid = x.projectId || pick[x.key] || project || projects[0]?.id || ''
+                    return (
+                      <div key={x.key} className="space-y-1">
+                        <div className="rounded-lg border border-dashed border-violet/40 bg-violet/5 p-2" title={`No Jira: ${x.status}${x.jiraProject ? ` · Projeto: ${x.jiraProject}` : ''}`}>
+                          <div className="flex items-center gap-1.5">
+                            <span className="rounded bg-violet/15 px-1 text-[10px] text-purple">novo</span>
+                            <span className="truncate font-mono text-[11px] text-purple">{x.key}</span>
+                            <button
+                              type="button"
+                              title="Não sugerir mais este card"
+                              className="ml-auto cursor-pointer text-zinc-600 hover:text-zinc-300"
+                              onClick={() => void window.api.jiraDismiss(x.key).then(() => setGone((g) => [...g, x.key]))}
+                            >
+                              <X size={11} />
+                            </button>
+                          </div>
+                          <div className="mt-0.5 line-clamp-2 text-xs text-zinc-300">{x.summary}</div>
+                          <button
+                            type="button"
+                            className="mt-1 cursor-pointer text-[11px] text-purple hover:underline"
+                            data-testid="board-suggest-create"
+                            onClick={() => pid && onNew({ ...newDemand(pid), key: x.key, title: x.summary })}
+                          >
+                            Criar demanda
+                          </button>
+                        </div>
+                        {!x.projectId && projects.length > 1 && (
+                          <select
+                            value={pid}
+                            onChange={(e) => setPick({ ...pick, [x.key]: e.target.value })}
+                            className="h-6 w-full cursor-pointer rounded border border-line bg-bg px-1 text-[11px] text-zinc-300 outline-none"
+                            title="Projeto da demanda"
+                          >
+                            {projects.map((p) => (
+                              <option key={p.id} value={p.id}>
+                                {p.name}
+                              </option>
+                            ))}
+                          </select>
+                        )}
+                        {x.projectId && !project && <div className="px-1 text-[10px] text-zinc-600">{name(x.projectId)}</div>}
+                      </div>
+                    )
+                  })}
+                </div>
               )}
               {st.id === 'nova' && projects.length > 0 && (
                 <button

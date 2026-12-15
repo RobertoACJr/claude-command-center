@@ -1,5 +1,5 @@
 import { AppLogs, logTail } from './applog'
-import { jiraAssigned, jiraConfigured, jiraStatuses, jiraTransition, jiraTransitions, jiraWorklog } from './jira'
+import { type JiraAssigned, jiraAssigned, jiraConfigured, jiraStatuses, jiraTransition, jiraTransitions, jiraWorklog } from './jira'
 import { JiraDismissed, suggestFromAssigned } from './jirasuggest'
 import { WorkLog } from './worklog'
 import { findPlainTokens, removeMcp } from './tokencheck'
@@ -155,11 +155,21 @@ setInterval(() => {
  */
 /** Cards atribuídos a você sem demanda (atualiza na sincronização: ao abrir o app e no botão) */
 let jiraSuggest: JiraSuggestion[] = []
+let jiraIssues: JiraAssigned[] = []
+/** Refaz as sugestões com os cards já baixados (mudou o nome no Jira de um projeto, criou demanda…) sem ir ao Jira */
+function recomputeJiraSuggestions(): void {
+  if (!jiraIssues.length) return
+  const next = suggestFromAssigned(jiraIssues, demands.all(), jiraDismissed.all(), store.get().projects)
+  if (JSON.stringify(next) === JSON.stringify(jiraSuggest)) return
+  jiraSuggest = next
+  send('jira:suggestions', jiraSuggest)
+}
 const jiraDismissed = new JiraDismissed(app.getPath('userData'))
 async function refreshJiraSuggestions(): Promise<number> {
   const r = await jiraAssigned()
   if (!r.ok || !r.issues) return 0
   const cfg = store.get()
+  jiraIssues = r.issues
   jiraSuggest = suggestFromAssigned(r.issues, demands.all(), jiraDismissed.all(), cfg.projects)
   send('jira:suggestions', jiraSuggest)
   // Avisa só os que nunca foram avisados (abrir o app de novo não repete)
@@ -283,6 +293,7 @@ async function runProfile(id: string): Promise<OpResult> {
 }
 
 const demands = new DemandManager(app.getPath('userData'), runs, (list, busy, change) => {
+  if (change?.upsert) setTimeout(recomputeJiraSuggestions, 0)
   // Só o que mudou vai para a tela (antes ia a lista inteira, com transcrições, a cada tecla)
   send('demands:update', change?.all || !change ? { list, busy } : { upsert: change.upsert, removed: change.removed, busy })
   // Demanda finalizada (ou excluída) com o cronômetro rodando nela: para de contar
@@ -881,6 +892,36 @@ function setPresence(status: PresenceStatus, keepRemote = true): AppConfig {
   return cfg
 }
 
+/** O que seria interrompido se o app fechar agora (vazio = nada) */
+function busyBeforeQuit(): string[] {
+  const out: string[] = []
+  const proj = projects.list().filter((p) => p.state === 'running' || p.state === 'starting')
+  const projIds = new Set(proj.map((p) => p.runId))
+  for (const p of proj) out.push(`Projeto rodando: ${store.get().projects.find((x) => x.id === p.projectId)?.name ?? '?'}`)
+  for (const r of runs.active()) {
+    if (projIds.has(r.runId)) continue
+    out.push(r.title || 'Uma execução')
+  }
+  if (remote.activeCount() > 0) out.push(`${remote.activeCount()} sessão(ões) do Remote Control`)
+  return [...new Set(out)].slice(0, 12)
+}
+
+/** Fechar/reiniciar com algo rodando: pergunta antes (na bandeja, que não tem a janela) */
+function confirmQuit(action: 'fechar' | 'reiniciar'): boolean {
+  const busy = busyBeforeQuit()
+  if (!busy.length) return true
+  const r = dialog.showMessageBoxSync({
+    type: 'warning',
+    buttons: [action === 'fechar' ? 'Fechar mesmo assim' : 'Reiniciar mesmo assim', 'Cancelar'],
+    defaultId: 1,
+    cancelId: 1,
+    title: 'Hélice',
+    message: `Tem coisa rodando. ${action === 'fechar' ? 'Fechar' : 'Reiniciar'} o Hélice interrompe tudo isto:`,
+    detail: busy.map((b) => `• ${b}`).join('\n')
+  })
+  return r === 0
+}
+
 const tray = new AppTray(trayIcon, {
   show: () => showWindow(),
   showAlerts: () => showWindow('alerts'),
@@ -892,6 +933,7 @@ const tray = new AppTray(trayIcon, {
   },
   toggleWatcher: () => store.setWatcherEnabled(!store.get().watcher.enabled),
   quit: () => {
+    if (!confirmQuit('fechar')) return
     quitting = true
     app.quit()
   }
@@ -901,6 +943,7 @@ const tray = new AppTray(trayIcon, {
 let lastPending = -1
 let lastOpenAtLogin: boolean | null = null
 store.onChange((cfg) => {
+  recomputeJiraSuggestions()
   setGeminiCommand(cfg.ai.geminiCommand)
   setCodexCommand(cfg.ai.codexCommand)
   remote.sync(cfg)
@@ -1165,6 +1208,8 @@ function registerIpc(): void {
   ipcMain.handle('update:download', () => updater.download())
   ipcMain.handle('update:terminal', () => updater.viaTerminal())
   // Reinicia pelo caminho normal de saída (o before-quit encerra Vigia, Remote Control e projetos) e abre a versão instalada
+  // A tela pergunta antes (lista o que está rodando); aqui só executa
+  ipcMain.handle('app:busy', () => busyBeforeQuit())
   ipcMain.handle('app:restart', () => {
     app.relaunch()
     quitting = true

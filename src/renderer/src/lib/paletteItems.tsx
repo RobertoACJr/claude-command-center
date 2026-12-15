@@ -149,6 +149,14 @@ export function buildPaletteItems(ctx: PaletteContext): PaletteItem[] {
         icon: <ClipboardList size={14} />,
         run: () => setDemandOpen({ id: d.id })
       })),
+    ...config.projects.map((p) => ({
+      id: `sessions:${p.id}`,
+      group: 'Projetos',
+      label: `Conversas do Claude: ${p.name}`,
+      icon: <MessageSquareText size={14} />,
+      keywords: 'historico sessões session history claude code resume',
+      run: () => window.dispatchEvent(new CustomEvent('helice:claude-sessions', { detail: p.id }))
+    })),
     ...config.projects
       .filter((p) => p.testCommand || p.checkCommand)
       .map((p) => ({

@@ -67,6 +67,7 @@ export function ProjectModal({
   const [routes, setRoutes] = useState('')
   const [mobileShots, setMobileShots] = useState(false)
   const [memoryFile, setMemoryFile] = useState('CLAUDE.md')
+  const [jiraNames, setJiraNames] = useState('')
   const [guideOk, setGuideOk] = useState<boolean[]>([])
   const [linked, setLinked] = useState<string[]>([])
   const [runtime, setRuntime] = useState<Runtime>(emptyRuntime())
@@ -91,6 +92,7 @@ export function ProjectModal({
     setRoutes((initial?.routes ?? []).join('\n'))
     setMobileShots(initial?.mobileShots ?? false)
     setMemoryFile(initial?.memoryFile || 'CLAUDE.md')
+    setJiraNames(initial?.jiraNames ?? '')
     setLinked(initial?.linkedProjectIds ?? [])
     setRuntime(runtimeOf(initial))
   }, [open, initial])
@@ -160,6 +162,7 @@ export function ProjectModal({
         .filter(Boolean),
       mobileShots,
       memoryFile: memoryFile.trim() || 'CLAUDE.md',
+      jiraNames: jiraNames.trim(),
       linkedProjectIds: linked.filter((id) => projects.some((o) => o.id === id)),
       accountId: accounts.some((a) => a.id === accountId) ? accountId : '',
       ...runtime,
@@ -474,6 +477,13 @@ export function ProjectModal({
         hint="Onde ficam os aprendizados (botão 'Ensinar ao projeto' na demanda). O padrão CLAUDE.md o Claude Code lê sozinho; os outros IAs recebem o conteúdo nas demandas."
       >
         <input className={inputCls + ' font-mono text-xs'} value={memoryFile} onChange={(e) => setMemoryFile(e.target.value)} placeholder="CLAUDE.md" />
+      </Field>
+
+      <Field
+        label="Nomes no Jira"
+        hint={`Como este projeto aparece no campo Projeto dos cards, separados por vírgula (ex: Hub de Vendas). Vazio = compara com o nome daqui ignorando acento, espaço e "de/da/do" (então "hubvendas" já casa com "Hub de Vendas").`}
+      >
+        <input className={inputCls + ' text-xs'} value={jiraNames} onChange={(e) => setJiraNames(e.target.value)} placeholder="Hub de Vendas" data-testid="project-jira-names" />
       </Field>
 
       <Field

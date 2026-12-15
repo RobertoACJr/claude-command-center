@@ -26,6 +26,8 @@ export interface Project {
   guides: string[]
   /** Comando de verificação (ex: npm run lint && npm test): roda no fim de cada tarefa da fila */
   checkCommand: string
+  /** Nomes deste projeto no campo Projeto do Jira, separados por vírgula (ex: Hub de Vendas). Vazio = compara com o nome daqui */
+  jiraNames?: string
   /** Botão "Rodar testes" (todos). Vazio = usa o comando de verificação */
   testCommand?: string
   /** Testes da demanda: só os ligados aos arquivos alterados ({arquivos}), ex: npx vitest related {arquivos} --run */
@@ -305,8 +307,12 @@ export interface JiraSuggestion {
   key: string
   summary: string
   status: string
-  /** Projeto provável (pelas demandas com o mesmo prefixo; '' = escolher) */
+  /** Projeto provável (pelo campo Projeto do card ou pelas demandas com o mesmo prefixo; '' = escolher) */
   projectId: string
+  /** Valor do campo Projeto no Jira (ex: "Hub de Vendas") */
+  jiraProject?: string
+  /** Como o projeto foi escolhido */
+  via?: 'campo' | 'prefixo' | 'unico'
 }
 
 /** Arquivo alterado (tela de mudanças) */
@@ -392,7 +398,13 @@ export type SecretKey = 'github.pat' | 'jira.token' | 'gchat.clientSecret' | 'gc
 
 export interface IntegrationsConfig {
   github: { enabled: boolean; readOnly: boolean }
-  jira: { enabled: boolean; url: string; email: string }
+  jira: {
+    enabled: boolean
+    url: string
+    email: string
+    /** Campo do card que diz o projeto (ex: "Projeto"); usado para pôr a sugestão no projeto certo. '' = não usar */
+    projectField: string
+  }
   gchat: {
     enabled: boolean
     mode: 'official' | 'custom'
@@ -1043,6 +1055,31 @@ export interface QueueTask {
 }
 
 /** Situação da cópia da fila de uma demanda */
+/** Conversa do Claude Code gravada no PC (~/.claude/projects) */
+export interface ClaudeSession {
+  id: string
+  file: string
+  configDir: string
+  startedAt: number
+  updatedAt: number
+  size: number
+  /** Primeira mensagem do dev */
+  firstPrompt: string
+  summary: string
+  branch: string
+  cwd: string
+  /** Na demanda: de onde é essa sessão */
+  role?: 'implementação' | 'fila' | 'conversa' | 'branch'
+}
+
+export interface ClaudeSessionMsg {
+  role: 'user' | 'assistant'
+  text: string
+  /** Ferramentas usadas na fala (Bash: npm test, Edit: src/x.ts…) */
+  tools: string[]
+  at: number
+}
+
 export interface DemandQueueCopy {
   dir: string
   exists: boolean
@@ -1214,7 +1251,14 @@ export interface CommandCenterApi {
   /** Ubuntu (.deb): baixa e instala a última versão num terminal (pede a senha lá) */
   updateViaTerminal(): Promise<OpResult>
   /** Fecha e abre o app de novo (ex: depois de atualizar pelo terminal) */
+  /** Histórico local do Claude Code de um projeto (ou só o da demanda) */
+  claudeSessions(projectId: string, demandId?: string): Promise<ClaudeSession[]>
+  claudeSessionRead(file: string): Promise<ClaudeSessionMsg[]>
+  /** Continua a sessão no terminal do sistema (claude --resume) */
+  claudeSessionResume(projectId: string, id: string, configDir: string, cwd?: string): Promise<OpResult>
   restartApp(): Promise<void>
+  /** O que está rodando e seria interrompido ao fechar/reiniciar (vazio = nada) */
+  appBusy(): Promise<string[]>
   exportConfig(): Promise<OpResult>
   /** Faz o backup de hoje e abre a pasta dos backups automáticos */
   openBackups(): Promise<OpResult>

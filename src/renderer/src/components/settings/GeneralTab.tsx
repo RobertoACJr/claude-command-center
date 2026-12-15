@@ -2,6 +2,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { EditorSection, NotifySection } from './NotifyEditor'
 import { AppWindow, ArrowLeftRight, CheckCircle2, CircleHelp, Clock, Bell, Bot, Eye, Gem, Github, KeyRound, Loader2, MessageSquare, MessageSquareReply, Pencil, Plug, Plus, RefreshCw, Rocket, Search, Send, Settings, ShieldCheck, SquareKanban, Trash2, Workflow, X, XCircle, Zap } from 'lucide-react'
+import { installWithCheck, restartWithCheck } from '../../lib/restart'
 import type {
   AiId,
   AiProvider,
@@ -195,7 +196,7 @@ export function GeneralTab({ config, save }: { config: AppConfig; save: SaveFn }
               Atualizar pelo terminal
             </Button>
           )}
-          <Button size="sm" onClick={() => window.api.restartApp()} title="Fecha e abre o app de novo (projetos, Vigia e Remote Control são encerrados como no Sair)">
+          <Button size="sm" onClick={() => void restartWithCheck()} title="Fecha e abre o app de novo (projetos, Vigia e Remote Control são encerrados como no Sair)">
             Reiniciar o Hélice
           </Button>
           {up?.phase === 'available' && (
@@ -204,7 +205,7 @@ export function GeneralTab({ config, save }: { config: AppConfig; save: SaveFn }
             </Button>
           )}
           {up?.phase === 'ready' && (
-            <Button size="sm" variant="primary" onClick={() => window.api.installUpdate()}>
+            <Button size="sm" variant="primary" onClick={() => void installWithCheck()}>
               Reiniciar e atualizar
             </Button>
           )}

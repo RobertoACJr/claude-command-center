@@ -1,11 +1,12 @@
-import { ipcMain } from 'electron'
-import { mkdirSync, mkdtempSync, writeFileSync } from 'fs'
+import { app, ipcMain } from 'electron'
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'fs'
 import { homedir, tmpdir } from 'os'
 import { join } from 'path'
 import type { AppConfig, DemandPlan, OpResult } from '../../shared/types'
-import { accountEnv, accountOf, allAccounts, projectAccounts } from '../accounts'
+import { accountEnv, accountOf, allAccounts, expandHome, projectAccounts } from '../accounts'
 import { openSystemTerminal } from '../systerm'
 import { mergeIntoTestBranch } from '../testbranch'
+import { configDirs, listSessions, readSession } from '../claudesessions'
 import type { DemandManager } from '../demands'
 import type { LimitsTracker } from '../limits'
 import type { PlanRunner } from '../plan'
@@ -48,6 +49,40 @@ export function registerLimitsIpc(d: {
   ipcMain.handle('plan:preview', (_e, id: string) => plans.preview(String(id)))
   ipcMain.handle('demand:ask', (_e, id: string, q: string) => demands.ask(String(id), String(q ?? '').slice(0, 8000)))
   // Claude interativo no terminal do sistema: continua a conversa da demanda; sem conversa ainda, começa com o contexto dela
+  const sessionDirs = () => configDirs(d.config().accounts.map((a) => expandHome(a.claudeDir)).filter(Boolean))
+  ipcMain.handle('claude:sessions', (_e, projectId: string, demandId?: string) => {
+    const p = d.config().projects.find((x) => x.id === String(projectId))
+    if (!p?.path) return []
+    const dm = demandId ? demands.get(String(demandId)) : undefined
+    const cwds = [p.path, ...(dm ? [demands.queueCopyDir(dm)] : [])]
+    const all = listSessions(cwds, sessionDirs())
+    if (!dm) return all
+    const known = new Map<string, 'implementação' | 'fila' | 'conversa'>()
+    if (dm.sessionId) known.set(dm.sessionId, 'implementação')
+    if (dm.queueSessionId) known.set(dm.queueSessionId, 'fila')
+    if (dm.chatSessions?.claude) known.set(dm.chatSessions.claude, 'conversa')
+    return all
+      .filter((s) => known.has(s.id) || s.branch === dm.key || s.cwd === demands.queueCopyDir(dm))
+      .map((s) => ({ ...s, role: known.get(s.id) ?? 'branch' }))
+  })
+  ipcMain.handle('claude:sessionRead', (_e, file: string) => {
+    const f = String(file)
+    // Só arquivos de sessão dentro das pastas do Claude (nada de ler arquivo qualquer)
+    const ok = /\.jsonl$/.test(f) && sessionDirs().some((dir) => f.startsWith(join(dir, 'projects')) && !f.includes('..'))
+    return ok ? readSession(f) : []
+  })
+  ipcMain.handle('claude:sessionResume', (_e, projectId: string, id: string, configDir: string, cwd?: string): OpResult => {
+    const p = d.config().projects.find((x) => x.id === String(projectId))
+    if (!p?.path) return { ok: false, message: 'Projeto não encontrado.' }
+    if (!/^[0-9a-f-]{36}$/i.test(String(id))) return { ok: false, message: 'Sessão inválida.' }
+    const dir = String(configDir)
+    if (!sessionDirs().includes(dir)) return { ok: false, message: 'Pasta do Claude desconhecida.' }
+    const env = { ...accountEnv(accountOf(d.config(), p.id)), ...(dir !== join(homedir(), '.claude') ? { CLAUDE_CONFIG_DIR: dir } : {}) }
+    // O Claude procura a sessão pela pasta: a da cópia da fila precisa abrir lá
+    const c = String(cwd ?? '')
+    const where = c && c !== p.path && c.startsWith(join(app.getPath('userData'), 'worktrees')) && existsSync(c) ? c : p.path
+    return openSystemTerminal(where, undefined, `claude --resume ${id}`, env)
+  })
   ipcMain.handle('demand:claudeTerminal', (_e, id: string): OpResult => {
     const t = demands.terminalClaude(String(id))
     if (!t.ok) return t

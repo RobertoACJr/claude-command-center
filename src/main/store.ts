@@ -43,7 +43,7 @@ function defaults(): AppConfig {
     ui: { consoleExpanded: false, consoleMode: 'terminal', ais: { claude: true, gemini: true, codex: true }, shortHistory: true, histV: 2 },
     integrations: {
       github: { enabled: false, readOnly: true },
-      jira: { enabled: false, url: '', email: '' },
+      jira: { enabled: false, url: '', email: '', projectField: 'Projeto' },
       gchat: { enabled: false, mode: 'official', clientId: '', callbackPort: 8765, readTools: '', sendTool: '' },
       lastApplied: {}
     },
@@ -183,7 +183,7 @@ function normalize(raw: unknown): AppConfig {
     },
     integrations: {
       github: { enabled: bool(gi?.enabled, false), readOnly: bool(gi?.readOnly, true) },
-      jira: { enabled: bool(ji?.enabled, false), url: str(ji?.url).trim(), email: str(ji?.email).trim() },
+      jira: { enabled: bool(ji?.enabled, false), url: str(ji?.url).trim(), email: str(ji?.email).trim(), projectField: typeof ji?.projectField === 'string' ? ji.projectField.trim().slice(0, 80) : 'Projeto' },
       gchat: {
         enabled: bool(ci?.enabled, false),
         mode: ci?.mode === 'custom' ? 'custom' : 'official',
@@ -329,6 +329,7 @@ function normProject(p: Project): Project {
       : [],
     checkCommand: str(p.checkCommand).trim(),
     testCommand: str(p.testCommand).trim(),
+    jiraNames: str(p.jiraNames).trim().slice(0, 300),
     testRelatedCommand: str(p.testRelatedCommand).trim(),
     kind: (['front', 'back', 'fullstack', 'outro'] as const).includes(p.kind as never) ? p.kind : 'outro',
     localUrl: str(p.localUrl).trim().replace(/\/+$/, ''),

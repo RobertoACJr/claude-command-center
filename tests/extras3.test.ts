@@ -155,3 +155,62 @@ test('conversa da demanda: sessão por agente, o outro agente recebe o que perde
   assert.equal(m.get('c')!.chat!.length, 0)
   assert.deepEqual(m.get('c')!.chatSessions, {})
 })
+
+test('sugestões do Jira: campo Projeto decide o projeto ("Hub de Vendas" casa com "hubvendas" ou com o nome configurado)', () => {
+  const { suggestFromAssigned, normName } = require('../src/main/jirasuggest') as typeof import('../src/main/jirasuggest')
+  const { fieldValues } = require('../src/main/jira') as typeof import('../src/main/jira')
+  assert.equal(normName('Hub de Vendas'), normName('hubvendas'))
+  assert.deepEqual(fieldValues({ value: 'Hub de Vendas' }), ['Hub de Vendas'])
+  assert.deepEqual(fieldValues([{ value: 'A' }, { name: 'B' }]), ['A', 'B'])
+  const projects = [
+    { id: 'hub', name: 'hubvendas' },
+    { id: 'bko', name: 'Backoffice', jiraNames: 'BKO, Retaguarda' }
+  ]
+  const issues = [
+    { key: 'WEB-1', summary: 'a', status: 'x', updated: '', project: ['Hub de Vendas'] },
+    { key: 'WEB-2', summary: 'b', status: 'x', updated: '', project: ['Retaguarda'] },
+    { key: 'WEB-3', summary: 'c', status: 'x', updated: '', project: ['Outro Sistema'] },
+    { key: 'WEB-4', summary: 'd', status: 'x', updated: '' }
+  ]
+  // As demandas WEB-* existentes são do hub: sem o campo, o prefixo mandaria tudo para lá
+  const s = suggestFromAssigned(issues, [{ key: 'WEB-9', projectId: 'hub' }], new Set(), projects)
+  assert.deepEqual(s.map((x) => [x.key, x.projectId, x.via ?? '']), [
+    ['WEB-1', 'hub', 'campo'],
+    ['WEB-2', 'bko', 'campo'],
+    ['WEB-3', '', ''],
+    ['WEB-4', 'hub', 'prefixo']
+  ])
+  assert.equal(s[2].jiraProject, 'Outro Sistema')
+})
+
+test('conversas do Claude Code: acha pela pasta, lê falas e ferramentas, ignora avisos do sistema', () => {
+  const { encodeCwd, listSessions, readSession } = require('../src/main/claudesessions') as typeof import('../src/main/claudesessions')
+  const { mkdirSync, writeFileSync } = require('fs') as typeof import('fs')
+  const { join } = require('path') as typeof import('path')
+  const conf = tempDir()
+  const cwd = '/home/eu/proj.web'
+  assert.equal(encodeCwd(cwd), '-home-eu-proj-web')
+  const dir = join(conf, 'projects', encodeCwd(cwd))
+  mkdirSync(dir, { recursive: true })
+  const id = '11111111-2222-3333-4444-555555555555'
+  const L = (o: object) => JSON.stringify(o)
+  writeFileSync(
+    join(dir, id + '.jsonl'),
+    [
+      L({ type: 'user', timestamp: '2026-12-15T10:00:00Z', gitBranch: 'WEB-1', cwd, message: { role: 'user', content: '<command-name>/clear</command-name>' } }),
+      L({ type: 'user', timestamp: '2026-12-15T10:00:01Z', gitBranch: 'WEB-1', cwd, message: { role: 'user', content: 'arruma o filtro' } }),
+      L({ type: 'assistant', timestamp: '2026-12-15T10:00:02Z', message: { content: [{ type: 'text', text: 'Vou olhar.' }, { type: 'tool_use', name: 'Bash', input: { command: 'npm test' } }] } }),
+      L({ type: 'user', timestamp: '2026-12-15T10:00:03Z', message: { content: [{ type: 'tool_result', content: 'ok' }] } }),
+      L({ type: 'assistant', timestamp: '2026-12-15T10:00:04Z', message: { content: [{ type: 'text', text: 'Pronto.' }] } })
+    ].join('\n')
+  )
+  writeFileSync(join(dir, 'nao-e-sessao.jsonl'), '{}')
+  const list = listSessions([cwd], [conf])
+  assert.equal(list.length, 1)
+  assert.equal(list[0].firstPrompt, 'arruma o filtro')
+  assert.equal(list[0].branch, 'WEB-1')
+  const msgs = readSession(list[0].file)
+  assert.deepEqual(msgs.map((m) => m.role), ['user', 'assistant'])
+  assert.match(msgs[1].text, /Vou olhar\.\n\nPronto\./)
+  assert.deepEqual(msgs[1].tools, ['Bash: npm test'])
+})

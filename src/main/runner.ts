@@ -42,6 +42,12 @@ function summarizeToolInput(name: string, input: Record<string, unknown> | undef
 
 export class RunManager {
   private runs = new Map<string, ChildProcess>()
+  private titles = new Map<string, string>()
+
+  /** O que está rodando agora (para avisar antes de fechar o app) */
+  active(): Array<{ runId: string; tab: string; title: string }> {
+    return [...this.runs.keys()].map((runId) => ({ runId, tab: this.tabs.get(runId) ?? '', title: this.titles.get(runId) ?? '' }))
+  }
   private stopped = new Set<string>()
 
   /** runId → aba do painel de Terminais */
@@ -51,7 +57,10 @@ export class RunManager {
 
   private emit(e: EventNoTab): void {
     this.emitRaw({ ...e, tab: this.tabs.get(e.runId) ?? 'console' } as RunEvent)
-    if (e.type === 'exit') this.tabs.delete(e.runId)
+    if (e.type === 'exit') {
+      this.tabs.delete(e.runId)
+      this.titles.delete(e.runId)
+    }
   }
 
   private claudeArgsProvider: ((runId: string, req: RunRequest) => string[]) | null = null
@@ -75,6 +84,7 @@ export class RunManager {
     const runId = randomUUID()
     const cwd = req.cwd
     this.tabs.set(runId, req.tab || 'console')
+    this.titles.set(runId, req.title || req.kind)
     this.emit({
       runId,
       type: 'start',

@@ -133,12 +133,43 @@ export interface JiraAssigned {
   summary: string
   status: string
   updated: string
+  /** Valor(es) do campo Projeto do card */
+  project?: string[]
+}
+
+let fieldCache: { name: string; id: string | null; at: number } | null = null
+
+/** Id do campo personalizado pelo nome (ex: "Projeto" → customfield_10050). Guardado por 1h */
+async function fieldId(name: string): Promise<string | null> {
+  const n = name.trim().toLowerCase()
+  if (!n) return null
+  if (fieldCache && fieldCache.name === n && Date.now() - fieldCache.at < 3600_000) return fieldCache.id
+  const r = await jira('field')
+  if (!r.ok || !Array.isArray(r.data)) return null
+  const f = (r.data as Array<{ id?: string; name?: string }>).find((x) => String(x.name ?? '').trim().toLowerCase() === n)
+  fieldCache = { name: n, id: f?.id ?? null, at: Date.now() }
+  return fieldCache.id
+}
+
+/** Valor de campo do Jira em texto: opção, lista de opções, texto, usuário… */
+export function fieldValues(v: unknown): string[] {
+  if (v == null) return []
+  if (Array.isArray(v)) return v.flatMap(fieldValues)
+  if (typeof v === 'string' || typeof v === 'number') return [String(v)]
+  if (typeof v === 'object') {
+    const o = v as Record<string, unknown>
+    const own = ['value', 'name', 'displayName', 'key'].map((k) => o[k]).find((x) => typeof x === 'string') as string | undefined
+    const child = o.child ? fieldValues(o.child) : []
+    return own ? [own, ...child] : child
+  }
+  return []
 }
 
 /** Cards abertos atribuídos a você (mais recentes primeiro) */
 export async function jiraAssigned(max = 30): Promise<OpResult & { issues?: JiraAssigned[] }> {
   const jql = 'assignee = currentUser() AND statusCategory != Done ORDER BY updated DESC'
-  const q = `jql=${encodeURIComponent(jql)}&fields=summary,status,updated&maxResults=${max}`
+  const pf = await fieldId(store.get().integrations.jira.projectField ?? '')
+  const q = `jql=${encodeURIComponent(jql)}&fields=summary,status,updated${pf ? ',' + pf : ''}&maxResults=${max}`
   // Jira Cloud novo: search/jql; Jira Server/antigo: search
   let r = await jira(`search/jql?${q}`)
   if (!r.ok && (r.status === 404 || r.status === 410)) r = await jira(`search?${q}`)
@@ -149,7 +180,8 @@ export async function jiraAssigned(max = 30): Promise<OpResult & { issues?: Jira
       key: String(i.key),
       summary: String(i.fields?.summary ?? '').slice(0, 300),
       status: String(i.fields?.status?.name ?? ''),
-      updated: String(i.fields?.updated ?? '')
+      updated: String(i.fields?.updated ?? ''),
+      project: pf ? fieldValues(i.fields?.[pf]).slice(0, 5) : []
     }))
   return { ok: true, message: `${issues.length} card(s) atribuído(s) a você.`, issues }
 }

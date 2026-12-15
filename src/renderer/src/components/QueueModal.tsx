@@ -83,7 +83,7 @@ export function QueueModal({
 
   return (
     <Modal open={open} onClose={onClose} title="Fila de tarefas do Claude" icon={<ListTodo size={16} />} width="max-w-4xl">
-      <div className="flex flex-wrap items-center gap-4 rounded-xl border border-line bg-bg/50 px-3 py-2">
+      <div className="space-y-2">
         <Toggle
           checked={q.onlyAway}
           onChange={(v) => onSaveSettings({ onlyAway: v })}
@@ -96,7 +96,7 @@ export function QueueModal({
           label="Tarefas de demanda numa cópia separada"
           hint="O Claude trabalha em outra pasta (git worktree), sem mexer na sua. O trabalho vira commits em fila/WEB-123."
         />
-        <div className="ml-auto flex gap-2">
+        <div className="flex justify-end gap-2">
           <Button size="sm" onClick={() => onSaveSettings({ paused: !q.paused })}>
             {q.paused ? <Play size={12} /> : <Pause size={12} />} {q.paused ? 'Retomar' : 'Pausar'}
           </Button>
@@ -111,7 +111,7 @@ export function QueueModal({
           </Button>
         </div>
       </div>
-      {queue.waiting && pend.length > 0 && !running && <p className="text-[11px] text-amber-300">{queue.waiting}</p>}
+      {queue.waiting && pend.length > 0 && !running && <p className="text-[11px] text-purple">{queue.waiting}</p>}
 
       <div className="space-y-2 rounded-xl border border-line bg-bg/50 p-3">
         <div className="grid grid-cols-[minmax(0,260px)_minmax(0,1fr)] gap-2">
