@@ -292,6 +292,22 @@ Roteiro de teste manual (caminho feliz e casos de borda).
 Dúvidas ainda em aberto ou fora do escopo.`
 }
 
+/** Refazer a análise/desenho a partir da versão atual + o pedido do dev */
+export function adjustNote(current: string, feedback: string, what: 'analysis' | 'design'): string {
+  const name = what === 'analysis' ? 'análise' : 'desenho'
+  return `
+
+## ${what === 'analysis' ? 'Análise' : 'Desenho'} atual (versão anterior, para ajustar)
+${current}
+
+## Ajuste pedido pelo dev (prioridade sobre a versão anterior)
+${feedback}
+
+Refaça ${what === 'analysis' ? 'a' : 'o'} ${name} aplicando o ajuste: mantenha o mesmo formato e o que continua valendo, mude o necessário
+${what === 'analysis' ? '(inclusive a estimativa, se o ajuste mexer no tamanho do trabalho)' : ''}. Se o pedido estiver errado tecnicamente ou
+tiver risco, aplique mesmo assim só se fizer sentido e explique o porquê numa seção "Sobre o ajuste" no fim.`
+}
+
 export function contractPrompt(ctx: string, d: Demand, hasBack: boolean): string {
   return `${ctx}
 
@@ -995,7 +1011,7 @@ export class DemandManager {
   }
 
   /** Análise (dúvidas + estimativa) ou desenho, com a IA escolhida na demanda. Só leitura. */
-  analyze(id: string, what: 'analysis' | 'design'): OpResult {
+  analyze(id: string, what: 'analysis' | 'design', feedback = ''): OpResult {
     const d = this.get(id)
     if (!d) return { ok: false, message: 'Demanda não encontrada.' }
     if (this.busy.has(id)) return { ok: false, message: 'Essa demanda já está com uma tarefa em andamento.' }
@@ -1011,7 +1027,11 @@ export class DemandManager {
       hist && Math.abs(hist.ratio - 1) >= 0.15
         ? `\n\nHistórico deste dev em demandas deste tipo: o tempo real ficou ${Math.round(hist.ratio * 100)}% do estimado (${hist.count} demandas). Leve isso em conta na estimativa.`
         : ''
-    const content = what === 'analysis' ? (d.type === 'bug' ? bugAnalysisPrompt(ctx + calib) : analysisPrompt(ctx + calib)) : designPrompt(ctx, d)
+    const base = what === 'analysis' ? (d.type === 'bug' ? bugAnalysisPrompt(ctx + calib) : analysisPrompt(ctx + calib)) : designPrompt(ctx, d)
+    const fb = feedback.trim().slice(0, 8000)
+    const current = what === 'analysis' ? d.analysis : d.design
+    const content = fb && current.trim() ? base + adjustNote(current, fb, what) : base
+    if (fb) this.note(d, `Ajuste pedido ${what === 'analysis' ? 'na análise' : 'no desenho'}: ${fb.slice(0, 100)}`)
     const runId = this.runs.start({
       kind: d.ai,
       tab: `demand:${d.id}`,

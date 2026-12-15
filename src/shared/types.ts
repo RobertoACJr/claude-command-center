@@ -1378,7 +1378,8 @@ export interface CommandCenterApi {
   saveDemand(d: Demand): Promise<Demand[]>
   deleteDemand(id: string): Promise<Demand[]>
   demandFetchJira(id: string): Promise<OpResult>
-  demandAnalyze(id: string, what: 'analysis' | 'design'): Promise<OpResult>
+  /** feedback: refaz a partir da versão atual aplicando o ajuste pedido */
+  demandAnalyze(id: string, what: 'analysis' | 'design', feedback?: string): Promise<OpResult>
   demandImplement(id: string, message: string, fresh?: boolean): Promise<OpResult>
   demandBranch(
     id: string,

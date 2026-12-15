@@ -282,3 +282,19 @@ test('relacionados na branch do card: cópia só leitura sem mexer na pasta; bot
   // Agora a pasta está na branch: a IA lê a própria pasta
   assert.equal((await relatedSnapshot(p, 'WEB-5', base))!.own, true)
 })
+
+test('pedir ajuste: refaz a partir da versão atual com o pedido do dev', () => {
+  const runs = fakeRuns()
+  store.saveProject({ id: 'pa', name: 'pa', path: tempDir(), vars: [], guides: [] } as any)
+  const m = new DemandManager(tempDir(), runs as any, () => {})
+  m.save(normDemand({ id: 'a', projectId: 'pa', key: 'AJ-1', context: 'x' }))
+  m.analyze('a', 'analysis')
+  const id = runs.started.at(-1)!.id
+  m.handleRunEvent({ runId: id, tab: 't', type: 'lines', lines: [{ kind: 'claude', text: '<<<RESULTADO\n## Entendimento\nprecisa de rota nova\nESTIMATIVA_HORAS: 16\nRESULTADO>>>' }] } as any)
+  m.handleRunEvent({ runId: id, tab: 't', type: 'exit', code: 0, signal: null, killed: false } as any)
+  assert.equal(m.analyze('a', 'analysis', 'a rota já existe no back').ok, true)
+  const c = runs.started.at(-1)!.req.content
+  assert.match(c, /## Análise atual[\s\S]*precisa de rota nova/)
+  assert.match(c, /## Ajuste pedido pelo dev[\s\S]*a rota já existe no back/)
+  assert.match(m.get('a')!.timeline.at(-1)!.text, /Ajuste pedido na análise/)
+})

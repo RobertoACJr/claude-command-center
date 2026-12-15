@@ -32,7 +32,7 @@ import { Button, Modal } from '../ui'
 
 import { AI_LABEL, DEMAND_STATUS, Md, areaCls, days, fmtBytes, inputCls, newDemand, realDays, statusInfo, REVIEW_LABEL, type Tab, FullText } from './shared'
 import { RelatedBranchesBox } from './RelatedBranches'
-import { AiRow, DemandImages, DoubtsBox, LearnBox, PrBox, PrCommentsBox, QueueCopyBox, PrevVersion } from './boxes'
+import { AiRow, DemandImages, DoubtsBox, LearnBox, PrBox, PrCommentsBox, QueueCopyBox, PrevVersion, AdjustBox, AnalysisEditor } from './boxes'
 import { ReviewTab } from './ReviewTab'
 
 // Quem importa daqui continua funcionando
@@ -43,6 +43,7 @@ import type { DemandTabProps } from './tabProps'
 /** Aba Análise: estimativa e dúvidas que a IA levantou */
 export function AnalysisTab(props: DemandTabProps) {
   const { d, isNew, tab, setTab, act, change, flush, projects, setResult, working, busy, editDesign, setEditDesign, base, setBase, companyRemote, splitRemotes, conflicts, setConflicts, currentBranch, git, goBranch, linkedProjects, msg, setMsg, onGitChanged, onOpenTerminal, onQueue, setLastSent, syncLinked, setSyncLinked } = props
+  const [editing, setEditing] = useState(false)
   return (
         <div className="space-y-3">
           {!isNew && <RelatedBranchesBox d={d} onResult={setResult} />}
@@ -58,6 +59,11 @@ export function AnalysisTab(props: DemandTabProps) {
           {d.analysis ? (
             <div className="space-y-1">
               <div className="flex items-center justify-end gap-3">
+                {!working && (
+                  <Button size="sm" onClick={() => setEditing(!editing)} data-testid="analysis-edit">
+                    <PenLine size={12} /> {editing ? 'Ver formatado' : 'Editar'}
+                  </Button>
+                )}
                 <PrevVersion label="Análise" prev={d.analysisPrev} current={d.analysis} />
                 <FullText
                   title={`Análise · ${d.key}`}
@@ -65,9 +71,20 @@ export function AnalysisTab(props: DemandTabProps) {
                   onSave={working ? undefined : async (t) => setResult(await window.api.demandSetText(d.id, 'analysis', t))}
                 />
               </div>
-              <div data-testid="demand-analysis" className="max-h-[42vh] overflow-y-auto rounded-xl border border-line bg-bg/50 p-3">
-                <Md text={d.analysis} />
-              </div>
+              {editing ? (
+                <AnalysisEditor
+                  d={d}
+                  onDone={(r) => {
+                    if (r) setResult(r)
+                    if (!r || r.ok) setEditing(false)
+                  }}
+                />
+              ) : (
+                <div data-testid="demand-analysis" className="max-h-[42vh] overflow-y-auto rounded-xl border border-line bg-bg/50 p-3">
+                  <Md text={d.analysis} />
+                </div>
+              )}
+              {!working && !editing && <AdjustBox d={d} what="analysis" working={working} act={act} />}
             </div>
           ) : (
             !working && <p className="text-xs text-zinc-500">Ainda sem análise.</p>

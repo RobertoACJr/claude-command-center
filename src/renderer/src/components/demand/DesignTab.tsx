@@ -31,7 +31,7 @@ import { DemandWorkBar } from '../Worklog'
 import { Button, Modal } from '../ui'
 
 import { AI_LABEL, DEMAND_STATUS, Md, areaCls, days, fmtBytes, inputCls, newDemand, realDays, statusInfo, REVIEW_LABEL, type Tab, FullText } from './shared'
-import { AiRow, DemandImages, DoubtsBox, LearnBox, PrBox, PrCommentsBox, QueueCopyBox, PrevVersion } from './boxes'
+import { AiRow, DemandImages, DoubtsBox, LearnBox, PrBox, PrCommentsBox, QueueCopyBox, PrevVersion, AdjustBox } from './boxes'
 import { ReviewTab } from './ReviewTab'
 
 // Quem importa daqui continua funcionando
@@ -95,6 +95,7 @@ export function DesignTab(props: DemandTabProps) {
                   <Md text={d.design} />
                 </div>
               )}
+              {!working && !editDesign && d.design.trim() && <AdjustBox d={d} what="design" working={working} act={act} />}
             </>
           ) : (
             !working && (

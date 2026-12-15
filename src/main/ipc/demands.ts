@@ -25,9 +25,9 @@ export function registerDemandsIpc(deps: {
   ipcMain.handle('demands:delete', (_e, id: string) => demands.delete(String(id)))
   ipcMain.handle('demands:jira', (_e, id: string) => demands.fetchJira(String(id)))
   // Antes da IA: projetos relacionados (ex: o back) na branch do card, numa cópia só leitura
-  ipcMain.handle('demands:analyze', async (_e, id: string, what: 'analysis' | 'design') => {
+  ipcMain.handle('demands:analyze', async (_e, id: string, what: 'analysis' | 'design', feedback?: string) => {
     await demands.readyRefs(String(id))
-    return demands.analyze(String(id), what === 'design' ? 'design' : 'analysis')
+    return demands.analyze(String(id), what === 'design' ? 'design' : 'analysis', typeof feedback === 'string' ? feedback : '')
   })
   ipcMain.handle('demands:implement', async (_e, id: string, message: string, fresh?: boolean) => {
     await demands.readyRefs(String(id), true)

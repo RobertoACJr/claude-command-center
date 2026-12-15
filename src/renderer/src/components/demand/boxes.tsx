@@ -1,6 +1,6 @@
 // Caixas da janela da demanda: imagens, dúvidas, comentários do PR, aprendizado, cópia da fila, PR, escolha da IA
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { CheckCircle2, ClipboardList, Download, ExternalLink, GitBranch, GitMerge, Copy, Lightbulb, MessageSquare, GitPullRequest, ListTodo, Loader2, MessageSquarePlus, PenLine, Play, RotateCcw, Search, Send, Square, SquareTerminal, Trash2 } from 'lucide-react'
+import { CheckCircle2, ClipboardList, Download, ExternalLink, GitBranch, GitMerge, Copy, Lightbulb, MessageSquare, GitPullRequest, ListTodo, Loader2, MessageSquarePlus, MessageSquareReply, PenLine, Play, RotateCcw, Search, Send, Sparkles, Square, SquareTerminal, Trash2 } from 'lucide-react'
 import type { Demand, DemandAi, DemandBusy, DemandQueueCopy, DemandStatus, GitInfo, OpResult, PrComment, PrDraft, Project, ReviewAi } from '@shared/types'
 import { looksLikeRule } from '@shared/text'
 import { ShotsView } from '../ShotsView'
@@ -637,6 +637,93 @@ export function TestsBox({
       {show && last && (
         <pre className="selectable max-h-[40vh] overflow-auto rounded-lg border border-line bg-bg p-2 font-mono text-[11px] text-zinc-400">{last.output || '(sem saída)'}</pre>
       )}
+    </div>
+  )
+}
+
+/** Pedir à IA para refazer a análise/desenho com um ajuste ("considere que o filtro já existe", "estimativa alta demais"…) */
+export function AdjustBox({ d, what, working, act }: { d: Demand; what: 'analysis' | 'design'; working: boolean; act: (fn: () => Promise<OpResult>) => Promise<void> }) {
+  const [text, setText] = useState('')
+  const [open, setOpen] = useState(false)
+  const name = what === 'analysis' ? 'análise' : 'desenho'
+  if (!open) {
+    return (
+      <button type="button" className="flex cursor-pointer items-center gap-1 text-[11px] text-purple hover:underline" onClick={() => setOpen(true)} data-testid={`adjust-${what}`}>
+        <MessageSquareReply size={11} /> Pedir ajuste à IA
+      </button>
+    )
+  }
+  return (
+    <div className="space-y-2 rounded-xl border border-violet/30 bg-violet/[0.04] p-3">
+      <span className="text-xs font-medium text-zinc-200">O que mudar {what === 'analysis' ? 'na análise' : 'no desenho'}?</span>
+      <textarea
+        className={areaCls + ' min-h-[70px]'}
+        autoFocus
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        placeholder={
+          what === 'analysis'
+            ? 'Ex: o filtro por data já existe no back, só falta a tela · a estimativa está alta, a parte de export é reaproveitada · considere também o perfil gerente'
+            : 'Ex: use o componente DataTable em vez de criar um novo · não precisa de rota nova, é um modal · separe em dois passos'
+        }
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && text.trim()) {
+            e.preventDefault()
+            void act(() => window.api.demandAnalyze(d.id, what, text)).then(() => {
+              setText('')
+              setOpen(false)
+            })
+          }
+        }}
+      />
+      <div className="flex items-center justify-end gap-2">
+        <span className="mr-auto text-[11px] text-zinc-500">A IA refaz {what === 'analysis' ? 'a' : 'o'} {name} a partir da versão atual; a anterior fica para comparar.</span>
+        <Button size="sm" onClick={() => setOpen(false)}>
+          Cancelar
+        </Button>
+        <Button
+          size="sm"
+          variant="primary"
+          disabled={working || !text.trim()}
+          onClick={() =>
+            void act(() => window.api.demandAnalyze(d.id, what, text)).then(() => {
+              setText('')
+              setOpen(false)
+            })
+          }
+        >
+          <Sparkles size={12} /> Refazer com o ajuste
+        </Button>
+      </div>
+    </div>
+  )
+}
+
+/** Editar o texto da análise ali mesmo (sem precisar abrir a tela cheia) */
+export function AnalysisEditor({ d, onDone }: { d: Demand; onDone: (r: OpResult | null) => void }) {
+  const [text, setText] = useState(d.analysis)
+  const [saving, setSaving] = useState(false)
+  return (
+    <div className="space-y-2">
+      <textarea className={areaCls + ' min-h-[42vh] font-mono text-[11px]'} value={text} onChange={(e) => setText(e.target.value)} data-testid="analysis-editor" />
+      <div className="flex justify-end gap-2">
+        <Button size="sm" onClick={() => (text === d.analysis || window.confirm('Descartar o que você editou?')) && onDone(null)}>
+          Cancelar
+        </Button>
+        <Button
+          size="sm"
+          variant="primary"
+          disabled={saving || text === d.analysis}
+          onClick={async () => {
+            setSaving(true)
+            const r = await window.api.demandSetText(d.id, 'analysis', text)
+            setSaving(false)
+            onDone(r)
+          }}
+        >
+          Salvar
+        </Button>
+      </div>
     </div>
   )
 }
