@@ -503,6 +503,35 @@ No fim, liste por número o que fez em cada comentário (para eu responder no PR
 ${list}`
 }
 
+/** Itens de uma seção do markdown (## Dúvidas, ## Pendências…) */
+function sectionItems(text: string, title: RegExp): string[] {
+  const lines = text.split('\n')
+  const out: string[] = []
+  let inside = false
+  for (const l of lines) {
+    if (/^#{1,4}\s/.test(l)) {
+      inside = title.test(l)
+      continue
+    }
+    if (!inside) continue
+    const t = l.replace(/^\s*(?:[-*•]|\d+[.)])\s*(?:\[[ xX]\]\s*)?/, '').trim()
+    if (t && /^\s*(?:[-*•]|\d+[.)])/.test(l)) out.push(t)
+  }
+  return out
+}
+
+/** Dúvidas em aberto: as da análise (ou o texto que você editou) e as pendências do desenho */
+export function openQuestions(d: Demand): { analysis: string[]; design: string[] } {
+  const fromEdit = (d.doubtsText ?? '')
+    .split('\n')
+    .map((l) => l.replace(/^\s*(?:[-*•]|\d+[.)])\s*/, '').trim())
+    .filter((l) => l && !/^(oi|olá|podemos|obrigad)/i.test(l) && !l.endsWith(':'))
+  return {
+    analysis: fromEdit.length ? fromEdit : sectionItems(d.analysis, /D[úu]vidas/i),
+    design: sectionItems(d.design, /Pend[êe]ncias/i)
+  }
+}
+
 /** Mensagem pronta com as dúvidas da análise, para mandar antes do refinamento */
 export function doubtsMessage(d: Demand): string {
   const m = d.analysis.match(/##\s*Dúvidas[^\n]*\n([\s\S]*?)(?=\n##\s|$)/i)

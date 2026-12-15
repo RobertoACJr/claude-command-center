@@ -17,6 +17,7 @@ import { join } from 'path'
 import { spawnShell } from './proc'
 import { getGitBranch, gitBranches, gitCheckout, gitPull } from './git'
 import { contractMarkdown } from '../shared/contract'
+import { openQuestions } from './demands'
 
 type Buttons = InlineButton[][]
 type Action = () => Promise<string | void>
@@ -193,7 +194,7 @@ export class TelegramControl {
     '/log nome · log da aplicação do projeto (ex.: laravel.log); sem log configurado, a saída da última execução',
     '/rodar · scripts e ações globais (pergunta as variáveis aqui)',
     '/claude · escolhe o projeto; depois é só mandar texto que vira ordem para o Claude',
-    '/demandas · escolhe uma demanda e o que fazer: linha do tempo, analisar, desenhar, branch, implementar, revisar, perguntar, mudar etapa (ou /demanda WEB-482 texto)',
+    '/demandas · escolhe uma demanda e o que fazer: analisar, desenhar, responder dúvidas, pedir ajuste, anotar, estimar, aprovar, implementar (com instruções), revisar, perguntar, etapa (ou /demanda WEB-482 texto)',
     '/nova · cria uma demanda (número do card) ou um estudo; /nova WEB-482',
     '/estudo · cria um estudo sem card (analisar um fluxo, investigar algo); /estudo título',
     '/branch · em que branch cada projeto está; troca de branch ou puxa do remoto',
@@ -862,7 +863,9 @@ export class TelegramControl {
       [b('🌿 Branch', async () => this.demandBranch(id)), b('🛠 Implementar', async () => void (await this.implementMenu(id)))],
       [b('🔎 Revisar', async () => this.demandRun(id, 'review')), b('➡ Mudar etapa', async () => void (await this.stageMenu(id)))],
       [b('🧪 Testes da demanda', async () => this.tests(id, 'demanda')), b('🧪 Todos os testes', async () => this.tests(id, 'todos'))],
-      [b('📑 Ver contrato de API', async () => void (await this.showContract(id))), b('📑 Montar contrato', async () => this.demandContract(id))]
+      [b('📑 Ver contrato de API', async () => void (await this.showContract(id))), b('📑 Montar contrato', async () => this.demandContract(id))],
+      [b('✍️ Responder dúvidas', async () => this.answerDoubts(id)), b('✏️ Pedir ajuste', async () => void (await this.adjustMenu(id)))],
+      [b('📝 Anotar no contexto', async () => this.addContext(id)), b('⏱ Estimativa', async () => this.setHours(id)), b('✅ Aprovar desenho', async () => this.approveDesign(id))]
     ])
   }
 
@@ -918,11 +921,11 @@ export class TelegramControl {
     this.runs.set(b.runId, { kind: 'claude', title: `${d.key} · ${what}`, projectKey: `demand:${id}`, lines: [], summary })
   }
 
-  private async demandRun(id: string, what: 'analysis' | 'design' | 'review'): Promise<string> {
+  private async demandRun(id: string, what: 'analysis' | 'design' | 'review', feedback = ''): Promise<string> {
     const d = this.d.demands.get(id)
     if (!d) return 'Demanda não encontrada.'
     await this.d.demands.readyRefs(id)
-    const r = what === 'review' ? await this.d.demands.review(id) : this.d.demands.analyze(id, what)
+    const r = what === 'review' ? await this.d.demands.review(id) : this.d.demands.analyze(id, what, feedback)
     if (!r.ok) {
       await this.say('⚠️ ' + escapeHtml(r.message))
       return 'Não deu.'
@@ -980,12 +983,31 @@ export class TelegramControl {
     return r.ok ? 'Pronto.' : 'Não deu.'
   }
 
-  private async implementMenu(id: string): Promise<void> {
+  private async implementMenu(id: string, extra = ''): Promise<void> {
     const d = this.d.demands.get(id)
     if (!d) return
-    const warn = d.designApproved ? '' : '\n⚠️ O desenho ainda não foi aprovado no app.'
-    const prompt = 'Pode implementar seguindo o desenho aprovado. Ao terminar, diga o que mudou e como testar.'
-    await this.say(`🛠 Implementar <b>${escapeHtml(d.key)}</b>: agora na conversa, ou pela fila (roda quando você estiver Ausente, na cópia separada se ligada)?${warn}`, [
+    const warn = d.designApproved ? '' : '\n⚠️ O desenho ainda não foi aprovado.'
+    const prompt =
+      'Pode implementar seguindo o desenho aprovado.' +
+      (extra ? `\n\nInstruções do dev para esta implementação (valem mais que o desenho onde conflitarem):\n${extra}` : '') +
+      '\nAo terminar, diga o que mudou e como testar.'
+    await this.say(
+      `🛠 Implementar <b>${escapeHtml(d.key)}</b>${extra ? ` com as instruções:\n<i>${escapeHtml(extra.slice(0, 600))}</i>\n` : ''}: agora na conversa, ou pela fila (roda quando você estiver Ausente, na cópia separada se ligada)?${warn}`,
+      [
+      ...(extra
+        ? []
+        : [
+            [
+              this.btn('✍️ Com instruções ("faz assim, faz assado")', async () => {
+                void (async () => {
+                  await this.say('✍️ Mande as instruções (ex: "use o DataTable que já existe, sem rota nova; valide o CPF no submit").')
+                  const t = (await this.ask('instruções da implementação')).trim()
+                  if (t) await this.implementMenu(id, t)
+                })()
+                return 'Mande as instruções.'
+              })
+            ]
+          ]),
       [
         this.btn('▶ Agora', async () => {
           await this.sendToDemand(id, prompt)
@@ -998,6 +1020,101 @@ export class TelegramControl {
         })
       ]
     ])
+  }
+
+  // ------------------------------------------------------------ mexer na demanda pelo Telegram
+
+  /** Pede um texto e roda fn com ele (sem prender o botão) */
+  private prompt(question: string, label: string, fn: (t: string) => Promise<void>): string {
+    void (async () => {
+      await this.say(question)
+      const t = (await this.ask(label)).trim()
+      if (t) await fn(t)
+    })()
+    return 'Mande o texto.'
+  }
+
+  private answerDoubts(id: string): string {
+    const d = this.d.demands.get(id)
+    if (!d) return 'Demanda não encontrada.'
+    const q = openQuestions(d)
+    const list = [
+      ...(q.analysis.length ? ['<b>Dúvidas da análise</b>', ...q.analysis.map((x, i) => `${i + 1}. ${escapeHtml(x)}`)] : []),
+      ...(q.design.length ? [...(q.analysis.length ? [''] : []), '<b>Pendências do desenho</b>', ...q.design.map((x, i) => `${q.analysis.length + i + 1}. ${escapeHtml(x)}`)] : [])
+    ]
+    const intro = list.length ? list.join('\n') + '\n\n' : 'Não achei dúvidas listadas na análise nem pendências no desenho. Pode responder livre mesmo.\n\n'
+    return this.prompt(
+      `✍️ <b>${escapeHtml(d.key)}</b>\n\n${intro}Mande as respostas (pode numerar: "1. sim, só admin  2. pode paginar de 50").`,
+      'respostas do refinamento',
+      async (t) => {
+        const cur = this.d.demands.get(id)
+        if (!cur) return
+        const stamp = new Date().toLocaleDateString('pt-BR')
+        const doubtsAnswers = [(cur.doubtsAnswers ?? '').trim(), `(${stamp}, pelo Telegram)\n${t}`].filter(Boolean).join('\n\n')
+        this.d.demands.save({ ...cur, doubtsAnswers })
+        this.d.demands.noteFor(id, 'Respostas do refinamento adicionadas pelo Telegram')
+        await this.say('✅ Respostas guardadas: entram nas próximas análises, no desenho e na implementação.', [
+          [
+            this.btn('🔍 Refazer a análise com elas', async () => this.demandRun(id, 'analysis')),
+            ...(cur.design.trim() ? [this.btn('📐 Refazer o desenho', async () => this.demandRun(id, 'design'))] : [])
+          ]
+        ])
+      }
+    )
+  }
+
+  private async adjustMenu(id: string): Promise<void> {
+    const d = this.d.demands.get(id)
+    if (!d) return
+    const go = (what: 'analysis' | 'design') =>
+      this.prompt(
+        `✏️ O que mudar ${what === 'analysis' ? 'na análise' : 'no desenho'} de <b>${escapeHtml(d.key)}</b>? (ex: "o filtro já existe no back", "use um modal em vez de página nova")`,
+        'ajuste',
+        async (t) => void (await this.demandRun(id, what, t))
+      )
+    const rows: Buttons = [[]]
+    if (d.analysis.trim()) rows[0].push(this.btn('🔍 Na análise', async () => go('analysis')))
+    if (d.design.trim()) rows[0].push(this.btn('📐 No desenho', async () => go('design')))
+    if (!rows[0].length) return void (await this.say('Ainda não tem análise nem desenho para ajustar.'))
+    await this.say('✏️ Ajustar o quê? A IA refaz a partir da versão atual; a anterior fica no app para comparar.', rows)
+  }
+
+  private addContext(id: string): string {
+    const d = this.d.demands.get(id)
+    if (!d) return 'Demanda não encontrada.'
+    return this.prompt(`📝 O que anotar no contexto de <b>${escapeHtml(d.key)}</b>? Entra nas próximas análises, desenho e implementação.`, 'anotação', async (t) => {
+      const cur = this.d.demands.get(id)
+      if (!cur) return
+      const context = [(cur.context || '').trimEnd(), `---\nPelo Telegram (${new Date().toLocaleDateString('pt-BR')}):\n${t}`].filter(Boolean).join('\n\n')
+      this.d.demands.save({ ...cur, context })
+      await this.say('📝 Anotado no contexto.')
+    })
+  }
+
+  private setHours(id: string): string {
+    const d = this.d.demands.get(id)
+    if (!d) return 'Demanda não encontrada.'
+    const now = d.hours ? `Hoje: ${d.hours}h.` : d.aiHours ? `A IA sugeriu ${d.aiHours}h.` : 'Sem estimativa ainda.'
+    return this.prompt(`⏱ Estimativa de <b>${escapeHtml(d.key)}</b> em horas? ${now}`, 'horas', async (t) => {
+      const h = Number(t.replace(',', '.').replace(/[^\d.]/g, ''))
+      const cur = this.d.demands.get(id)
+      if (!cur || !Number.isFinite(h) || h <= 0 || h > 2000) return void (await this.say('Não entendi o número. Use ⏱ de novo.'))
+      this.d.demands.save({ ...cur, hours: h, status: cur.status === 'nova' ? 'estimada' : cur.status })
+      await this.say(`⏱ ${escapeHtml(cur.key)}: ${h}h.`)
+    })
+  }
+
+  private async approveDesign(id: string): Promise<string> {
+    const d = this.d.demands.get(id)
+    if (!d) return 'Demanda não encontrada.'
+    if (!d.design.trim()) {
+      await this.say('Ainda não tem desenho para aprovar.')
+      return 'Sem desenho.'
+    }
+    this.d.demands.save({ ...d, designApproved: true, status: d.status === 'nova' || d.status === 'estimada' ? 'desenhada' : d.status })
+    this.d.demands.noteFor(id, 'Desenho aprovado pelo Telegram')
+    await this.say(`✅ Desenho de <b>${escapeHtml(d.key)}</b> aprovado.`, [[this.btn('🛠 Implementar', async () => void (await this.implementMenu(id)))]])
+    return 'Aprovado.'
   }
 
   private async stageMenu(id: string): Promise<void> {
