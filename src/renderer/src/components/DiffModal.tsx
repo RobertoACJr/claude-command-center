@@ -162,7 +162,7 @@ export function DiffModal({
   const shown = all ? lines : lines.slice(0, MAX_LINES)
 
   return (
-    <Modal open={open && !!project} onClose={onClose} title={`Mudanças · ${project?.name ?? ''}`} icon={<FileDiff size={15} />} width="max-w-[min(1400px,96vw)]">
+    <Modal open={open && !!project} onClose={onClose} title={`Mudanças · ${project?.name ?? ''}`} icon={<FileDiff size={15} />} width="max-w-[min(1400px,96vw)]" maxKey="mudancas">
       <div className="flex flex-wrap items-center gap-2 text-xs" data-testid="diff-modal">
         <div className="inline-flex overflow-hidden rounded-lg border border-line" role="radiogroup" aria-label="Comparar com">
           {(

@@ -192,7 +192,7 @@ export function EnvModal({ p, onClose, onResult }: { p: Project | null; onClose:
   const services = st?.services ?? []
 
   return (
-    <Modal open={!!p} onClose={onClose} width="max-w-3xl" title={`Ambiente · ${p.name}`} icon={<Boxes size={16} />}>
+    <Modal open={!!p} onClose={onClose} width="max-w-3xl" maxKey="ambiente" title={`Ambiente · ${p.name}`} icon={<Boxes size={16} />}>
       <div className="space-y-4" data-testid="env-modal">
         <ProjectAccounts p={p} />
         {/* Docker */}
@@ -396,7 +396,7 @@ export function LogModal({ p, onClose, onResult }: { p: Project | null; onClose:
   }
 
   return (
-    <Modal open={!!p} onClose={close} width="max-w-5xl" title={`Log · ${p.name}`} icon={<ScrollText size={16} />}>
+    <Modal open={!!p} onClose={close} width="max-w-5xl" maxKey="log" title={`Log · ${p.name}`} icon={<ScrollText size={16} />}>
       <div className="space-y-2" data-testid="log-modal">
         <div className="flex flex-wrap items-center gap-1.5">
           <div className="relative min-w-[200px] flex-1">

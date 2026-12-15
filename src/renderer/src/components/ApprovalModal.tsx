@@ -25,6 +25,7 @@ export function ApprovalModal({
       title={`O Claude pede permissão · ${r.scopeName}`}
       icon={<ShieldAlert size={16} />}
       width="max-w-2xl"
+      maxKey="permissao"
       footer={
         <>
           {queue.length > 1 && <span className="mr-auto self-center text-xs text-zinc-500">+{queue.length - 1} na fila</span>}

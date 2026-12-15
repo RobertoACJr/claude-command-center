@@ -103,6 +103,7 @@ export function ScriptModal({
       open={open}
       onClose={onClose}
       width="max-w-3xl"
+      maxKey="script"
       title={
         initial
           ? 'Editar script'

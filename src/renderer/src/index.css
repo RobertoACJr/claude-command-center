@@ -122,3 +122,8 @@ body {
     animation: none;
   }
 }
+
+/* Janela em tela cheia: as caixas com rolagem própria (análise, desenho, logs…) usam a altura que sobra */
+.modal-max .overflow-y-auto[class*='max-h-['] {
+  max-height: none;
+}

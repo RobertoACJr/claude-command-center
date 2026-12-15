@@ -63,6 +63,7 @@ export function VariablesModal({
       title={script ? `Executar: ${script.name}` : ''}
       icon={<Braces size={16} />}
       width="max-w-2xl"
+      maxKey="executar"
       footer={
         <>
           <Button variant="ghost" onClick={onClose}>

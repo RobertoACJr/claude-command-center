@@ -148,7 +148,7 @@ export function ShotsView({ project, demandId }: { project: Project; demandId?: 
 /** Janela de telas/API de um projeto (sem demanda) */
 export function ShotsModal({ project, onClose }: { project: Project | null; onClose: () => void }) {
   return (
-    <Modal open={!!project} onClose={onClose} title={project ? `Telas e API · ${project.name}` : ''} icon={<Camera size={16} />} width="max-w-5xl">
+    <Modal open={!!project} onClose={onClose} title={project ? `Telas e API · ${project.name}` : ''} icon={<Camera size={16} />} width="max-w-5xl" maxKey="telas">
       {project && <ShotsView project={project} />}
     </Modal>
   )

@@ -215,6 +215,7 @@ export function DemandModal({
       title={isNew ? (d.noCard ? 'Novo estudo' : 'Nova demanda') : `${d.key} · ${d.title || d.jira?.summary || 'Demanda'}`}
       icon={<ClipboardList size={16} />}
       width="max-w-5xl"
+      maxKey="demanda"
       footer={
         isNew ? (
           <div className="flex justify-end gap-2">

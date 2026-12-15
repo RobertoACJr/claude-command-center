@@ -1,5 +1,5 @@
-import { useEffect, type ButtonHTMLAttributes, type ReactNode } from 'react'
-import { X } from 'lucide-react'
+import { useEffect, useState, type ButtonHTMLAttributes, type ReactNode } from 'react'
+import { Maximize2, Minimize2, X } from 'lucide-react'
 import { cn } from '../lib/utils'
 
 type Variant = 'primary' | 'ghost' | 'outline' | 'danger'
@@ -103,6 +103,17 @@ export const inputCls =
   'w-full rounded-lg border border-line bg-bg px-3 py-2 text-sm text-zinc-100 placeholder:text-zinc-600 ' +
   'focus:border-violet/70 focus:outline-none focus:ring-2 focus:ring-violet/20'
 
+const SMALL_MODALS = ['max-w-sm', 'max-w-md', 'max-w-lg']
+
+/** Lê/grava a preferência de tela cheia de cada janela (por PC) */
+function maxPref(key: string): boolean {
+  try {
+    return localStorage.getItem('helice.max.' + key) === '1'
+  } catch {
+    return false
+  }
+}
+
 export function Modal({
   open,
   title,
@@ -110,7 +121,8 @@ export function Modal({
   onClose,
   children,
   footer,
-  width = 'max-w-lg'
+  width = 'max-w-lg',
+  maxKey
 }: {
   open: boolean
   title: string
@@ -119,7 +131,26 @@ export function Modal({
   children: ReactNode
   footer?: ReactNode
   width?: string
+  /** Nome para lembrar a tela cheia desta janela (padrão: o título até o "·") */
+  maxKey?: string
 }) {
+  const canMax = !SMALL_MODALS.includes(width)
+  const key = maxKey || title.split('·')[0].trim()
+  const [max, setMax] = useState(() => canMax && maxPref(key))
+  useEffect(() => {
+    if (open) setMax(canMax && maxPref(key))
+  }, [open, key, canMax])
+  const toggle = () => {
+    if (!canMax) return
+    const v = !max
+    setMax(v)
+    try {
+      localStorage.setItem('helice.max.' + key, v ? '1' : '0')
+    } catch {
+      /* sem storage: vale só agora */
+    }
+  }
+
   useEffect(() => {
     if (!open) return
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
@@ -130,20 +161,35 @@ export function Modal({
   if (!open) return null
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-6 backdrop-blur-sm"
+      className={cn('fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm', max ? 'p-3' : 'p-6')}
       onMouseDown={(e) => e.target === e.currentTarget && onClose()}
     >
-      <div className={cn('animate-modal w-full rounded-2xl border border-line bg-card shadow-2xl', width)}>
-        <div className="flex items-center justify-between border-b border-line px-5 py-3.5">
-          <div className="flex items-center gap-2 text-sm font-semibold text-zinc-100">
+      <div
+        className={cn(
+          'animate-modal w-full rounded-2xl border border-line bg-card shadow-2xl',
+          max ? 'modal-max flex h-full max-w-none flex-col' : width
+        )}
+      >
+        <div
+          className="flex items-center justify-between border-b border-line px-5 py-3.5"
+          onDoubleClick={(e) => (e.target as HTMLElement).closest('button') || toggle()}
+        >
+          <div className="flex min-w-0 items-center gap-2 text-sm font-semibold text-zinc-100">
             {icon && <span className="text-purple">{icon}</span>}
-            {title}
+            <span className="truncate">{title}</span>
           </div>
-          <IconButton title="Fechar" onClick={onClose}>
-            <X size={16} />
-          </IconButton>
+          <div className="flex shrink-0 items-center gap-1">
+            {canMax && (
+              <IconButton title={max ? 'Voltar ao tamanho normal' : 'Tela cheia (ou duplo clique no título)'} onClick={toggle} data-testid="modal-max">
+                {max ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
+              </IconButton>
+            )}
+            <IconButton title="Fechar" onClick={onClose}>
+              <X size={16} />
+            </IconButton>
+          </div>
         </div>
-        <div className="max-h-[70vh] space-y-4 overflow-y-auto px-5 py-4">{children}</div>
+        <div className={cn('space-y-4 overflow-y-auto px-5 py-4', max ? 'min-h-0 flex-1' : 'max-h-[70vh]')}>{children}</div>
         {footer && <div className="flex justify-end gap-2 border-t border-line px-5 py-3">{footer}</div>}
       </div>
     </div>
