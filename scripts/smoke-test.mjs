@@ -165,7 +165,7 @@ try {
   }
   const t2 = await bodyText()
   if (!t2.includes('Janela e sistema')) fail('Aba Geral não renderizou')
-  if (!t2.includes('Levar a configuração para outro PC')) fail('Exportar/importar não apareceu')
+  if (!t2.includes('Backup e levar para outro PC')) fail('Exportar/importar não apareceu')
   await clickByText('IAs')
   await sleep(300)
   if (!(await bodyText()).includes('ChatGPT (Codex CLI)')) fail('Aba IAs sem o ChatGPT')
