@@ -141,7 +141,9 @@ try {
   await cdp('Page.enable')
   // Recarrega para capturar erros desde o início
   await cdp('Page.reload', { ignoreCache: true })
-  await sleep(5000)
+  await sleep(3000)
+  // Máquinas lentas (Windows do CI) podem demorar mais para montar a tela depois do reload
+  for (let i = 0; i < 20 && !String(await bodyText().catch(() => '')).includes('Projetos'); i++) await sleep(1000)
 
   // 1) Tela principal
   const t1 = await bodyText()
