@@ -1,5 +1,6 @@
 import type { Demand, HistoryEntry, Project, QueueTask, WorkSession } from '../shared/types'
 import { demandTiming } from './demands'
+import { staleDemands } from '../shared/stale'
 
 const STATUS: Record<Demand['status'], string> = {
   nova: 'nova',
@@ -195,4 +196,56 @@ export function buildWeekly(input: { now: number; demands: Demand[]; sessions: W
   }
   if (perDay.length) lines.push('', `Por dia: ${perDay.join(' · ')}`)
   return lines.join('\n')
+}
+
+// ---------------------------------------------------------------- fim do dia
+
+/**
+ * Resumo do fim do dia (Telegram): o que andou hoje, o que está esperando você e o que está parado.
+ * Texto puro (quem manda escapa para HTML).
+ */
+export function buildDayEnd(input: { now: number; demands: Demand[]; queue: QueueTask[]; sessions?: WorkSession[]; staleDays: number }): string {
+  const { now, demands, queue, staleDays } = input
+  const sessions = input.sessions ?? []
+  const from = dayStart(now)
+  const name = (d: Demand) => `${d.key}${d.title || d.jira?.summary ? ` (${d.title || d.jira?.summary})` : ''}`
+
+  const moved: string[] = []
+  for (const d of demands) {
+    const notes = d.timeline.filter((x) => x.at >= from && x.at <= now).map((x) => x.text)
+    const t = timeIn(sessions, d.id, from, now, now)
+    if (!notes.length && t < 5 * 60_000) continue
+    moved.push(`- ${name(d)}: ${summarizeNotes(notes) || 'implementação'}${t >= 60_000 ? ` (${fmtHours(t)})` : ''}`)
+  }
+
+  const waiting: string[] = []
+  for (const d of demands) {
+    if (d.status === 'feita') continue
+    if (d.design.trim() && !d.designApproved) waiting.push(`- ${d.key}: desenho esperando sua aprovação`)
+    if (d.review && /precisa de ajustes/i.test(d.review.text) && !d.review.publishedAt) waiting.push(`- ${d.key}: revisão pediu ajustes`)
+    const left = (d.testChecklist ?? []).filter((x) => !x.done).length
+    if (d.status === 'dev' && d.testChecklist?.length && left) waiting.push(`- ${d.key}: ${left} item(ns) do checklist de testes sem marcar`)
+  }
+  for (const q of queue) {
+    if (q.status !== 'falhou' || (q.endedAt ?? 0) < from) continue
+    const d = q.demandId ? demands.find((x) => x.id === q.demandId) : undefined
+    waiting.push(`- ${d?.key ?? 'Fila'}: tarefa da fila falhou`)
+  }
+  const pend = queue.filter((q) => q.status === 'pendente').length
+  if (pend) waiting.push(`- ${pend} tarefa(s) na fila esperando o modo Ausente`)
+
+  const stale = staleDemands(demands, staleDays, now).map((x) => `- ${name(x.d)}: ${STATUS[x.d.status]}, parada há ${x.idle} dia(s)`)
+  const total = sessions.reduce((t, s) => t + overlap(s, from, now, now), 0)
+  const fmtDay = new Date(now).toLocaleDateString('pt-BR', { weekday: 'long', day: '2-digit', month: '2-digit' })
+  return [
+    `Fim do dia · ${fmtDay}`,
+    '',
+    'Andou hoje:',
+    ...(moved.length ? moved : ['- (nada registrado no app)']),
+    ...(total >= 60_000 ? [`Tempo registrado: ${fmtHours(total)}`] : []),
+    '',
+    'Esperando você:',
+    ...(waiting.length ? waiting : ['- nada']),
+    ...(stale.length ? ['', `Paradas (${staleDays}+ dias sem novidade):`, ...stale] : [])
+  ].join('\n')
 }

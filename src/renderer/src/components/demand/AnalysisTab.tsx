@@ -31,7 +31,7 @@ import { DemandWorkBar } from '../Worklog'
 import { Button, Modal } from '../ui'
 
 import { AI_LABEL, DEMAND_STATUS, Md, areaCls, days, fmtBytes, inputCls, newDemand, realDays, statusInfo, REVIEW_LABEL, type Tab, FullText } from './shared'
-import { AiRow, DemandImages, DoubtsBox, LearnBox, PrBox, PrCommentsBox, QueueCopyBox } from './boxes'
+import { AiRow, DemandImages, DoubtsBox, LearnBox, PrBox, PrCommentsBox, QueueCopyBox, PrevVersion } from './boxes'
 import { ReviewTab } from './ReviewTab'
 
 // Quem importa daqui continua funcionando
@@ -55,7 +55,8 @@ export function AnalysisTab(props: DemandTabProps) {
           />
           {d.analysis ? (
             <div className="space-y-1">
-              <div className="flex justify-end">
+              <div className="flex items-center justify-end gap-3">
+                <PrevVersion label="Análise" prev={d.analysisPrev} current={d.analysis} />
                 <FullText
                   title={`Análise · ${d.key}`}
                   text={d.analysis}

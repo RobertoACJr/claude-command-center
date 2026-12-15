@@ -1,8 +1,11 @@
 import { randomUUID } from 'crypto'
+import { mergeChecklist } from '../shared/checklist'
+import { accuracyByType } from '../shared/estimates'
+export { mergeChecklist, testItems } from '../shared/checklist'
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'fs'
 import { writeFileAtomic } from './fsutil'
 import { join } from 'path'
-import type { Demand, DemandAi, DemandPlan, DemandBusy, DemandJira, DemandQueueCopy, DemandReview, DemandStatus, DemandTiming, DemandType, OpResult, PrComment, PrDraft, Project, ReviewAi, RunEvent, TaskTier } from '../shared/types'
+import type { Demand, DemandAi, DemandPlan, DemandBusy, DemandJira, DemandQueueCopy, DemandReview, DemandStatus, DemandTiming, DemandType, OpResult, PrComment, PrDraft, Project, ReviewAi, RunEvent, TaskTier, TestResult } from '../shared/types'
 import { spawn } from 'child_process'
 import { baseBranch, bringQueueToBranch, dirSize, fetchRemoteBranch, git, gitInfo, githubRepoOf, goToDemandBranch, linkedProjectsOf, queueAhead, remotesOf, remoteUrl, removeWorktree, updateWithBase, type DemandBranchResult } from './git'
 import { readGuides } from './guides'
@@ -61,6 +64,16 @@ export function normDemand(r: Partial<Demand>): Demand {
     type: (['feature', 'melhoria', 'bug', 'refatoracao', 'tarefa'] as const).includes(r.type as DemandType) ? (r.type as DemandType) : 'feature',
     doubtsText: typeof r.doubtsText === 'string' ? r.doubtsText.slice(0, 20_000) : '',
     doubtsAnswers: typeof r.doubtsAnswers === 'string' ? r.doubtsAnswers.slice(0, 20_000) : '',
+    testChecklist: Array.isArray(r.testChecklist)
+      ? (r.testChecklist as unknown[])
+          .filter((x): x is { text: string; done?: boolean } => !!x && typeof (x as { text?: unknown }).text === 'string')
+          .slice(0, 60)
+          .map((x) => ({ text: x.text.slice(0, 500), done: Boolean(x.done) }))
+      : [],
+    analysisPrev: prevOf(r.analysisPrev),
+    prReview: prReviewOf(r.prReview),
+    lastTest: r.lastTest && typeof r.lastTest === 'object' && typeof (r.lastTest as TestResult).ok === 'boolean' ? (r.lastTest as TestResult) : null,
+    designPrev: prevOf(r.designPrev),
     images: Array.isArray(r.images) ? r.images.filter((x) => typeof x === 'string').slice(0, 20) : [],
     prCommentsDone: Array.isArray(r.prCommentsDone) ? r.prCommentsDone.filter((x) => typeof x === 'string').slice(-500) : [],
     timeline: Array.isArray(r.timeline) ? r.timeline.slice(-200) : [],
@@ -101,6 +114,26 @@ export const TYPE_NOTE: Record<DemandType, string> = {
     'Refatoração: mudar o código SEM mudar o comportamento. Mapeie onde o código é usado, o que pode quebrar e como provar que nada mudou (testes existentes, testes novos antes de mexer).',
   tarefa:
     'Tarefa técnica (dependências, configuração, build, infra). Foque no impacto em quem usa o projeto, nos passos para aplicar e voltar atrás e em como validar.'
+}
+
+function prReviewOf(v: unknown): Demand['prReview'] {
+  const o = v as Record<string, unknown> | null
+  if (!o || typeof o.number !== 'number') return null
+  const s = (x: unknown) => (typeof x === 'string' ? x : '')
+  return { number: o.number, url: s(o.url), author: s(o.author), head: s(o.head), base: s(o.base) }
+}
+
+/** Número do PR a partir de "123", "#123" ou do link do GitHub */
+export function parsePrRef(ref: string): number | null {
+  const t = ref.trim()
+  const m = t.match(/\/pull\/(\d+)/) ?? t.match(/^#?(\d+)$/)
+  const n = m ? Number(m[1]) : NaN
+  return Number.isInteger(n) && n > 0 ? n : null
+}
+
+function prevOf(v: unknown): { text: string; at: number } | null {
+  const o = v as { text?: unknown; at?: unknown } | null
+  return o && typeof o.text === 'string' && typeof o.at === 'number' ? { text: o.text.slice(0, 200_000), at: o.at } : null
 }
 
 export function demandContext(d: Demand, project?: Project, refs: Project[] = []): string {
@@ -282,7 +315,8 @@ export function buildPrDraft(d: Demand, base: string): PrDraft {
   const sol = section(d.design, /Desenho da solu/)
   if (sol) parts.push(`## Como foi feito\n${sol}`)
   const test = section(d.design, /Como testar/)
-  if (test) parts.push(`## Como testar\n${test}`)
+  if (d.testChecklist?.length) parts.push(`## Como testar\n${d.testChecklist.map((x) => `- [${x.done ? 'x' : ' '}] ${x.text}`).join('\n')}`)
+  else if (test) parts.push(`## Como testar\n${test}`)
   const verdict = d.review ? section(d.review.text, /Veredito/) : ''
   if (verdict) parts.push(`## Revisão com IA\n${verdict}`)
   return { title, body: parts.join('\n\n') || title, base }
@@ -318,6 +352,7 @@ export function demandTiming(d: Demand, now = Date.now()): DemandTiming {
     estimateHours: d.hours,
     realDays: startedAt ? businessDays(startedAt, doneAt ?? now) : null,
     done,
+    type: d.type,
     startedAt,
     doneAt
   }
@@ -602,6 +637,35 @@ export class DemandManager {
    * Grava só a demanda que mudou (um arquivo por demanda, gravação segura) e avisa a tela só dela.
    * Sem argumento: grava todas (ex: depois da sincronização entre PCs).
    */
+  /** Resultado do botão Rodar testes: fica na demanda e na linha do tempo */
+  saveTestResult(id: string, r: TestResult): void {
+    const d = this.get(id)
+    if (!d) return
+    d.lastTest = r
+    const secs = Math.round(r.ms / 1000)
+    this.note(d, `Testes ${r.scope === 'demanda' ? 'da demanda' : 'do projeto'}: ${r.killed ? 'interrompidos' : r.ok ? 'passaram' : 'falharam'} (${secs < 60 ? `${secs}s` : `${Math.round(secs / 60)}min`})`)
+    this.persist(d)
+  }
+
+  /** Backup: junta demandas de um arquivo (pelo id; fica a versão mais nova). Devolve quantas entraram/mudaram */
+  importBackup(list: unknown): number {
+    if (!Array.isArray(list)) return 0
+    let n = 0
+    for (const raw of list) {
+      if (!raw || typeof raw !== 'object') continue
+      const d = normDemand(raw as Partial<Demand>)
+      if (!d.key) continue
+      const full = d
+      const i = this.list.findIndex((x) => x.id === d.id)
+      if (i >= 0 && this.list[i].updatedAt >= full.updatedAt) continue
+      if (i >= 0) this.list[i] = full
+      else this.list.push(full)
+      this.persist(full)
+      n++
+    }
+    return n
+  }
+
   private persist(d?: Demand): void {
     try {
       mkdirSync(this.dir, { recursive: true })
@@ -654,6 +718,12 @@ export class DemandManager {
       d.statusLog = old.statusLog
       // O plano por fases muda só pelos botões dele (o estado das fases vem da fila)
       d.plan = old.plan
+      d.prReview = old.prReview
+      d.lastTest = old.lastTest
+      d.analysisPrev = old.analysisPrev
+      d.designPrev = old.designPrev
+      // Desenho editado à mão: o checklist acompanha (mantendo o que já foi marcado)
+      if (old.design !== d.design && !this.busy.has(d.id)) d.testChecklist = mergeChecklist(d.design, d.testChecklist)
       if (old.status !== d.status) {
         this.note(d, `Etapa: ${d.status}`)
         d.statusLog.push({ at: Date.now(), status: d.status })
@@ -731,7 +801,12 @@ export class DemandManager {
     }
     const refs = this.refs(d)
     const ctx = demandContext(d, p, refs)
-    const content = what === 'analysis' ? (d.type === 'bug' ? bugAnalysisPrompt(ctx) : analysisPrompt(ctx)) : designPrompt(ctx, d)
+    const hist = accuracyByType(this.list.map((x) => demandTiming(x))).find((x) => x.type === d.type && x.count >= 3)
+    const calib =
+      hist && Math.abs(hist.ratio - 1) >= 0.15
+        ? `\n\nHistórico deste dev em demandas deste tipo: o tempo real ficou ${Math.round(hist.ratio * 100)}% do estimado (${hist.count} demandas). Leve isso em conta na estimativa.`
+        : ''
+    const content = what === 'analysis' ? (d.type === 'bug' ? bugAnalysisPrompt(ctx + calib) : analysisPrompt(ctx + calib)) : designPrompt(ctx, d)
     const runId = this.runs.start({
       kind: d.ai,
       tab: `demand:${d.id}`,
@@ -961,6 +1036,7 @@ ${q}`
     if (this.busy.has(id)) return { ok: false, message: 'Espere a tarefa em andamento terminar.' }
     const p = this.projectOf(d)
     if (!p) return { ok: false, message: 'O projeto desta demanda não existe mais.' }
+    if (d.prReview) return this.reviewOthersPr(d, p)
     const info = await gitInfo(p)
     if (!info) return { ok: false, message: 'A pasta do projeto não é um repositório git.' }
     const hasBranch = (await git(p.path, ['rev-parse', '--verify', '--quiet', `refs/heads/${d.key}`])).ok
@@ -1011,6 +1087,86 @@ ${q}`
     return { ok: true, message: `Revisando ${scope}…` }
   }
 
+  /**
+   * Revisar o PR de outra pessoa: cria (ou reaproveita) uma demanda PR-123 no projeto e já começa a revisão.
+   * Usa o "gh pr diff", sem trocar de branch nem mexer na sua pasta.
+   */
+  async createPrReview(projectId: string, ref: string): Promise<OpResult & { id?: string }> {
+    const n = parsePrRef(ref)
+    if (!n) return { ok: false, message: 'Mande o número do PR (ex: 123) ou o link dele.' }
+    const p = store.get().projects.find((x) => x.id === projectId)
+    if (!p?.path) return { ok: false, message: 'Projeto não encontrado.' }
+    const v = await ghRun(p.path, ['pr', 'view', String(n), '--json', 'number,title,url,author,headRefName,baseRefName,body,state'], '')
+    if (v.missing) return { ok: false, message: 'O GitHub CLI (gh) não está instalado. Veja em Configurações → Começar.' }
+    if (!v.ok) return { ok: false, message: /auth|login/i.test(v.out) ? 'O gh não está logado: rode "gh auth login".' : `Não achei o PR #${n}: ${v.out.split('\n').pop()}` }
+    let pr: { number: number; title: string; url: string; author?: { login?: string }; headRefName: string; baseRefName: string; body?: string; state?: string }
+    try {
+      pr = JSON.parse(v.out)
+    } catch {
+      return { ok: false, message: 'Resposta estranha do gh.' }
+    }
+    const key = `PR-${pr.number}`
+    const existing = this.list.find((x) => x.projectId === p.id && x.key === key)
+    const info = { number: pr.number, url: pr.url, author: pr.author?.login ?? '', head: pr.headRefName, base: pr.baseRefName }
+    let d: Demand
+    if (existing) {
+      d = existing
+      d.prReview = info
+      d.title = `Revisar: ${pr.title}`
+      this.persist(d)
+    } else {
+      d = normDemand({
+        projectId: p.id,
+        key,
+        title: `Revisar: ${pr.title}`,
+        noCard: true,
+        type: 'tarefa',
+        status: 'teste',
+        context: `PR #${pr.number} de ${info.author || '?'} (${info.head} → ${info.base})\n${pr.url}\n\n${(pr.body ?? '').slice(0, 8000)}`
+      })
+      d.prReview = info
+      d.prUrl = pr.url
+      this.note(d, `Revisão do PR #${pr.number} de ${info.author || '?'} criada`)
+      this.list.unshift(d)
+      this.persist(d)
+    }
+    const r = await this.review(d.id)
+    return { ...r, id: d.id }
+  }
+
+  private async reviewOthersPr(d: Demand, p: Project): Promise<OpResult> {
+    const pr = d.prReview!
+    const r = await ghRun(p.path, ['pr', 'diff', String(pr.number)], '')
+    if (r.missing) return { ok: false, message: 'O GitHub CLI (gh) não está instalado.' }
+    if (!r.ok) return { ok: false, message: 'Não consegui o diff do PR: ' + r.out.split('\n').slice(-2).join(' ') }
+    if (!r.out.trim()) return { ok: false, message: `O PR #${pr.number} não tem diferença.` }
+    let diff = r.out
+    const truncated = diff.length > MAX_DIFF
+    if (truncated) diff = diff.slice(0, MAX_DIFF)
+    const head = await ghRun(p.path, ['pr', 'view', String(pr.number), '--json', 'headRefOid', '-q', '.headRefOid'], '')
+    const commit = head.ok ? head.out.trim().slice(0, 9) : ''
+    const scope = `PR #${pr.number} de ${pr.author || '?'} (${pr.head} → ${pr.base})`
+    const ai = d.reviewAi
+    const first: DemandAi = ai === 'dupla' ? 'codex' : ai
+    const ctx =
+      demandContext({ ...d, transcript: '' }, p, this.refs(d)) +
+      '\n\nEste PR é de outra pessoa. A pasta do projeto está na SUA branch, não na do PR: confie no diff para o que mudou e use a pasta só para entender o código em volta.'
+    const runId = this.runs.start({
+      kind: first,
+      tab: `demand:${d.id}`,
+      title: `${d.key} · revisão${ai === 'dupla' ? ' (1ª passada, ChatGPT)' : ''}`,
+      content: reviewPrompt(d, ctx, scope, diff, truncated),
+      cwd: p.path,
+      projectId: p.id,
+      origin: 'demanda',
+      readOnly: true,
+      addDirs: this.extraDirs(d)
+    })
+    this.running.set(runId, { demandId: d.id, what: ai === 'dupla' ? 'review1' : 'review', text: [], review: { base: pr.base, commit, scope, diff, truncated, ai } })
+    this.setBusy(d.id, { demandId: d.id, what: 'review', runId })
+    return { ok: true, message: `Revisando ${scope}…` }
+  }
+
   saveReview(id: string, text: string): void {
     const d = this.get(id)
     if (!d?.review) return
@@ -1026,7 +1182,7 @@ ${q}`
     if (!p) return { ok: false, message: 'O projeto desta demanda não existe mais.' }
     const body = `### Revisão com IA (${d.review.ai === 'dupla' ? 'ChatGPT + Claude' : d.review.ai})\n\n${d.review.text}\n\n<sub>Revisado no commit ${d.review.commit} · Claude Command Center</sub>`
     const r = await new Promise<{ ok: boolean; out: string; missing?: boolean }>((resolve) => {
-      const child = spawn('gh', ['pr', 'comment', d.key, '--body-file', '-'], { cwd: p.path, windowsHide: true })
+      const child = spawn('gh', ['pr', 'comment', d.prReview ? String(d.prReview.number) : d.key, '--body-file', '-'], { cwd: p.path, windowsHide: true })
       let out = ''
       child.stdout?.on('data', (b) => (out += b))
       child.stderr?.on('data', (b) => (out += b))
@@ -1226,7 +1382,9 @@ ${q}`
     const d = this.get(id)
     if (!d) return { ok: false, message: 'Demanda não encontrada.' }
     if (this.busy.has(id)) return { ok: false, message: 'Espere o Claude terminar antes de editar.' }
-    d[field] = text.slice(0, 200_000)
+    const next = text.slice(0, 200_000)
+    if (d[field].trim() && d[field] !== next) d.analysisPrev = { text: d[field], at: Date.now() }
+    d[field] = next
     this.note(d, 'Análise editada à mão')
     this.persist(d)
     return { ok: true, message: 'Salvo.' }
@@ -1377,12 +1535,17 @@ ${q}`
     } else if (!ok || !text.trim()) {
       this.note(d, `${r.what === 'analysis' ? 'Análise' : 'Desenho'} ${e.killed ? 'interrompido' : 'falhou'}: veja a aba da demanda nos terminais`)
     } else if (r.what === 'analysis') {
-      d.analysis = extractResult(text).replace(/^ESTIMATIVA_HORAS:.*$/im, '').trim()
+      const next = extractResult(text).replace(/^ESTIMATIVA_HORAS:.*$/im, '').trim()
+      if (d.analysis.trim() && d.analysis !== next) d.analysisPrev = { text: d.analysis, at: Date.now() }
+      d.analysis = next
       d.aiHours = extractHours(text)
       if (d.status === 'nova') this.setStatus(d, 'estimada')
       this.note(d, `Análise pronta${d.aiHours ? ` · sugestão: ${hoursLabel(d.aiHours)}` : ''}`)
     } else {
-      d.design = extractResult(text)
+      const next = extractResult(text)
+      if (d.design.trim() && d.design !== next) d.designPrev = { text: d.design, at: Date.now() }
+      d.design = next
+      d.testChecklist = mergeChecklist(next, d.testChecklist)
       d.designApproved = false
       this.note(d, 'Desenho pronto para revisar')
     }

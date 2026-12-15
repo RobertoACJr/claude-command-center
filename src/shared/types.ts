@@ -26,6 +26,10 @@ export interface Project {
   guides: string[]
   /** Comando de verificação (ex: npm run lint && npm test): roda no fim de cada tarefa da fila */
   checkCommand: string
+  /** Botão "Rodar testes" (todos). Vazio = usa o comando de verificação */
+  testCommand?: string
+  /** Testes da demanda: só os ligados aos arquivos alterados ({arquivos}), ex: npx vitest related {arquivos} --run */
+  testRelatedCommand?: string
   /** Tipo do projeto: libera recursos próprios (front: prints e erros do navegador; back: checagem da API) */
   kind: ProjectKind
   /** Endereço local do projeto rodando (ex: http://localhost:5173) */
@@ -277,6 +281,8 @@ export interface GeneralPrefs {
   editorCommand: string
   /** O que avisa onde (cada tipo de aviso: notificação do sistema e Telegram) */
   notify: Record<NotificationKind, NotifyPref>
+  /** Demanda aberta sem nada novo na linha do tempo há tantos dias aparece como parada (0 = não avisar) */
+  staleDays: number
 }
 
 /** Onde um tipo de aviso aparece (o sino do app sempre recebe) */
@@ -410,6 +416,8 @@ export interface TelegramConfig {
   forwardNotifications: boolean
   /** Manda o relatório da semana (horas por demanda) toda sexta às 17h */
   weeklyReport: boolean
+  /** Resumo do fim do dia (o que andou, o que está parado, o que espera você) nesse horário 'HH:MM' ('' = desligado) */
+  dayEndAt: string
   /** Ligação de voz pelo Telegram (CallMeBot, serviço externo e não oficial) */
   call: CallConfig
 }
@@ -894,6 +902,15 @@ export interface Demand {
   doubtsText?: string
   /** O que o time respondeu às dúvidas (entra na próxima análise e no desenho) */
   doubtsAnswers?: string
+  /** Checklist do "Como testar" (sai do desenho; você marca o que já testou; vai para o PR) */
+  testChecklist?: Array<{ text: string; done: boolean }>
+  /** Último resultado do botão Rodar testes */
+  lastTest?: TestResult | null
+  /** Revisão de PR de outra pessoa (a demanda existe só para revisar esse PR) */
+  prReview?: { number: number; url: string; author: string; head: string; base: string } | null
+  /** Versão anterior da análise e do desenho (quando a IA refaz), para comparar */
+  analysisPrev?: { text: string; at: number } | null
+  designPrev?: { text: string; at: number } | null
   /** Prints e imagens colados na demanda (arquivos na pasta de dados do app) */
   images: string[]
   /** Comentários do PR já mandados para o Claude */
@@ -1056,6 +1073,19 @@ export interface JiraTransition {
   to: string
 }
 
+/** Resultado de uma rodada de testes */
+export interface TestResult {
+  ok: boolean
+  killed: boolean
+  at: number
+  ms: number
+  /** demanda = só os ligados aos arquivos da demanda; todos = o projeto inteiro */
+  scope: 'demanda' | 'todos'
+  command: string
+  /** Fim da saída (para mostrar e mandar ao Claude) */
+  output: string
+}
+
 export interface DemandTiming {
   demandId: string
   key: string
@@ -1064,6 +1094,8 @@ export interface DemandTiming {
   /** Dias úteis entre começar (Em dev) e terminar (Feita) — ou até hoje, se não terminou */
   realDays: number | null
   done: boolean
+  /** Tipo da demanda (para ver o quanto a estimativa erra por tipo) */
+  type?: DemandType
   startedAt: number | null
   doneAt: number | null
 }
@@ -1168,6 +1200,8 @@ export interface CommandCenterApi {
   /** Fecha e abre o app de novo (ex: depois de atualizar pelo terminal) */
   restartApp(): Promise<void>
   exportConfig(): Promise<OpResult>
+  /** Faz o backup de hoje e abre a pasta dos backups automáticos */
+  openBackups(): Promise<OpResult>
   importConfig(): Promise<OpResult>
 
   // Assistente de configuração
@@ -1305,10 +1339,15 @@ export interface CommandCenterApi {
   demandAsk(demandId: string, question: string): Promise<OpResult>
   /** Grava a análise depois de você editar em tela cheia (só o app escreve nela) */
   demandSetText(demandId: string, field: 'analysis', text: string): Promise<OpResult>
+  /** Rodar testes: da demanda (scope demanda, precisa do demandId) ou do projeto inteiro */
+  runTests(projectId: string, scope: 'demanda' | 'todos', demandId?: string): Promise<OpResult & { runId?: string }>
+  /** Revisar o PR de outra pessoa (número ou link): cria a demanda PR-n e começa a revisão */
+  demandReviewPr(projectId: string, ref: string): Promise<OpResult & { id?: string }>
   /** Abre o Claude interativo no terminal do sistema, continuando a conversa da demanda (ou com o contexto dela) */
   demandClaudeTerminal(demandId: string): Promise<OpResult>
   /** Junta a branch da demanda na branch de testes do projeto (variável branch_testes) e envia */
-  demandToTestBranch(demandId: string, stage?: 'testes' | 'beta'): Promise<OpResult & { conflicts?: string[] }>
+  /** dryRun: só confere se junta sem conflito (nada é enviado) */
+  demandToTestBranch(demandId: string, stage?: 'testes' | 'beta', dryRun?: boolean): Promise<OpResult & { conflicts?: string[] }>
   /** Relatório da semana em texto (horas por demanda, estimado x registrado) */
   worklogWeekly(): Promise<string>
   /** Confere o status das demandas abertas no Jira e finaliza as concluídas lá */

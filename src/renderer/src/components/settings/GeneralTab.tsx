@@ -161,6 +161,15 @@ export function GeneralTab({ config, save }: { config: AppConfig; save: SaveFn }
             onBlur={(e) => save({ general: { idlePauseMin: Math.max(0, Math.min(240, Number(e.target.value.replace(/\D/g, '')) || 0)) } })}
           />
         </Field>
+        <Field label="Demanda parada depois de (dias sem novidade)" hint="Aparece no quadro de demandas e no resumo do fim do dia. 0 = não marcar.">
+          <input
+            className={inputCls + ' w-28 font-mono text-xs'}
+            defaultValue={String(g.staleDays)}
+            inputMode="numeric"
+            data-testid="stale-days"
+            onBlur={(e) => save({ general: { staleDays: Math.max(0, Math.min(60, Number(e.target.value.replace(/\D/g, '')) || 0)) } })}
+          />
+        </Field>
       </Section>
 
       <SyncSection config={config} save={save} />
@@ -202,17 +211,28 @@ export function GeneralTab({ config, save }: { config: AppConfig; save: SaveFn }
         </div>
       </Section>
 
-      <Section icon={<ArrowLeftRight size={15} />} title="Levar a configuração para outro PC">
+      <Section icon={<ArrowLeftRight size={15} />} title="Backup e levar para outro PC">
         <p className="text-xs text-zinc-500">
-          Exporta projetos, scripts, ações, regras, respostas e preferências para um arquivo .json (sem tokens). No outro PC,
-          importe e depois ajuste as pastas dos projetos e cadastre os tokens de novo.
+          Exporta projetos, scripts, ações, regras, respostas, preferências, demandas (com análises, desenhos e revisões) e jornadas
+          para um arquivo .json, sem tokens. Importar junta as demandas pelo número (fica a versão mais nova); depois ajuste as pastas
+          dos projetos e cadastre os tokens de novo.
         </p>
+        <p className="text-[11px] text-zinc-500">O app também faz um backup sozinho por dia, nesta máquina, e guarda os 10 últimos.</p>
         <div className="flex gap-2">
           <Button size="sm" onClick={async () => setIo(await window.api.exportConfig())}>
             Exportar…
           </Button>
-          <Button size="sm" onClick={async () => setIo(await window.api.importConfig())}>
+          <Button
+            size="sm"
+            onClick={async () => {
+              if (!window.confirm('Importar troca a configuração deste PC pela do arquivo (demandas e jornadas são somadas). Continuar?')) return
+              setIo(await window.api.importConfig())
+            }}
+          >
             Importar…
+          </Button>
+          <Button size="sm" variant="ghost" onClick={async () => setIo(await window.api.openBackups())}>
+            Backups automáticos
           </Button>
         </div>
         <Result r={io} />

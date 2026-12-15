@@ -1,0 +1,112 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { fakeRuns, tempDir, useTempUserData } from './helpers'
+
+useTempUserData()
+const { store } = require('../src/main/store') as typeof import('../src/main/store')
+const { DemandManager, normDemand, parsePrRef, buildPrDraft } = require('../src/main/demands') as typeof import('../src/main/demands')
+const { buildDayEnd } = require('../src/main/daily') as typeof import('../src/main/daily')
+const { WorkLog } = require('../src/main/worklog') as typeof import('../src/main/worklog')
+const { searchDemands } = require('../src/shared/search') as typeof import('../src/shared/search')
+const { staleDemands, lastActivity } = require('../src/shared/stale') as typeof import('../src/shared/stale')
+const { testItems, mergeChecklist } = require('../src/shared/checklist') as typeof import('../src/shared/checklist')
+const { lineDiff } = require('../src/shared/linediff') as typeof import('../src/shared/linediff')
+const { accuracyByType } = require('../src/shared/estimates') as typeof import('../src/shared/estimates')
+
+const DAY = 86_400_000
+
+test('busca dentro das demandas: acha no desenho, sem acento, com trecho', () => {
+  const ds = [
+    normDemand({ id: 'a', key: 'WEB-1', title: 'Filtro', design: '## Desenho\nUsar o getVendaJsonFormatted na Revisão.' }),
+    normDemand({ id: 'b', key: 'WEB-2', title: 'Outra', analysis: 'nada a ver' })
+  ]
+  const h = searchDemands(ds, 'revisao getvenda')
+  assert.equal(h.length, 1)
+  assert.equal(h[0].key, 'WEB-1')
+  assert.equal(h[0].where, 'desenho')
+  assert.match(h[0].snippet, /getVendaJsonFormatted/)
+  assert.equal(searchDemands(ds, 'ab').length, 0, 'curto demais')
+})
+
+test('demanda parada: conta da última novidade; nova e feita não entram', () => {
+  const now = Date.now()
+  const d = normDemand({ key: 'A-1', status: 'dev' as any, createdAt: now - 10 * DAY, timeline: [{ at: now - 5 * DAY, text: 'x' }] })
+  assert.equal(lastActivity(d), now - 5 * DAY)
+  assert.equal(staleDemands([d], 3, now)[0].idle, 5)
+  assert.equal(staleDemands([d], 6, now).length, 0)
+  assert.equal(staleDemands([{ ...d, status: 'feita' }], 3, now).length, 0)
+  assert.equal(staleDemands([d], 0, now).length, 0, '0 = desligado')
+})
+
+test('checklist de testes: sai do "Como testar", mantém o que já foi marcado e vai para o PR', () => {
+  const design = '## Objetivo\nx\n## Como testar\n- abrir /pedidos\n1. filtrar por data\n- [x] exportar\n## Riscos\n- nenhum'
+  assert.deepEqual(testItems(design), ['abrir /pedidos', 'filtrar por data', 'exportar'])
+  const c = mergeChecklist(design, [{ text: 'filtrar por data', done: true }])
+  assert.deepEqual(c.map((x) => x.done), [false, true, false])
+  const pr = buildPrDraft(normDemand({ key: 'W-1', design, testChecklist: c }), 'main')
+  assert.match(pr.body, /- \[x\] filtrar por data/)
+  assert.match(pr.body, /- \[ \] abrir \/pedidos/)
+})
+
+test('desenho refeito pela IA guarda a versão anterior e atualiza o checklist', () => {
+  const runs = fakeRuns()
+  store.saveProject({ id: 'px', name: 'px', path: tempDir(), vars: [], guides: [] } as any)
+  const m = new DemandManager(tempDir(), runs as any, () => {})
+  m.save(normDemand({ id: 'x', projectId: 'px', key: 'A-2', context: 'algo', design: '## Como testar\n- velho' }))
+  // Desenho editado à mão também refaz o checklist
+  m.save({ ...m.get('x')!, design: '## Como testar\n- um\n- dois' })
+  assert.deepEqual(m.get('x')!.testChecklist!.map((t) => t.text), ['um', 'dois'])
+  const an = m.analyze('x', 'design')
+  assert.equal(an.ok, true, an.message)
+  const runId = runs.started.at(-1)!.id
+  m.handleRunEvent({ runId, tab: 'demand:x', type: 'lines', lines: [{ kind: 'claude', text: '<<<RESULTADO\n## Como testar\n- um\n- três\nRESULTADO>>>' }] } as any)
+  m.handleRunEvent({ runId, tab: 'demand:x', type: 'exit', code: 0, signal: null, killed: false } as any)
+  const d = m.get('x')!
+  assert.match(d.designPrev!.text, /dois/)
+  assert.deepEqual(d.testChecklist!.map((t) => t.text), ['um', 'três'])
+  const diff = lineDiff(d.designPrev!.text, d.design)
+  assert.deepEqual(diff.filter((l) => l.t !== 'same').map((l) => l.t + l.text), ['del- dois', 'add- três'])
+})
+
+test('estimado x real por tipo; resumo do fim do dia', () => {
+  const t = (type: any, est: number, real: number) => ({ demandId: 'x', key: 'k', title: '', estimateHours: est, realDays: real, done: true, type, startedAt: 1, doneAt: 2 })
+  const a = accuracyByType([t('bug', 8, 2), t('bug', 8, 1), t('melhoria', 16, 2), { ...t('bug', 8, 9), done: false }])
+  assert.equal(a.find((x) => x.type === 'bug')!.ratio, 1.5)
+  assert.equal(a.find((x) => x.type === 'bug')!.count, 2)
+  const now = new Date('2026-12-15T18:30:00').getTime()
+  const txt = buildDayEnd({
+    now,
+    staleDays: 3,
+    queue: [],
+    demands: [
+      normDemand({ key: 'W-1', title: 'Filtro', status: 'dev' as any, design: 'x', timeline: [{ at: now - 3600_000, text: 'Análise pronta' }] }),
+      normDemand({ key: 'W-2', status: 'teste' as any, createdAt: now - 9 * DAY, timeline: [{ at: now - 6 * DAY, text: 'x' }] })
+    ]
+  })
+  assert.match(txt, /W-1 \(Filtro\): análise e estimativa/)
+  assert.match(txt, /W-1: desenho esperando sua aprovação/)
+  assert.match(txt, /W-2: em teste, parada há 6 dia/)
+})
+
+test('PR de outra pessoa: número ou link; backup junta demandas e jornadas', () => {
+  assert.equal(parsePrRef('https://github.com/x/y/pull/482/files'), 482)
+  assert.equal(parsePrRef('#12'), 12)
+  assert.equal(parsePrRef('abc'), null)
+  const m = new DemandManager(tempDir(), fakeRuns() as any, () => {})
+  m.save(normDemand({ id: 'a', key: 'A-1', title: 'velha' }))
+  const mine = m.get('a')!
+  const n = m.importBackup([
+    { ...mine, title: 'mais nova', updatedAt: mine.updatedAt + 1000, analysis: 'do backup' },
+    { id: 'b', key: 'B-2', title: 'nova', updatedAt: 1 },
+    { id: 'c', key: 'B-3', title: 'mais velha', updatedAt: 1 },
+    { lixo: true }
+  ])
+  assert.equal(n, 3)
+  assert.equal(m.get('a')!.title, 'mais nova')
+  assert.equal(m.get('a')!.analysis, 'do backup')
+  assert.equal(m.importBackup([{ ...m.get('a')!, title: 'antiga', updatedAt: 1 }]), 0, 'a daqui é mais nova')
+  const w = new WorkLog()
+  w.init(tempDir())
+  assert.equal(w.importSessions([{ id: 's1', demandId: 'a', key: 'A-1', title: '', projectId: '', start: Date.now() - 1000, end: Date.now() }, { nada: 1 }]), 1)
+  assert.equal(w.importSessions([{ id: 's1', start: 1, end: 2 }]), 0)
+})

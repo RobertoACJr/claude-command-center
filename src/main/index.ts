@@ -15,7 +15,7 @@ import { composeCmd, dockerStatus, execCommand as dockerExecCommand, hasComposeF
 import { envProfiles, envSwitch } from './envfiles'
 import { killPortOwner, portOwner } from './ports'
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Notification, powerMonitor, shell } from 'electron'
-import { existsSync } from 'fs'
+import { existsSync, mkdirSync, readdirSync, rmSync } from 'fs'
 import { writeFileAtomic } from './fsutil'
 import { homedir } from 'os'
 import { join } from 'path'
@@ -47,7 +47,8 @@ import { TelegramControl } from './tgcontrol'
 import { DemandManager } from './demands'
 import { costs, dayKey } from './costs'
 import { QueueManager, queueSummary } from './queue'
-import { buildDaily, buildWeekly } from './daily'
+import { buildDaily, buildDayEnd, buildWeekly } from './daily'
+import { TestRunner } from './tests'
 import { SyncManager } from './sync'
 import { isUp, ShotManager } from './shots'
 import { captureWithElectron, makeThumb } from './capture'
@@ -106,6 +107,7 @@ const runs = new RunManager((e) => {
   if (e.type === 'usage') recordRunCost(e)
   if (e.type === 'limit') limits.update([{ window: e.window, status: e.status, resetsAt: e.resetsAt, pct: e.pct }], Date.now(), e.account)
   history.handle(e)
+  testRunner.handleRunEvent(e)
   queue.handleRunEvent(e)
   demandsDoneNotice(e)
   demands.handleRunEvent(e)
@@ -116,6 +118,21 @@ const runs = new RunManager((e) => {
   if (e.type === 'exit') approvals.runEnded(e.runId)
   send('run:event', e)
 })
+/** Botão Rodar testes (da demanda ou do projeto) */
+const testRunner = new TestRunner({
+  runs,
+  projects: () => store.get().projects,
+  demand: (id) => demands.get(id),
+  saveResult: (id, r) => {
+    demands.saveTestResult(id, r)
+    const dm = demands.get(id)
+    if (dm && !r.killed) notify(`${r.ok ? '✔' : '✖'} Testes · ${dm.key}`, r.ok ? 'Passaram.' : 'Falharam. Na demanda dá para mandar a falha para o Claude.', `demand:${id}`, 'demanda', 'unfocused')
+  },
+  onProjectResult: (pid, r) => {
+    const p = store.get().projects.find((x) => x.id === pid)
+    if (p && !r.killed) notify(`${r.ok ? '✔' : '✖'} Testes · ${p.name}`, r.ok ? 'Todos passaram.' : 'Falharam: veja a aba do projeto nos terminais.', `tab:project:${pid}`, 'projeto', 'unfocused')
+  }
+})
 /** Jornadas: tempo em cada demanda */
 const worklog = new WorkLog((st) => send('worklog:update', st))
 worklog.init(app.getPath('userData'))
@@ -123,6 +140,8 @@ worklog.init(app.getPath('userData'))
 setInterval(() => {
   try {
     maybeSendWeekly()
+    maybeSendDayEnd()
+    autoBackup()
     const key = worklog.tick(powerMonitor.getSystemIdleTime(), store.get().general.idlePauseMin)
     if (key) notify(`⏸ Jornada pausada: ${key}`, `Você ficou ${store.get().general.idlePauseMin} min sem mexer no PC; parei de contar no momento em que você saiu.`, undefined, 'demanda', 'never', false)
   } catch {
@@ -191,6 +210,44 @@ setTimeout(() => void syncJira().catch(() => {}), 15_000)
 
 /** Relatório da semana no Telegram: sexta, a partir das 17h, uma vez por semana (se ligado) */
 let weeklySentFor = ''
+/** Backup completo: configuração (sem tokens), demandas e jornadas */
+function backupData(): Record<string, unknown> {
+  return { kind: 'helice-backup', version: 1, at: Date.now(), app: app.getVersion(), config: store.exportable(), demands: demands.all(), worklog: worklog.state().sessions }
+}
+
+/** Um backup por dia na pasta de dados do app (guarda os 10 últimos). force: faz agora mesmo que já tenha o de hoje */
+function autoBackup(force = false): void {
+  try {
+    const dir = join(app.getPath('userData'), 'backups')
+    mkdirSync(dir, { recursive: true })
+    const name = `helice-${dayKey(Date.now())}.json`
+    if (!force && existsSync(join(dir, name))) return
+    writeFileSync(join(dir, name), JSON.stringify(backupData()), 'utf-8')
+    const old = readdirSync(dir).filter((f) => /^helice-.*\.json$/.test(f)).sort().reverse().slice(10)
+    for (const f of old) rmSync(join(dir, f), { force: true })
+  } catch (err) {
+    appLog({ kind: 'error', text: `[Backup] ${(err as Error).message}` })
+  }
+}
+
+let dayEndSentFor = ''
+/** Resumo do fim do dia no Telegram, no horário escolhido (dias úteis) */
+function maybeSendDayEnd(): void {
+  const cfg = store.get()
+  const at = cfg.telegram.dayEndAt
+  if (!at || !telegramReady()) return
+  const now = new Date()
+  if (now.getDay() === 0 || now.getDay() === 6) return
+  const [h, m] = at.split(':').map(Number)
+  const late = now.getHours() * 60 + now.getMinutes() - (h * 60 + m)
+  // Só na janela de 3h depois do horário (abrir o app de madrugada não manda o resumo de ontem)
+  if (late < 0 || late > 180) return
+  const key = dayKey(now.getTime())
+  if (dayEndSentFor === key) return
+  dayEndSentFor = key
+  void sendTelegramMessage(cfg.telegram.chatId, `🌙 <b>Fim do dia</b>\n<pre>${escapeHtml(dayEndText())}</pre>`)
+}
+
 function maybeSendWeekly(): void {
   const cfg = store.get()
   if (!cfg.telegram.weeklyReport || !telegramReady()) return
@@ -285,6 +342,10 @@ function recordRunCost(e: Extract<RunEvent, { type: 'usage' }>): void {
 function dailyText(): string {
   const cfg = store.get()
   return buildDaily({ now: Date.now(), demands: demands.all(), history: history.list(), queue: queue.state().tasks, projects: cfg.projects, sessions: worklog.state().sessions })
+}
+
+function dayEndText(): string {
+  return buildDayEnd({ now: Date.now(), demands: demands.all(), queue: queue.state().tasks, sessions: worklog.state().sessions, staleDays: store.get().general.staleDays })
 }
 
 function weeklyText(): string {
@@ -574,6 +635,8 @@ const tg = new TelegramControl({
   runProfile: (id) => runProfile(id),
   logTail: (p) => logTail(p),
   weekly: () => weeklyText(),
+  dayEnd: () => dayEndText(),
+  runTests: (pid, scope, did) => testRunner.run(pid, scope, did),
   syncJira: () => syncJira(true),
   worklog: { state: () => worklog.state(), stop: () => worklog.stop() },
   limitsText: () => limitsText(),
@@ -1109,6 +1172,13 @@ function registerIpc(): void {
     quitting = true
     updater.installNow()
   })
+  ipcMain.handle('tests:run', (_e, projectId: string, scope: string, demandId?: string) =>
+    testRunner.run(String(projectId), scope === 'demanda' ? 'demanda' : 'todos', demandId ? String(demandId) : undefined)
+  )
+  ipcMain.handle('backup:folder', () => {
+    autoBackup(true)
+    return shell.openPath(join(app.getPath('userData'), 'backups')).then((e) => (e ? { ok: false, message: e } : { ok: true, message: 'Pasta dos backups aberta.' }))
+  })
   ipcMain.handle('config:export', async () => {
     const opts: Electron.SaveDialogOptions = {
       title: 'Exportar configuração',
@@ -1117,8 +1187,8 @@ function registerIpc(): void {
     }
     const r = mainWindow ? await dialog.showSaveDialog(mainWindow, opts) : await dialog.showSaveDialog(opts)
     if (r.canceled || !r.filePath) return { ok: false, message: 'Cancelado.' }
-    writeFileSync(r.filePath, JSON.stringify(store.exportable(), null, 2), 'utf-8')
-    return { ok: true, message: `Exportado para ${r.filePath} (sem tokens).` }
+    writeFileSync(r.filePath, JSON.stringify(backupData(), null, 2), 'utf-8')
+    return { ok: true, message: `Exportado para ${r.filePath}: configuração, ${demands.all().length} demanda(s) e jornadas (sem tokens).` }
   })
   ipcMain.handle('config:import', async () => {
     const opts: Electron.OpenDialogOptions = {
@@ -1129,10 +1199,17 @@ function registerIpc(): void {
     const r = mainWindow ? await dialog.showOpenDialog(mainWindow, opts) : await dialog.showOpenDialog(opts)
     if (r.canceled || !r.filePaths[0]) return { ok: false, message: 'Cancelado.' }
     try {
-      const n = store.importFrom(JSON.parse(readFileSync(r.filePaths[0], 'utf-8')))
+      const raw = JSON.parse(readFileSync(r.filePaths[0], 'utf-8')) as Record<string, unknown>
+      const n = store.importFrom(raw.config && typeof raw.config === 'object' ? raw.config : raw)
+      const nd = demands.importBackup(raw.demands)
+      const nw = worklog.importSessions(raw.worklog)
       return {
         ok: true,
-        message: `Importado: ${n.projects} projeto(s), ${n.scripts} script(s), ${n.rules} regra(s). Confira as pastas dos projetos e cadastre os tokens de novo.`
+        message:
+          `Importado: ${n.projects} projeto(s), ${n.scripts} script(s), ${n.rules} regra(s)` +
+          (nd ? `, ${nd} demanda(s)` : '') +
+          (nw ? `, ${nw} período(s) de jornada` : '') +
+          '. Confira as pastas dos projetos e cadastre os tokens de novo.'
       }
     } catch (err) {
       return { ok: false, message: `Arquivo inválido: ${(err as Error).message}` }

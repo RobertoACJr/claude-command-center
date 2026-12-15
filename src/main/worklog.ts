@@ -41,6 +41,20 @@ export class WorkLog {
     this.save()
   }
 
+  /** Backup: junta períodos de outro arquivo (pelo id; os daqui ganham) */
+  importSessions(list: unknown): number {
+    if (!Array.isArray(list)) return 0
+    const have = new Set(this.sessions.map((s) => s.id))
+    let n = 0
+    for (const s of list as WorkSession[]) {
+      if (!s || typeof s.id !== 'string' || typeof s.start !== 'number' || have.has(s.id)) continue
+      this.sessions.push({ ...s, end: typeof s.end === 'number' ? s.end : s.start })
+      n++
+    }
+    if (n) this.save()
+    return n
+  }
+
   state(): WorkLogState {
     return { active: this.sessions.find((s) => s.end === null) ?? null, sessions: [...this.sessions].sort((a, b) => b.start - a.start) }
   }

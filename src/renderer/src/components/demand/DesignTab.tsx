@@ -31,7 +31,7 @@ import { DemandWorkBar } from '../Worklog'
 import { Button, Modal } from '../ui'
 
 import { AI_LABEL, DEMAND_STATUS, Md, areaCls, days, fmtBytes, inputCls, newDemand, realDays, statusInfo, REVIEW_LABEL, type Tab, FullText } from './shared'
-import { AiRow, DemandImages, DoubtsBox, LearnBox, PrBox, PrCommentsBox, QueueCopyBox } from './boxes'
+import { AiRow, DemandImages, DoubtsBox, LearnBox, PrBox, PrCommentsBox, QueueCopyBox, PrevVersion } from './boxes'
 import { ReviewTab } from './ReviewTab'
 
 // Quem importa daqui continua funcionando
@@ -75,7 +75,8 @@ export function DesignTab(props: DemandTabProps) {
                   <CheckCircle2 size={12} /> {d.designApproved ? 'Aprovado (desfazer)' : 'Aprovar desenho'}
                 </Button>
               </div>
-              <div className="flex justify-end">
+              <div className="flex items-center justify-end gap-3">
+                <PrevVersion label="Desenho" prev={d.designPrev} current={d.design} />
                 <FullText
                   title={`Desenho · ${d.key}`}
                   text={d.design}

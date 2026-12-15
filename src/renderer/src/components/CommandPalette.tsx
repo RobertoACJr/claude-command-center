@@ -10,6 +10,8 @@ export interface PaletteItem {
   icon?: ReactNode
   /** Palavras extras para a busca */
   keywords?: string
+  /** Segunda linha (ex: trecho achado dentro da demanda) */
+  detail?: string
   run: () => void
 }
 
@@ -35,7 +37,18 @@ function score(item: PaletteItem, words: string[]): number {
 }
 
 /** Paleta de comandos (Ctrl+K): faz qualquer coisa do app pelo teclado */
-export function CommandPalette({ open, onClose, items }: { open: boolean; onClose: () => void; items: PaletteItem[] }) {
+export function CommandPalette({
+  open,
+  onClose,
+  items,
+  search
+}: {
+  open: boolean
+  onClose: () => void
+  items: PaletteItem[]
+  /** Busca no conteúdo (ex: dentro das demandas), somada aos itens fixos */
+  search?: (q: string) => PaletteItem[]
+}) {
   const [q, setQ] = useState('')
   const [idx, setIdx] = useState(0)
   const list = useRef<HTMLDivElement>(null)
@@ -49,13 +62,16 @@ export function CommandPalette({ open, onClose, items }: { open: boolean; onClos
 
   const shown = useMemo(() => {
     const words = norm(q).split(/\s+/).filter(Boolean)
-    return items
+    const base = items
       .map((it, i) => ({ it, s: score(it, words), i }))
       .filter((x) => x.s > 0)
       .sort((a, b) => (words.length ? b.s - a.s : 0) || a.i - b.i)
       .slice(0, 60)
       .map((x) => x.it)
-  }, [items, q])
+    const extra = search && q.trim().length >= 3 ? search(q) : []
+    const seen = new Set(base.map((x) => x.id))
+    return [...base, ...extra.filter((x) => !seen.has(x.id))]
+  }, [items, q, search])
 
   useEffect(() => setIdx(0), [q])
   useEffect(() => {
@@ -100,7 +116,7 @@ export function CommandPalette({ open, onClose, items }: { open: boolean; onClos
                 onClose()
               }
             }}
-            placeholder="Rodar script, executar projeto, ligar Remote, abrir configurações…"
+            placeholder="Rodar script, abrir projeto, procurar nas demandas…"
             className="h-12 min-w-0 flex-1 bg-transparent text-sm text-zinc-100 outline-none placeholder:text-zinc-600"
           />
           <kbd className="rounded border border-line px-1.5 text-[10px] text-zinc-500">Esc</kbd>
@@ -112,7 +128,7 @@ export function CommandPalette({ open, onClose, items }: { open: boolean; onClos
             lastGroup = it.group
             return (
               <div key={it.id}>
-                {header && !q && (
+                {header && (!q || it.group === 'Achado nas demandas') && (
                   <div className="px-4 pt-2 pb-1 text-[10px] font-semibold tracking-wide text-zinc-600 uppercase">{header}</div>
                 )}
                 <button
@@ -126,7 +142,10 @@ export function CommandPalette({ open, onClose, items }: { open: boolean; onClos
                   )}
                 >
                   <span className="flex w-4 shrink-0 justify-center text-zinc-400">{it.icon}</span>
-                  <span className="min-w-0 flex-1 truncate text-sm text-zinc-100">{it.label}</span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm text-zinc-100">{it.label}</span>
+                    {it.detail && <span className="block truncate text-[11px] text-zinc-500">{it.detail}</span>}
+                  </span>
                   {it.hint && <span className="max-w-[40%] shrink-0 truncate text-[11px] text-zinc-500">{it.hint}</span>}
                   {i === idx && <CornerDownLeft size={12} className="shrink-0 text-zinc-500" />}
                 </button>

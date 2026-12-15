@@ -3,6 +3,8 @@ import { DollarSign, Unlock } from 'lucide-react'
 import type { AppConfig, CostEntry, CostGuard, Demand, DemandTiming } from '@shared/types'
 import { cn } from '../lib/utils'
 import { Button, Modal } from './ui'
+import { accuracyByType } from '@shared/estimates'
+import { TYPE_LABEL } from './DemandBoard'
 
 const AI: Record<CostEntry['ai'], string> = { claude: 'Claude', gemini: 'Gemini', codex: 'ChatGPT' }
 const SOURCE: Record<CostEntry['source'], string> = {
@@ -247,6 +249,23 @@ export function CostsModal({
           Real = dias úteis de "Em dev" até "Feita" (ou até hoje). Estimado = sua estimativa em horas ÷ 8.
         </p>
         {timings.filter((t) => t.realDays !== null).length === 0 && <p className="text-[11px] text-zinc-500">Nenhuma demanda começou ainda.</p>}
+        {accuracyByType(timings).length > 0 && (
+          <div className="mb-2 flex flex-wrap gap-1.5" data-testid="accuracy-by-type">
+            {accuracyByType(timings).map((a) => (
+              <span
+                key={a.type}
+                className="rounded-lg border border-line bg-card px-2 py-1 text-[11px] text-zinc-400"
+                title={`${a.count} demanda(s) feita(s) com estimativa. Real ÷ estimado somando todas.`}
+              >
+                {TYPE_LABEL[a.type]}:{' '}
+                <span className={cn('tabular-nums', a.ratio > 1.2 ? 'text-rose-300' : a.ratio < 0.8 ? 'text-sky-300' : 'text-zinc-200')}>
+                  {a.ratio > 1.05 ? `+${Math.round((a.ratio - 1) * 100)}%` : a.ratio < 0.95 ? `−${Math.round((1 - a.ratio) * 100)}%` : 'na mosca'}
+                </span>{' '}
+                <span className="text-zinc-600">({a.count})</span>
+              </span>
+            ))}
+          </div>
+        )}
         <table className="w-full text-[11px]">
           <tbody>
             {timings
@@ -264,7 +283,7 @@ export function CostsModal({
                     <td className="py-1 pr-2 text-right text-zinc-200 tabular-nums">
                       {String(t.realDays).replace('.', ',')} d{t.done ? '' : ' (em andamento)'}
                     </td>
-                    <td className={cn('py-1 text-right tabular-nums', ratio && ratio > 1.2 ? 'text-amber-300' : 'text-zinc-500')}>
+                    <td className={cn('py-1 text-right tabular-nums', ratio && ratio > 1.2 ? 'text-rose-300' : 'text-zinc-500')}>
                       {ratio ? `${Math.round(ratio * 100)}%` : ''}
                     </td>
                   </tr>

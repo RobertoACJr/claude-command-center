@@ -8,6 +8,8 @@ import { cn, uid } from '../../lib/utils'
 import { onlyEnabled, useAis } from '../../lib/ais'
 import { DemandWorkBar } from '../Worklog'
 import { Button, Modal } from '../ui'
+import { mergeChecklist, testItems } from '@shared/checklist'
+import { lineDiff } from '@shared/linediff'
 import { DEMAND_STATUS, AI_LABEL, statusInfo, newDemand, days, Md, areaCls, inputCls, realDays, fmtBytes, REVIEW_LABEL, type Tab, FullText } from './shared'
 
 export function DemandImages({ d }: { d: Demand }) {
@@ -433,6 +435,208 @@ export function AiRow({
         </Button>
       </div>
       <p className="text-[11px] text-zinc-500">{hint}</p>
+    </div>
+  )
+}
+
+/** Checklist do "Como testar" do desenho: você marca o que já testou; vai marcado para o PR */
+export function TestChecklistBox({ d, change }: { d: Demand; change: (p: Partial<Demand>) => void }) {
+  const [add, setAdd] = useState('')
+  const list = d.testChecklist ?? []
+  const fromDesign = testItems(d.design)
+  const done = list.filter((x) => x.done).length
+  const set = (next: Array<{ text: string; done: boolean }>) => change({ testChecklist: next })
+  return (
+    <div className="space-y-2 rounded-xl border border-line bg-bg/50 p-3" data-testid="test-checklist">
+      <div className="flex items-center justify-between gap-2">
+        <span className="flex items-center gap-1.5 text-xs font-semibold text-zinc-200">
+          <CheckCircle2 size={13} /> Checklist de testes
+          {list.length > 0 && (
+            <span className={cn('font-normal', done === list.length ? 'text-purple' : 'text-zinc-500')}>
+              · {done}/{list.length}
+            </span>
+          )}
+        </span>
+        {fromDesign.length > 0 && (
+          <button
+            type="button"
+            className="cursor-pointer text-[11px] text-zinc-500 hover:text-zinc-300"
+            title="Refaz a lista com o 'Como testar' do desenho atual, mantendo marcado o que já estava"
+            onClick={() => set(mergeChecklist(d.design, list))}
+          >
+            <RotateCcw size={10} className="mr-1 inline" />
+            {list.length ? 'atualizar pelo desenho' : 'pegar do desenho'}
+          </button>
+        )}
+      </div>
+      {!list.length && (
+        <p className="text-[11px] text-zinc-500">
+          {fromDesign.length ? 'O desenho tem uma seção "Como testar": clique em pegar do desenho.' : 'Sai do "Como testar" do desenho, ou adicione itens aqui.'} Vai
+          marcado para a descrição do PR.
+        </p>
+      )}
+      {list.map((x, i) => (
+        <label key={i} className="group flex cursor-pointer items-start gap-2 text-xs text-zinc-300">
+          <input
+            type="checkbox"
+            className="mt-0.5 accent-[#8b5cf6]"
+            checked={x.done}
+            onChange={(e) => set(list.map((y, j) => (j === i ? { ...y, done: e.target.checked } : y)))}
+          />
+          <span className={cn('flex-1', x.done && 'text-zinc-500 line-through')}>{x.text}</span>
+          <button
+            type="button"
+            className="cursor-pointer text-zinc-600 opacity-0 group-hover:opacity-100 hover:text-zinc-300"
+            title="Tirar da lista"
+            onClick={(e) => {
+              e.preventDefault()
+              set(list.filter((_, j) => j !== i))
+            }}
+          >
+            <Trash2 size={11} />
+          </button>
+        </label>
+      ))}
+      <form
+        className="flex gap-1.5"
+        onSubmit={(e) => {
+          e.preventDefault()
+          const t = add.trim()
+          if (!t) return
+          set([...list, { text: t, done: false }])
+          setAdd('')
+        }}
+      >
+        <input className={inputCls + ' h-8 flex-1 text-xs'} value={add} onChange={(e) => setAdd(e.target.value)} placeholder="Outro item para testar (Enter)" />
+      </form>
+    </div>
+  )
+}
+
+/** Compara a versão atual com a anterior (quando a IA refez) */
+export function PrevVersion({ label, prev, current }: { label: string; prev?: { text: string; at: number } | null; current: string }) {
+  const [open, setOpen] = useState(false)
+  if (!prev?.text || prev.text === current) return null
+  const diff = open ? lineDiff(prev.text, current) : []
+  const added = diff.filter((x) => x.t === 'add').length
+  const removed = diff.filter((x) => x.t === 'del').length
+  return (
+    <>
+      <button type="button" className="cursor-pointer text-[11px] text-zinc-500 hover:text-zinc-300" onClick={() => setOpen(true)} data-testid="prev-version">
+        comparar com a anterior
+      </button>
+      <Modal open={open} onClose={() => setOpen(false)} title={`${label}: o que mudou`} width="max-w-5xl" maxKey="comparar">
+        <p className="text-[11px] text-zinc-500">
+          Versão anterior de {new Date(prev.at).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })} → atual ·{' '}
+          <span className="text-purple">+{added}</span> <span className="text-rose-300">−{removed}</span> linha(s)
+        </p>
+        <pre className="selectable overflow-x-auto rounded-lg border border-line bg-bg p-2 font-mono text-[11px] leading-relaxed whitespace-pre-wrap">
+          {diff.map((x, i) =>
+            x.t === 'same' ? (
+              <div key={i} className="text-zinc-500">
+                {'  '}
+                {x.text}
+              </div>
+            ) : (
+              <div key={i} className={x.t === 'add' ? 'bg-violet/10 text-zinc-100' : 'bg-rose-500/10 text-rose-200/80 line-through decoration-rose-300/40'}>
+                {x.t === 'add' ? '+ ' : '− '}
+                {x.text}
+              </div>
+            )
+          )}
+        </pre>
+      </Modal>
+    </>
+  )
+}
+
+/** Rodar testes: só os ligados aos arquivos da demanda, ou o projeto inteiro; falhou → manda para o Claude */
+export function TestsBox({
+  d,
+  project,
+  working,
+  act,
+  onResult
+}: {
+  d: Demand
+  project?: Project
+  working: boolean
+  act: (fn: () => Promise<OpResult>) => Promise<void>
+  onResult: (r: OpResult) => void
+}) {
+  const [running, setRunning] = useState(false)
+  const [show, setShow] = useState(false)
+  const last = d.lastTest
+  useEffect(() => {
+    // Terminou (chegou resultado novo): libera os botões
+    setRunning(false)
+  }, [last?.at])
+  if (!project) return null
+  const hasAll = !!(project.testCommand || project.checkCommand)
+  const hasRelated = !!project.testRelatedCommand
+  const go = async (scope: 'demanda' | 'todos') => {
+    setRunning(true)
+    const r = await window.api.runTests(project.id, scope, d.id)
+    if (!r.ok) setRunning(false)
+    onResult(r)
+  }
+  return (
+    <div className="space-y-2 rounded-xl border border-line bg-bg/50 p-3" data-testid="tests-box">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-xs font-semibold text-zinc-200">Testes</span>
+        {last && (
+          <span className={cn('text-[11px]', last.ok ? 'text-purple' : last.killed ? 'text-zinc-500' : 'text-rose-300')}>
+            {last.ok ? '✔ passaram' : last.killed ? 'interrompidos' : '✖ falharam'} ·{' '}
+            {last.scope === 'demanda' ? 'da demanda' : 'todos'} · {new Date(last.at).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })}
+          </span>
+        )}
+        <div className="ml-auto flex flex-wrap gap-1.5">
+          <Button
+            size="sm"
+            disabled={running || !hasAll && !hasRelated}
+            onClick={() => go('demanda')}
+            title={hasRelated ? `Só os testes ligados aos arquivos que a demanda mudou: ${project.testRelatedCommand}` : 'Sem o comando dos testes relacionados no projeto: roda todos'}
+            data-testid="tests-demand"
+          >
+            {running ? <Loader2 size={12} className="animate-spin" /> : <Play size={12} />} Da demanda
+          </Button>
+          <Button size="sm" disabled={running || !hasAll} onClick={() => go('todos')} title={project.testCommand || project.checkCommand} data-testid="tests-all">
+            <Play size={12} /> Todos
+          </Button>
+        </div>
+      </div>
+      {!hasAll && !hasRelated && (
+        <p className="text-[11px] text-zinc-500">
+          Configure no cadastro do projeto o comando de testes (ex: <code>npm test</code>) e, se der, o dos testes relacionados (ex:{' '}
+          <code>npx vitest related {'{arquivos}'} --run</code> ou <code>npx jest --findRelatedTests {'{arquivos}'}</code>).
+        </p>
+      )}
+      {last && !last.ok && !last.killed && (
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            size="sm"
+            variant="primary"
+            disabled={working}
+            onClick={() =>
+              void act(() =>
+                window.api.demandImplement(
+                  d.id,
+                  `Os testes falharam (${last.command}). Descubra a causa e corrija; se o teste é que está errado por causa da mudança desta demanda, ajuste o teste e explique. Saída:\n\n\`\`\`\n${last.output.slice(-4000)}\n\`\`\``
+                )
+              )
+            }
+            data-testid="tests-fix"
+          >
+            <Send size={12} /> Mandar a falha para o Claude corrigir
+          </Button>
+          <button type="button" className="cursor-pointer text-[11px] text-zinc-500 hover:text-zinc-300" onClick={() => setShow(!show)}>
+            {show ? 'esconder a saída' : 'ver a saída'}
+          </button>
+        </div>
+      )}
+      {show && last && (
+        <pre className="selectable max-h-[40vh] overflow-auto rounded-lg border border-line bg-bg p-2 font-mono text-[11px] text-zinc-400">{last.output || '(sem saída)'}</pre>
+      )}
     </div>
   )
 }

@@ -60,6 +60,8 @@ export function ProjectModal({
   const [branch, setBranch] = useState<string | null>(null)
   const [guides, setGuides] = useState('')
   const [checkCommand, setCheckCommand] = useState('')
+  const [testCommand, setTestCommand] = useState('')
+  const [testRelated, setTestRelated] = useState('')
   const [kind, setKind] = useState<ProjectKind>('outro')
   const [localUrl, setLocalUrl] = useState('')
   const [routes, setRoutes] = useState('')
@@ -81,6 +83,8 @@ export function ProjectModal({
     setPerms({ claudeMode: initial?.claudeMode ?? 'ask', allowedTools: initial?.allowedTools ?? [] })
     setGuides((initial?.guides ?? []).join('\n'))
     setCheckCommand(initial?.checkCommand ?? '')
+    setTestCommand(initial?.testCommand ?? '')
+    setTestRelated(initial?.testRelatedCommand ?? '')
     setKind(initial?.kind ?? 'outro')
     setAccountId(initial?.accountId ?? '')
     setLocalUrl(initial?.localUrl ?? '')
@@ -146,6 +150,8 @@ export function ProjectModal({
       allowedTools: perms.allowedTools,
       guides: guideList,
       checkCommand: checkCommand.trim(),
+      testCommand: testCommand.trim(),
+      testRelatedCommand: testRelated.trim(),
       kind,
       localUrl: localUrl.trim().replace(/\/+$/, ''),
       routes: routes
@@ -445,6 +451,21 @@ export function ProjectModal({
           value={checkCommand}
           onChange={(e) => setCheckCommand(e.target.value)}
           placeholder="npm run lint && npm test"
+        />
+      </Field>
+
+      <Field label="Testes (botão Rodar testes)" hint="Todos os testes do projeto. Vazio = usa o comando de verificação acima.">
+        <input className={inputCls + ' font-mono text-xs'} value={testCommand} onChange={(e) => setTestCommand(e.target.value)} placeholder="npm test" data-testid="project-tests" />
+      </Field>
+      <Field
+        label="Testes da demanda (só os relacionados)"
+        hint="{arquivos} vira a lista do que a demanda mudou. Vazio = o botão 'Da demanda' roda todos. Ex. Jest: npx jest --findRelatedTests {arquivos} · PHPUnit não tem: deixe vazio."
+      >
+        <input
+          className={inputCls + ' font-mono text-xs'}
+          value={testRelated}
+          onChange={(e) => setTestRelated(e.target.value)}
+          placeholder="npx vitest related {arquivos} --run"
         />
       </Field>
 

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Command, Eye, EyeOff, History, ListTodo, Loader2, Settings, TerminalSquare } from 'lucide-react'
+import { Columns3, Command, Eye, EyeOff, History, ListTodo, Loader2, Settings, TerminalSquare } from 'lucide-react'
 import type { CostGuard, NotificationTarget, PresenceStatus, WatcherState } from '@shared/types'
 import { NotificationBell } from './NotificationBell'
 import { HelixLogo } from './HelixLogo'
@@ -19,6 +19,7 @@ export function Header({
   onOpenPalette,
   onOpenQueue,
   onOpenCosts,
+  onOpenBoard,
   busy,
   queueCount,
   queueRunning,
@@ -26,6 +27,7 @@ export function Header({
 }: {
   onOpenQueue: () => void
   onOpenCosts: () => void
+  onOpenBoard: () => void
   /** Fila ou Vigia trabalhando: a hélice gira */
   busy: boolean
   queueCount: number
@@ -96,6 +98,15 @@ export function Header({
               {queueCount}
             </span>
           )}
+        </button>
+        <button
+          type="button"
+          data-testid="board-button"
+          onClick={onOpenBoard}
+          title="Quadro de demandas"
+          className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg border border-line bg-card text-zinc-400 transition-colors hover:border-violet/60 hover:text-white"
+        >
+          <Columns3 size={16} />
         </button>
         <button
           type="button"

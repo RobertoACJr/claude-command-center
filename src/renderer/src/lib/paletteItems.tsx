@@ -103,7 +103,7 @@ export interface PaletteContext {
   activate: (key: string, open?: boolean) => void
   focusConsole: () => void
   log: (kind: LineKind, text: string, tab?: string) => void
-  showToast: (msg: string) => void
+  showToast: (msg: string, ok?: boolean) => void
   openProjectTerminal: (projectId: string) => void
   openSettings: (tab?: SettingsTab, focus?: string) => void
   projectName: (id?: string) => string | undefined
@@ -148,6 +148,21 @@ export function buildPaletteItems(ctx: PaletteContext): PaletteItem[] {
         hint: projectName(d.projectId),
         icon: <ClipboardList size={14} />,
         run: () => setDemandOpen({ id: d.id })
+      })),
+    ...config.projects
+      .filter((p) => p.testCommand || p.checkCommand)
+      .map((p) => ({
+        id: `tests:${p.id}`,
+        group: 'Projetos',
+        label: `Rodar todos os testes: ${p.name}`,
+        hint: p.testCommand || p.checkCommand,
+        icon: <Play size={14} />,
+        keywords: 'teste testes test jest vitest phpunit',
+        run: async () => {
+          const r = await window.api.runTests(p.id, 'todos')
+          if (r.ok) activate(`project:${p.id}`)
+          showToast(r.message, r.ok)
+        }
       })),
     ...config.projects.map((p) => ({
       id: `new-demand:${p.id}`,
@@ -273,6 +288,7 @@ export function buildPaletteItems(ctx: PaletteContext): PaletteItem[] {
       icon: <Eye size={14} />,
       run: () => window.api.watcherRunNow()
     },
+    { id: 'board', group: 'App', label: 'Quadro de demandas', icon: <ClipboardList size={14} />, keywords: 'kanban colunas etapas demandas quadro', run: () => window.dispatchEvent(new CustomEvent('helice:open-board')) },
     { id: 'daily', group: 'App', label: 'Resumo para a daily', icon: <MessageSquareText size={14} />, keywords: 'daily standup ontem hoje', run: () => setDailyOpen(true) },
     {
       id: 'jira-sync',

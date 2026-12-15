@@ -115,7 +115,7 @@ export function ReviewTab({
                 variant="primary"
                 disabled={publishing || edit}
                 onClick={async () => {
-                  if (!confirm(`Publicar esta revisão como comentário no PR da branch ${d.key}?`)) return
+                  if (!confirm(d.prReview ? `Publicar esta revisão como comentário no PR #${d.prReview.number} de ${d.prReview.author}?` : `Publicar esta revisão como comentário no PR da branch ${d.key}?`)) return
                   setPublishing(true)
                   onResult(await window.api.demandPublishReview(d.id))
                   setPublishing(false)

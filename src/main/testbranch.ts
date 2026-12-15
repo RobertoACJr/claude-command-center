@@ -16,7 +16,13 @@ export function testBranchOf(p: Project, stage: TestStage = 'testes'): string {
   return SAFE_BRANCH.test(v) && !v.startsWith('-') ? v : ''
 }
 
-export async function mergeIntoTestBranch(p: Project, from: string, stage: TestStage = 'testes'): Promise<OpResult & { conflicts?: string[] }> {
+/** dryRun: só confere se junta sem conflito (nada é enviado) */
+export async function mergeIntoTestBranch(
+  p: Project,
+  from: string,
+  stage: TestStage = 'testes',
+  dryRun = false
+): Promise<OpResult & { conflicts?: string[] }> {
   const target = testBranchOf(p, stage)
   const label = from
   if (!target) return { ok: false, message: `Configure a branch de ${stage} do projeto (variável branch_${stage}, ex: ${stage === 'beta' ? 'beta' : 'homolog'}).` }
@@ -48,11 +54,12 @@ export async function mergeIntoTestBranch(p: Project, from: string, stage: TestS
       return {
         ok: false,
         message: conflicts.length
-          ? `A ${from} conflita com a ${target} em ${conflicts.length} arquivo(s). Nada foi enviado; resolva no terminal ou atualize a branch antes.`
+          ? `A ${from} conflita com a ${target} em ${conflicts.length} arquivo(s): ${conflicts.slice(0, 6).join(', ')}${conflicts.length > 6 ? '…' : ''}. ${dryRun ? 'Resolva antes de mandar.' : 'Nada foi enviado; resolva no terminal ou atualize a branch antes.'}`
           : `O merge falhou: ${m.out.split('\n').slice(-2).join(' ')}`,
         conflicts
       }
     }
+    if (dryRun) return { ok: true, message: `A ${from} junta na ${target} sem conflito.${dirty ? ' (O que está sem commit não conta.)' : ''}` }
     const push = await git(dir, ['push', company, `HEAD:refs/heads/${target}`], 180_000)
     if (!push.ok) return { ok: false, message: `O merge deu certo, mas o push para ${company}/${target} falhou: ${push.out.split('\n').slice(-2).join(' ')}` }
     return { ok: true, message: `${from} juntada na ${target} (${company}) e enviada.${dirty ? ' Atenção: o que estava sem commit não foi junto.' : ''}` }

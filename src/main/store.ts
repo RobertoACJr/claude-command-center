@@ -33,6 +33,7 @@ function defaults(): AppConfig {
       desktopNotifications: true,
       notifyScriptDone: true,
       idlePauseMin: 15,
+      staleDays: 3,
       editor: '',
       editorCommand: '',
       notify: defaultNotify()
@@ -52,6 +53,7 @@ function defaults(): AppConfig {
       forwardNotifications: true,
       transcribeCommand: '',
       weeklyReport: false,
+      dayEndAt: '',
       call: { enabled: false, user: '', lang: 'pt-BR-Standard-A', onUrgent: true, onImportant: true, onlyAway: true }
     },
     watcher: {
@@ -162,7 +164,8 @@ function normalize(raw: unknown): AppConfig {
       idlePauseMin: num(r.general?.idlePauseMin, 15, 0, 240),
       editor: str(r.general?.editor).trim(),
       editorCommand: str(r.general?.editorCommand).trim(),
-      notify: normNotify(r.general?.notify)
+      notify: normNotify(r.general?.notify),
+      staleDays: num(r.general?.staleDays, 3, 0, 60)
     },
     projects: Array.isArray(r.projects) ? (r.projects as Project[]).filter((p) => p && p.id).map(normProject) : [],
     scripts: Array.isArray(r.scripts) ? (r.scripts as Script[]).filter((s) => s && s.id).map(normScript) : [],
@@ -199,6 +202,7 @@ function normalize(raw: unknown): AppConfig {
       interactive: bool(r.telegram?.interactive, true),
       forwardNotifications: bool(r.telegram?.forwardNotifications, true),
       weeklyReport: bool(r.telegram?.weeklyReport, false),
+      dayEndAt: /^([01]\d|2[0-3]):[0-5]\d$/.test(str(r.telegram?.dayEndAt).trim()) ? str(r.telegram?.dayEndAt).trim() : '',
       call: {
         enabled: bool(r.telegram?.call?.enabled, false),
         user: str(r.telegram?.call?.user).trim().slice(0, 60),
@@ -324,6 +328,8 @@ function normProject(p: Project): Project {
           .filter((v) => v.key)
       : [],
     checkCommand: str(p.checkCommand).trim(),
+    testCommand: str(p.testCommand).trim(),
+    testRelatedCommand: str(p.testRelatedCommand).trim(),
     kind: (['front', 'back', 'fullstack', 'outro'] as const).includes(p.kind as never) ? p.kind : 'outro',
     localUrl: str(p.localUrl).trim().replace(/\/+$/, ''),
     routes: Array.isArray(p.routes) ? p.routes.filter((x) => typeof x === 'string').map((x) => x.trim()).filter(Boolean).slice(0, 30) : [],

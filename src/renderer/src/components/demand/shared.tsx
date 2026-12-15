@@ -1,5 +1,6 @@
 // Peças comuns da janela da demanda (etapas, rótulos, markdown simples)
 import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { parseMd, type Inline } from '@shared/md'
 import {
   Maximize2,
   Minimize2,
@@ -84,55 +85,136 @@ export function newDemand(projectId: string): Demand {
 
 export const days = (h: number) => `≈ ${Math.round((h / 8) * 10) / 10} dia(s)`
 
-/** Markdown simples (títulos, listas, checklist, código) só para leitura */
-export function Md({ text }: { text: string }) {
-  const out: ReactNode[] = []
-  let code: string[] | null = null
-  text.split('\n').forEach((line, i) => {
-    if (line.trim().startsWith('```')) {
-      if (code) {
-        out.push(
-          <pre key={i} className="my-1 overflow-x-auto rounded-lg bg-bg p-2 font-mono text-[11px] text-zinc-300">
-            {code.join('\n')}
-          </pre>
+function Inl({ v }: { v: Inline[] }): ReactNode {
+  return v.map((x, i) => {
+    switch (x.t) {
+      case 'text':
+        return <span key={i}>{x.v}</span>
+      case 'b':
+        return (
+          <strong key={i} className="font-semibold text-zinc-100">
+            <Inl v={x.v} />
+          </strong>
         )
-        code = null
-      } else code = []
-      return
+      case 'i':
+        return (
+          <em key={i}>
+            <Inl v={x.v} />
+          </em>
+        )
+      case 's':
+        return (
+          <s key={i} className="text-zinc-500">
+            <Inl v={x.v} />
+          </s>
+        )
+      case 'code':
+        return (
+          <code key={i} className="rounded bg-white/[0.06] px-1 py-px font-mono text-[0.92em] text-purple">
+            {x.v}
+          </code>
+        )
+      case 'link':
+        return (
+          <a
+            key={i}
+            href={x.href}
+            title={x.href}
+            className="text-purple underline decoration-violet/40 underline-offset-2 hover:decoration-violet"
+            onClick={(e) => {
+              e.preventDefault()
+              void window.api.openExternal(x.href)
+            }}
+          >
+            <Inl v={x.v} />
+          </a>
+        )
     }
-    if (code) return void code.push(line)
-    const h = line.match(/^(#{1,4})\s+(.*)/)
-    if (h) return void out.push(<div key={i} className="mt-3 mb-1 text-sm font-semibold text-zinc-100">{h[2]}</div>)
-    const cb = line.match(/^\s*- \[( |x)\]\s+(.*)/i)
-    if (cb) {
-      return void out.push(
-        <div key={i} className="flex gap-2 pl-1 text-xs text-zinc-300">
-          <span className="text-zinc-500">{cb[1].trim() ? '☑' : '☐'}</span>
-          <span>{cb[2]}</span>
-        </div>
-      )
-    }
-    const li = line.match(/^(\s*)[-*]\s+(.*)/)
-    if (li) {
-      return void out.push(
-        <div key={i} className="flex gap-2 text-xs text-zinc-300" style={{ paddingLeft: 4 + li[1].length * 6 }}>
-          <span className="text-zinc-600">•</span>
-          <span>{li[2]}</span>
-        </div>
-      )
-    }
-    out.push(
-      line.trim() ? (
-        <p key={i} className="text-xs leading-relaxed text-zinc-300">
-          {line}
-        </p>
-      ) : (
-        <div key={i} className="h-1.5" />
-      )
-    )
   })
-  return <div className="selectable [overflow-wrap:anywhere]">{out}</div>
 }
+
+const H_CLS = ['', 'mt-4 mb-1.5 text-base', 'mt-4 mb-1.5 text-sm', 'mt-3 mb-1 text-sm', 'mt-3 mb-1 text-xs', 'mt-2 mb-1 text-xs', 'mt-2 mb-1 text-xs']
+
+/** Markdown do que a IA escreve (títulos, listas, tabelas, código, negrito…) só para leitura */
+export function Md({ text }: { text: string }) {
+  const blocks = parseMd(text)
+  return (
+    <div className="selectable text-xs leading-relaxed text-zinc-300 [overflow-wrap:anywhere]">
+      {blocks.map((b, i) => {
+        switch (b.t) {
+          case 'h':
+            return (
+              <div key={i} className={cn('font-semibold text-zinc-100 first:mt-0', H_CLS[b.level])}>
+                <Inl v={b.v} />
+              </div>
+            )
+          case 'p':
+            return (
+              <p key={i}>
+                <Inl v={b.v} />
+              </p>
+            )
+          case 'quote':
+            return (
+              <div key={i} className="my-0.5 border-l-2 border-violet/40 pl-3 text-zinc-400">
+                <Inl v={b.v} />
+              </div>
+            )
+          case 'li':
+            return (
+              <div key={i} className="flex gap-2" style={{ paddingLeft: 4 + b.depth * 14 }}>
+                <span className={cn('shrink-0 text-zinc-500', b.num && 'min-w-[1.2em] text-right tabular-nums')}>
+                  {b.check !== undefined ? (b.check ? '☑' : '☐') : b.num ? b.num + '.' : '•'}
+                </span>
+                <span className={cn(b.check && 'text-zinc-500 line-through')}>
+                  <Inl v={b.v} />
+                </span>
+              </div>
+            )
+          case 'code':
+            return (
+              <pre key={i} className="my-1.5 overflow-x-auto rounded-lg border border-line bg-bg p-2.5 font-mono text-[11px] text-zinc-300">
+                {b.v}
+              </pre>
+            )
+          case 'hr':
+            return <hr key={i} className="my-3 border-line" />
+          case 'gap':
+            return <div key={i} className="h-1.5" />
+          case 'table':
+            return (
+              <div key={i} className="my-2 overflow-x-auto rounded-lg border border-line">
+                <table className="w-full border-collapse text-left text-xs">
+                  <thead className="bg-white/[0.03]">
+                    <tr>
+                      {b.head.map((c, j) => (
+                        <th key={j} className={cn('border-b border-line px-2.5 py-1.5 font-semibold text-zinc-100', ALIGN[b.align[j] ?? 'l'])}>
+                          <Inl v={c} />
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {b.rows.map((r, k) => (
+                      <tr key={k} className="border-t border-line/60 align-top even:bg-white/[0.015]">
+                        {r.map((c, j) => (
+                          <td key={j} className={cn('px-2.5 py-1.5', ALIGN[b.align[j] ?? 'l'])}>
+                            <Inl v={c} />
+                          </td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )
+        }
+      })}
+    </div>
+  )
+}
+
+const ALIGN = { l: 'text-left', c: 'text-center', r: 'text-right' } as const
 
 export type Tab = 'contexto' | 'analise' | 'desenho' | 'dev' | 'revisao' | 'telas' | 'linha'
 

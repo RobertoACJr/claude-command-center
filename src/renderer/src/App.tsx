@@ -30,6 +30,7 @@ import { AlertsBar } from './components/AlertsBar'
 import { AwayBanner, GoOnlineModal, VigiaBanner } from './components/Presence'
 import { setEnabledAis } from './lib/ais'
 import { dangerQuestion, isDangerous } from '@shared/danger'
+import { searchDemands } from '@shared/search'
 import { BranchJourneyPrompt, WorklogModal } from './components/Worklog'
 import {
   FIXED_TABS,
@@ -44,6 +45,7 @@ import { HistoryModal } from './components/HistoryModal'
 import { CommandPalette, type PaletteItem } from './components/CommandPalette'
 import { buildPaletteItems } from './lib/paletteItems'
 import { DemandModal, newDemand } from './components/DemandModal'
+import { DemandBoard } from './components/DemandBoard'
 import { lineStore } from './lib/lineStore'
 import { QueueModal } from './components/QueueModal'
 import { CostsModal } from './components/CostsModal'
@@ -71,6 +73,7 @@ import {
   RefreshCw,
   Settings,
   Sparkles,
+  Search,
   Square,
   SquareTerminal,
   Sun
@@ -140,6 +143,12 @@ export default function App() {
   const [demandsBusy, setDemandsBusy] = useState<DemandBusy[]>([])
   /** Demanda aberta: id de uma existente, ou o rascunho de uma nova */
   const [demandOpen, setDemandOpen] = useState<{ id: string } | { draft: Demand } | null>(null)
+  const [boardOpen, setBoardOpen] = useState(false)
+  useEffect(() => {
+    const open = () => setBoardOpen(true)
+    window.addEventListener('helice:open-board', open)
+    return () => window.removeEventListener('helice:open-board', open)
+  }, [])
   useEffect(() => {
     window.api.demands().then(setDemands)
     window.api.demandsBusy().then(setDemandsBusy)
@@ -697,6 +706,7 @@ export default function App() {
         costGuard={costGuard}
         busy={queueState.tasks.some((t) => t.status === 'rodando') || watcher.phase === 'checking' || demandsBusy.length > 0}
         onOpenPalette={() => setPaletteOpen(true)}
+        onOpenBoard={() => setBoardOpen(true)}
       />
       {termUpdate && (
         <div className="flex shrink-0 items-center justify-between gap-3 border-b border-violet/30 bg-violet/10 px-5 py-2 text-xs text-zinc-200" data-testid="update-restart">
@@ -938,7 +948,32 @@ export default function App() {
         onSaveLimit={async (v) => setConfig(await window.api.saveSettings({ costs: { dailyLimitUsd: v } }))}
       />
       <HistoryModal open={historyOpen} onClose={() => setHistoryOpen(false)} projects={config.projects} />
-      <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} items={paletteItems} />
+      <DemandBoard
+        open={boardOpen}
+        onClose={() => setBoardOpen(false)}
+        demands={demands}
+        busy={demandsBusy}
+        projects={config.projects}
+        staleDays={config.general.staleDays}
+        onOpen={(id) => setDemandOpen({ id })}
+        onNew={(d) => setDemandOpen({ draft: d })}
+      />
+      <CommandPalette
+        open={paletteOpen}
+        onClose={() => setPaletteOpen(false)}
+        items={paletteItems}
+        search={(q) =>
+          searchDemands(demands, q, 15).map((h) => ({
+            id: `found:${h.demandId}`,
+            group: 'Achado nas demandas',
+            label: `${h.key}: ${h.title}`,
+            hint: h.where,
+            detail: h.snippet,
+            icon: <Search size={14} />,
+            run: () => setDemandOpen({ id: h.demandId })
+          }))
+        }
+      />
 
       <ProjectModal
         projects={config?.projects ?? []}

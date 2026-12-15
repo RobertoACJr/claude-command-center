@@ -62,11 +62,12 @@ export function registerLimitsIpc(d: {
         : `claude --append-system-prompt "$(cat '${file.replace(/'/g, `'\\''`)}')"`
     return openSystemTerminal(t.cwd, undefined, cmd, env)
   })
-  ipcMain.handle('demand:toTestBranch', async (_e, id: string, stage?: string) => {
+  ipcMain.handle('demand:toTestBranch', async (_e, id: string, stage?: string, dryRun?: boolean) => {
     const dm = demands.get(String(id))
     const p = dm && d.config().projects.find((x) => x.id === dm.projectId)
     if (!dm || !p?.path) return { ok: false, message: 'Demanda não encontrada.' }
     const st = stage === 'beta' ? 'beta' : 'testes'
+    if (dryRun === true) return mergeIntoTestBranch(p, dm.key, st, true)
     const r = await mergeIntoTestBranch(p, dm.key, st)
     demands.noteFor(dm.id, r.ok ? `Mandada para ${st}: ${r.message}` : `Mandar para ${st} falhou: ${r.message}`)
     return r
@@ -74,5 +75,6 @@ export function registerLimitsIpc(d: {
   ipcMain.handle('demand:setText', (_e, id: string, field: string, text: string) =>
     field === 'analysis' ? demands.setText(String(id), field, String(text ?? '')) : { ok: false, message: 'Campo inválido.' }
   )
+  ipcMain.handle('demand:reviewPr', (_e, projectId: string, ref: string) => demands.createPrReview(String(projectId), String(ref ?? '')))
   ipcMain.handle('demand:linkCard', (_e, id: string, key: string) => demands.linkCard(String(id), String(key ?? '')))
 }

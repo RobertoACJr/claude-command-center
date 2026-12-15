@@ -1,6 +1,6 @@
 import { randomBytes } from 'crypto'
 import { homedir } from 'os'
-import type { Demand, HistoryEntry, PlanPhase, Project, RunEvent, Script, WorkLogState } from '../shared/types'
+import type { Demand, HistoryEntry, OpResult, PlanPhase, Project, RunEvent, Script, WorkLogState } from '../shared/types'
 import { extractUserVariables, missingProjectKeys, projectValues } from '../shared/vars'
 import { dangerReasons } from '../shared/danger'
 import type { DemandManager } from './demands'
@@ -88,6 +88,10 @@ export class TelegramControl {
       worklog?: { state: () => WorkLogState; stop: () => WorkLogState }
       /** Relatório da semana em texto */
       weekly?: () => string
+      /** Botão Rodar testes */
+      runTests?: (projectId: string, scope: 'demanda' | 'todos', demandId?: string) => Promise<OpResult & { runId?: string }>
+      /** Resumo do fim do dia */
+      dayEnd?: () => string
       /** Sincroniza o status das demandas com o Jira */
       syncJira?: () => Promise<{ ok: boolean; message: string }>
       /** Uso do Claude (janela de 5h e semana) em texto */
@@ -181,6 +185,7 @@ export class TelegramControl {
     '/projetos · executar, parar, Remote Control e log de cada projeto',
     '/jornada · tempo em cada demanda hoje e na semana; pausa o cronômetro',
     '/semana · relatório da semana (horas por demanda, estimado x registrado)',
+    '/fimdodia · o que andou hoje, o que espera você e o que está parado',
     '/jira · confere o status das demandas no Jira (finaliza as concluídas lá)',
     '/subir · sobe um grupo ou um projeto (com os ligados); /subir nome',
     '/parar nome · para o projeto e os ligados (/parar sozinho interrompe o que o Telegram mandou rodar)',
@@ -191,6 +196,7 @@ export class TelegramControl {
     '/nova · cria uma demanda (número do card) ou um estudo; /nova WEB-482',
     '/estudo · cria um estudo sem card (analisar um fluxo, investigar algo); /estudo título',
     '/branch · em que branch cada projeto está; troca de branch ou puxa do remoto',
+    '/revisarpr · revisão com IA do PR de outra pessoa (/revisarpr 123 ou o link)',
     '/fila · tarefas na fila; /fila WEB-482 texto (ou /fila NomeDoProjeto texto) põe uma tarefa na fila',
     '/daily · resumo de ontem/hoje/impedimentos para a daily',
     '/novo · começa uma conversa nova com o Claude',
@@ -213,6 +219,10 @@ export class TelegramControl {
         return true
       case 'subir':
         await this.upCommand(args)
+        return true
+      case 'fimdodia':
+      case 'hoje':
+        await this.say(this.d.dayEnd ? `🌙 <b>Fim do dia</b>\n<pre>${escapeHtml(this.d.dayEnd())}</pre>` : 'Indisponível.')
         return true
       case 'semana':
         await this.say(this.d.weekly ? `📊 <b>Relatório da semana</b>\n<pre>${escapeHtml(this.d.weekly())}</pre>` : 'Indisponível.')
@@ -254,6 +264,10 @@ export class TelegramControl {
       case 'nova':
       case 'novademanda':
         await this.newDemand(args, false)
+        return true
+      case 'revisarpr':
+      case 'pr':
+        await this.reviewPrCmd(args)
         return true
       case 'estudo':
         await this.newDemand(args, true)
@@ -845,7 +859,8 @@ export class TelegramControl {
       [b('🔍 Analisar', async () => this.demandRun(id, 'analysis')), b('📐 Desenhar', async () => this.demandRun(id, 'design'))],
       [b('📄 Ver análise', async () => void (await this.showText(id, 'analysis'))), b('📄 Ver desenho', async () => void (await this.showText(id, 'design')))],
       [b('🌿 Branch', async () => this.demandBranch(id)), b('🛠 Implementar', async () => void (await this.implementMenu(id)))],
-      [b('🔎 Revisar', async () => this.demandRun(id, 'review')), b('➡ Mudar etapa', async () => void (await this.stageMenu(id)))]
+      [b('🔎 Revisar', async () => this.demandRun(id, 'review')), b('➡ Mudar etapa', async () => void (await this.stageMenu(id)))],
+      [b('🧪 Testes da demanda', async () => this.tests(id, 'demanda')), b('🧪 Todos os testes', async () => this.tests(id, 'todos'))]
     ])
   }
 
@@ -903,6 +918,19 @@ export class TelegramControl {
     })
     await this.say(`⏳ ${escapeHtml(r.message)} Mando o resultado aqui quando terminar.`)
     return 'Começou.'
+  }
+
+  private async tests(id: string, scope: 'demanda' | 'todos'): Promise<string> {
+    const d = this.d.demands.get(id)
+    if (!d || !this.d.runTests) return 'Indisponível.'
+    const r = await this.d.runTests(d.projectId, scope, id)
+    if (!r.ok || !r.runId) {
+      await this.say('⚠️ ' + escapeHtml(r.message))
+      return 'Não deu.'
+    }
+    this.runs.set(r.runId, { kind: 'script', title: `Testes · ${d.key}`, projectKey: `demand:${id}`, lines: [] })
+    await this.say(`🧪 ${escapeHtml(r.message)} Mando o resultado aqui.`)
+    return 'Rodando.'
   }
 
   private async demandBranch(id: string): Promise<string> {
@@ -985,6 +1013,42 @@ export class TelegramControl {
     if (ps.length === 1) return pick(ps[0].id)
     await this.say(
       study ? '🧪 Novo estudo: em qual projeto?' : '📋 Nova demanda: em qual projeto?',
+      ps.map((p) => [
+        this.btn(p.name, async () => {
+          await pick(p.id)
+          return p.name
+        })
+      ])
+    )
+  }
+
+  // ------------------------------------------------------------ /revisarpr
+
+  private async reviewPrCmd(args: string): Promise<void> {
+    const ps = this.projectsList().filter((p) => p.path)
+    if (!ps.length) return void (await this.say('Nenhum projeto cadastrado.'))
+    const go = async (projectId: string, ref: string): Promise<void> => {
+      const r = await this.d.demands.createPrReview(projectId, ref)
+      if (!r.ok || !r.id) return void (await this.say('⚠️ ' + escapeHtml(r.message)))
+      const id = r.id
+      this.track(id, 'revisão', () => {
+        const t = this.d.demands.get(id)?.review?.text?.trim() ?? ''
+        return t.length > MAX_MSG ? t.slice(0, MAX_MSG) + '\n…(continua no app)' : t
+      })
+      await this.say(`🔎 ${escapeHtml(r.message)} Mando a revisão aqui quando terminar; no app dá para publicar no PR.`)
+    }
+    const pick = async (projectId: string): Promise<void> => {
+      if (args.trim()) return go(projectId, args)
+      await this.say('🔎 Mande o número do PR (ex: 123) ou o link dele.')
+      await go(projectId, await this.ask('número do PR'))
+    }
+    // Link do GitHub: acha o projeto pelo nome do repositório no link, se der
+    const repo = args.match(/github\.com\/[^/]+\/([^/]+)\/pull/)?.[1]?.toLowerCase()
+    const byRepo = repo ? ps.find((p) => p.path.toLowerCase().replace(/\\/g, '/').endsWith('/' + repo)) : undefined
+    if (byRepo) return pick(byRepo.id)
+    if (ps.length === 1) return pick(ps[0].id)
+    await this.say(
+      '🔎 Revisar PR: de qual projeto?',
       ps.map((p) => [
         this.btn(p.name, async () => {
           await pick(p.id)

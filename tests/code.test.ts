@@ -8,7 +8,7 @@ import { customArgs } from '../src/main/editor'
 import { callUrl, validCallUser } from '../src/main/callmebot'
 import { suggestFromAssigned } from '../src/main/jirasuggest'
 import { isImportant } from '../src/main/watcher'
-import { makeRepo, sh } from './helpers'
+import { fakeRuns, makeRepo, sh } from './helpers'
 
 const project = (path: string) => ({ id: 'p', name: 'web', path, vars: [], guides: [] }) as any
 
@@ -213,6 +213,11 @@ test('mandar para testes: junta a branch do card na de testes do remoto, sem mex
   sh(work, 'add', '.')
   sh(work, 'commit', '-qm', 'WEB-1: nova')
   writeFileSync(join(work, 'solto.txt'), 'sem commit\n')
+  // Conferir antes: junta sem conflito e não envia nada
+  const pre = await mergeIntoTestBranch(p, 'WEB-1', 'testes', true)
+  assert.equal(pre.ok, true, pre.message)
+  assert.match(pre.message, /sem conflito/)
+  assert.doesNotMatch(sh(remote, 'ls-tree', '--name-only', 'homolog'), /nova\.txt/)
   const r = await mergeIntoTestBranch(p, 'WEB-1')
   assert.equal(r.ok, true, r.message)
   assert.match(r.message, /sem commit/)
@@ -222,6 +227,48 @@ test('mandar para testes: junta a branch do card na de testes do remoto, sem mex
   assert.match(sh(work, 'status', '--porcelain'), /solto\.txt/)
   // De novo: nada a juntar
   assert.match((await mergeIntoTestBranch(p, 'WEB-1')).message, /já tem tudo/)
+  // Conflito: a homolog muda o mesmo arquivo de outro jeito → a conferência avisa com o nome do arquivo
+  sh(work, 'checkout', '-q', '-b', 'WEB-2', 'master')
+  writeFileSync(join(work, 'app.txt'), 'da demanda\n')
+  sh(work, 'commit', '-qam', 'WEB-2')
+  sh(work, 'checkout', '-q', '-b', 'tmp-h', 'origin/homolog')
+  writeFileSync(join(work, 'app.txt'), 'da homolog\n')
+  sh(work, 'commit', '-qam', 'homolog muda')
+  sh(work, 'push', '-q', 'origin', 'tmp-h:homolog')
+  sh(work, 'checkout', '-q', 'WEB-2')
+  const c = await mergeIntoTestBranch(p, 'WEB-2', 'testes', true)
+  assert.equal(c.ok, false)
+  assert.deepEqual(c.conflicts, ['app.txt'])
+  assert.match(c.message, /app\.txt/)
+})
+
+test('testes da demanda: arquivos alterados viram {arquivos}; resultado fica na demanda', async () => {
+  const { demandFiles, relatedCommand, TestRunner } = await import('../src/main/tests')
+  const { normDemand } = await import('../src/main/demands')
+  const { work } = makeRepo()
+  const p = { ...project(work), testCommand: 'npm test', testRelatedCommand: 'npx vitest related {arquivos} --run' } as any
+  sh(work, 'checkout', '-q', '-b', 'WEB-9')
+  writeFileSync(join(work, 'a.ts'), 'x\n')
+  writeFileSync(join(work, 'leia.md'), 'x\n')
+  sh(work, 'add', '.')
+  sh(work, 'commit', '-qm', 'WEB-9')
+  writeFileSync(join(work, 'b.vue'), 'x\n')
+  const d = normDemand({ id: 'd9', projectId: p.id, key: 'WEB-9' })
+  assert.deepEqual((await demandFiles(p, d)).sort(), ['a.ts', 'b.vue'])
+  assert.equal(relatedCommand('jest --findRelatedTests {arquivos}', ['a.ts', 'x".ts']), 'jest --findRelatedTests "a.ts"')
+  const runs = fakeRuns()
+  const saved: any[] = []
+  const tr = new TestRunner({ runs: runs as any, projects: () => [p], demand: () => d, saveResult: (_id, r) => saved.push(r) })
+  const r = await tr.run(p.id, 'demanda', 'd9')
+  assert.equal(r.ok, true, r.message)
+  assert.match(runs.started[0].req.content, /^npx vitest related "a\.ts" "b\.vue" --run$/)
+  assert.equal((await tr.run(p.id, 'todos', 'd9')).ok, false, 'um de cada vez por projeto')
+  tr.handleRunEvent({ runId: r.runId!, tab: 'x', type: 'lines', lines: [{ kind: 'stdout', text: 'FAIL a.test.ts' }] } as any)
+  tr.handleRunEvent({ runId: r.runId!, tab: 'x', type: 'exit', code: 1, signal: null, killed: false } as any)
+  assert.equal(saved[0].ok, false)
+  assert.match(saved[0].output, /FAIL a\.test\.ts/)
+  const noCmd = new TestRunner({ runs: runs as any, projects: () => [{ ...p, testCommand: '', checkCommand: '', testRelatedCommand: '' }], demand: () => d, saveResult: () => {} })
+  assert.match((await noCmd.run(p.id, 'todos')).message, /Configure/)
 })
 
 test('histórico: commits com "sem push" e arquivos de um commit', async () => {

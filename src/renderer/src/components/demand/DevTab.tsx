@@ -9,7 +9,7 @@ import { DemandWorkBar } from '../Worklog'
 import { Button, Modal } from '../ui'
 
 import { AI_LABEL, DEMAND_STATUS, Md, areaCls, days, fmtBytes, inputCls, newDemand, realDays, statusInfo, REVIEW_LABEL, type Tab } from './shared'
-import { AiRow, DemandImages, DoubtsBox, LearnBox, PrBox, PrCommentsBox, QueueCopyBox } from './boxes'
+import { AiRow, DemandImages, DoubtsBox, LearnBox, PrBox, PrCommentsBox, QueueCopyBox, TestChecklistBox, TestsBox } from './boxes'
 import { ReviewTab } from './ReviewTab'
 
 // Quem importa daqui continua funcionando
@@ -51,7 +51,7 @@ export function DevTab(props: DemandTabProps) {
                     {git.changed > 0 && <span className="text-amber-300"> Agora há {git.changed} alterado(s) sem commit.</span>}
                   </span>
                 </div>
-                <TestBranchBar d={d} projects={projects} companyRemote={companyRemote} act={act} />
+                <TestBranchBar d={d} projects={projects} companyRemote={companyRemote} act={act} onResult={setResult} />
                 {git.changed > 0 && props.onCommit && (
                   <div className="flex items-center justify-between gap-2 rounded-lg border border-violet/30 bg-violet/5 px-2.5 py-1.5 text-xs" data-testid="demand-commit">
                     <span className="text-zinc-300">{git.changed} arquivo(s) sem commit na branch {currentBranch ?? d.key}.</span>
@@ -132,6 +132,9 @@ export function DevTab(props: DemandTabProps) {
           </div>
 
           <QueueCopyBox d={d} working={working} onResult={setResult} onGitChanged={onGitChanged} />
+
+          <TestsBox d={d} project={projects.find((p) => p.id === d.projectId)} working={working} act={act} onResult={setResult} />
+          <TestChecklistBox d={d} change={change} />
 
           <div className="space-y-2 rounded-xl border border-line bg-bg/50 p-3">
             <div className="flex items-center justify-between">
@@ -263,8 +266,10 @@ function TestBranchBar({
   d,
   projects,
   companyRemote,
-  act
-}: Pick<DemandTabProps, 'd' | 'projects' | 'companyRemote' | 'act'>) {
+  act,
+  onResult
+}: Pick<DemandTabProps, 'd' | 'projects' | 'companyRemote' | 'act'> & { onResult: (r: OpResult) => void }) {
+  const [checking, setChecking] = useState<string | null>(null)
   const p = projects.find((x) => x.id === d.projectId)
   const v = (k: string) => p?.vars.find((x) => x.key === k)?.value.trim() ?? ''
   const envs = (
@@ -289,12 +294,23 @@ function TestBranchBar({
           key={stage}
           size="sm"
           title={`Junta a ${d.key} (só o que tem commit) na ${branch} do ${companyRemote} e envia. Feito numa cópia temporária: sua pasta não muda.`}
-          onClick={() => {
-            if (!window.confirm(`Juntar a ${d.key} na ${branch} (${companyRemote}) e enviar?\n\nSó vai o que já tem commit. Se der conflito, nada é enviado.`)) return
+          disabled={checking !== null}
+          onClick={async () => {
+            // Confere antes (cópia temporária, sem enviar) para avisar de conflito já na confirmação
+            setChecking(stage)
+            const pre = await window.api.demandToTestBranch(d.id, stage, true)
+            setChecking(null)
+            if (!pre.ok) {
+              onResult(pre)
+              return
+            }
+            const left = (d.testChecklist ?? []).filter((x) => !x.done).length
+            const warn = left ? `\n\nAtenção: ${left} item(ns) do checklist de testes ainda sem marcar.` : ''
+            if (!window.confirm(`${pre.message}${warn}\n\nJuntar a ${d.key} na ${branch} (${companyRemote}) e enviar?\n\nSó vai o que já tem commit.`)) return
             void act(() => window.api.demandToTestBranch(d.id, stage))
           }}
         >
-          <Rocket size={12} /> Mandar para {stage} ({branch})
+          {checking === stage ? <Loader2 size={12} className="animate-spin" /> : <Rocket size={12} />} Mandar para {stage} ({branch})
         </Button>
       ))}
     </div>

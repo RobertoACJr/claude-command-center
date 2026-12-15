@@ -155,6 +155,23 @@ export function TelegramTab({ config, sec, save }: { config: AppConfig; sec: Sec
         hint="Horas em cada demanda, estimado x registrado. Também dá para pedir a qualquer hora com /semana."
       />
       <Toggle
+        checked={!!config.telegram.dayEndAt}
+        onChange={(v) => save({ telegram: { dayEndAt: v ? '18:00' : '' } })}
+        label="Resumo do fim do dia"
+        hint="Em dias úteis: o que andou hoje, o que está esperando você (desenho para aprovar, checklist, fila) e as demandas paradas. A qualquer hora: /fimdodia."
+      />
+      {!!config.telegram.dayEndAt && (
+        <label className="ml-11 flex items-center gap-2 text-xs text-zinc-400">
+          Horário
+          <input
+            type="time"
+            className="h-8 rounded-lg border border-line bg-bg px-2 font-mono text-xs text-zinc-200"
+            defaultValue={config.telegram.dayEndAt}
+            onBlur={(e) => /^\d{2}:\d{2}$/.test(e.target.value) && save({ telegram: { dayEndAt: e.target.value } })}
+          />
+        </label>
+      )}
+      <Toggle
         checked={config.telegram.forwardNotifications}
         onChange={(v) => save({ telegram: { forwardNotifications: v } })}
         label="Repassar avisos do sino para o Telegram"

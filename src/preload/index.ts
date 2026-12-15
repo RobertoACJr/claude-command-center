@@ -48,6 +48,7 @@ const api: CommandCenterApi = {
   updateViaTerminal: () => ipcRenderer.invoke('update:terminal'),
   restartApp: () => ipcRenderer.invoke('app:restart'),
   exportConfig: () => ipcRenderer.invoke('config:export'),
+  openBackups: () => ipcRenderer.invoke('backup:folder'),
   importConfig: () => ipcRenderer.invoke('config:import'),
 
   // Assistente de configuração
@@ -112,8 +113,10 @@ const api: CommandCenterApi = {
   demandLinkCard: (id, key) => ipcRenderer.invoke('demand:linkCard', id, key),
   demandAsk: (id, q) => ipcRenderer.invoke('demand:ask', id, q),
   demandSetText: (id, field, text) => ipcRenderer.invoke('demand:setText', id, field, text),
+  runTests: (projectId, scope, demandId) => ipcRenderer.invoke('tests:run', projectId, scope, demandId),
+  demandReviewPr: (projectId, ref) => ipcRenderer.invoke('demand:reviewPr', projectId, ref),
   demandClaudeTerminal: (id) => ipcRenderer.invoke('demand:claudeTerminal', id),
-  demandToTestBranch: (id, stage) => ipcRenderer.invoke('demand:toTestBranch', id, stage),
+  demandToTestBranch: (id, stage, dryRun) => ipcRenderer.invoke('demand:toTestBranch', id, stage, dryRun),
   worklogWeekly: () => ipcRenderer.invoke('worklog:weekly'),
   jiraSync: () => ipcRenderer.invoke('jira:sync'),
   worklogStart: (id) => ipcRenderer.invoke('worklog:start', id),
