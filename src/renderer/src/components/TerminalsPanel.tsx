@@ -4,13 +4,13 @@ import { useAis } from '../lib/ais'
 import {
   Ban,
   Bot,
-  Gem,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
   CircleDashed,
   ClipboardCopy,
   FolderTree,
+  Gem,
   History,
   Loader2,
   Maximize2,
@@ -303,7 +303,17 @@ export function TerminalsPanel({
   cwdLabel: string
 }) {
   const [input, setInput] = useState('')
-  const [history, setHistory] = useState<string[]>([])
+  // Histórico do que você digitou (todas as abas), guardado neste PC: ↑/↓ e o botão de relógio
+  const [history, setHistory] = useState<string[]>(() => {
+    try {
+      const v = JSON.parse(localStorage.getItem('helice.cmdHistory') || '[]')
+      return Array.isArray(v) ? v.filter((x) => typeof x === 'string').slice(0, 200) : []
+    } catch {
+      return []
+    }
+  })
+  const [histOpen, setHistOpen] = useState(false)
+  const [histQ, setHistQ] = useState('')
   const [histIdx, setHistIdx] = useState(-1)
   const [copied, setCopied] = useState(false)
   const scrollRef = useRef<HTMLDivElement>(null)
@@ -340,7 +350,15 @@ export function TerminalsPanel({
     const text = input.trim()
     if (!text) return
     onSubmit(text)
-    setHistory((h) => [text, ...h.filter((x) => x !== text)].slice(0, 50))
+    setHistory((h) => {
+      const next = [text, ...h.filter((x) => x !== text)].slice(0, 200)
+      try {
+        localStorage.setItem('helice.cmdHistory', JSON.stringify(next))
+      } catch {
+        /* sem storage: só nesta sessão */
+      }
+      return next
+    })
     setHistIdx(-1)
     setInput('')
     stick.current = true
@@ -548,9 +566,84 @@ export function TerminalsPanel({
           }}
         />
 
+        {(inputTarget === 'demand' || inputTarget === 'project') && (
+          <span
+            className="flex h-8 shrink-0 items-center gap-1 rounded-lg border border-violet/40 bg-violet/10 pl-2 text-[11px] text-purple"
+            title={inputTarget === 'demand' ? 'O que você digitar vai para a conversa desta demanda' : 'O comando roda na pasta deste projeto'}
+            data-testid="console-bound"
+          >
+            → {tab?.title ?? ''}
+            <button
+              type="button"
+              className="flex h-full cursor-pointer items-center gap-1 rounded-r-lg px-2 text-zinc-400 hover:bg-white/5 hover:text-zinc-100"
+              title="Sair: volta para o terminal livre (aí dá para escolher a pasta/projeto ao lado)"
+              onClick={() => {
+                onActivate(mode === 'terminal' ? 'console' : mode)
+                inputRef.current?.focus()
+              }}
+              data-testid="console-unbind"
+            >
+              <X size={11} /> sair
+            </button>
+          </span>
+        )}
+
+        <div className="relative">
+          <IconButton title="Histórico do que você digitou" onClick={() => setHistOpen(!histOpen)} data-testid="console-history">
+            <History size={14} />
+          </IconButton>
+          {histOpen && (
+            <div className="absolute bottom-10 left-0 z-40 w-[min(560px,80vw)] rounded-xl border border-line bg-card p-2 shadow-2xl" data-testid="console-history-list">
+              <input
+                autoFocus
+                value={histQ}
+                onChange={(e) => setHistQ(e.target.value)}
+                onKeyDown={(e) => e.key === 'Escape' && setHistOpen(false)}
+                placeholder="Procurar no histórico…"
+                className="mb-1.5 h-8 w-full rounded-lg border border-line bg-bg px-2.5 text-xs text-zinc-200 outline-none focus:border-violet/60"
+              />
+              <div className="max-h-72 overflow-y-auto">
+                {history.filter((h) => !histQ.trim() || h.toLowerCase().includes(histQ.trim().toLowerCase())).slice(0, 80).map((h, i) => (
+                  <button
+                    key={i}
+                    type="button"
+                    onClick={() => {
+                      setInput(h)
+                      setHistOpen(false)
+                      setHistQ('')
+                      inputRef.current?.focus()
+                    }}
+                    className="block w-full cursor-pointer truncate rounded-md px-2 py-1 text-left font-mono text-[12px] text-zinc-300 hover:bg-white/5"
+                    title={h}
+                  >
+                    {h}
+                  </button>
+                ))}
+                {!history.length && <p className="px-2 py-3 text-xs text-zinc-500">Nada ainda. O que você digitar aqui fica guardado (↑ e ↓ também navegam).</p>}
+              </div>
+              {history.length > 0 && (
+                <button
+                  type="button"
+                  className="mt-1 cursor-pointer px-2 text-[11px] text-zinc-500 hover:text-zinc-300"
+                  onClick={() => {
+                    setHistory([])
+                    try {
+                      localStorage.removeItem('helice.cmdHistory')
+                    } catch {
+                      /* ok */
+                    }
+                  }}
+                >
+                  limpar histórico
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+
         <div className="flex h-8 min-w-0 flex-1 items-center rounded-lg border border-line bg-bg px-2.5 focus-within:border-violet/70">
           {inputTarget === 'stdin' ? (
-            <span className="shrink-0 rounded bg-amber-400/15 px-1 text-[10px] text-amber-300" title="O texto vai para o processo que está rodando nesta aba">
+            <span className="shrink-0 rounded bg-violet/15 px-1 text-[10px] text-purple" title="O texto vai para o processo que está rodando nesta aba">
               stdin
             </span>
           ) : (
