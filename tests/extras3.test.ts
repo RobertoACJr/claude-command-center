@@ -510,3 +510,26 @@ test('Jira: filhos vêm do search/jql (o search antigo responde 410) e o épico 
     globalThis.fetch = orig
   }
 })
+
+test('resolver card filho: prompt com o card e marca na demanda', async () => {
+  const runs = fakeRuns()
+  store.saveProject({ id: 'pf', name: 'pf', path: tempDir(), vars: [], guides: [] } as any)
+  const m = new DemandManager(tempDir(), runs as any, () => {})
+  m.save(normDemand({ id: 'f', projectId: 'pf', key: 'FX-1', context: 'x' }))
+  Object.assign(m.get('f')!, {
+    jira: { summary: 's', status: '', type: '', priority: '', description: '', comments: [], attachments: [], url: '', fetchedAt: 1, related: [{ key: 'FX-2', rel: 'filho', summary: 'Botão salvar não fecha o modal', status: 'Aberto', type: 'Bug', description: 'clico em salvar e nada', url: 'u' }] }
+  })
+  const orig = globalThis.fetch
+  globalThis.fetch = (async () => ({ ok: false, status: 500, json: async () => ({}), text: async () => '' })) as any
+  try {
+    assert.equal((await m.relatedFixPrompt('f', 'FX-9', 'agora')).ok, false)
+    const r = await m.relatedFixPrompt('f', 'FX-2', 'agora')
+    assert.equal(r.ok, true)
+    assert.match(r.prompt!, /Resolva o card FX-2 \(filho de FX-1; Bug · Aberto\): Botão salvar não fecha o modal/)
+    assert.match(r.prompt!, /clico em salvar e nada/)
+    assert.match(r.prompt!, /branch FX-1/)
+    assert.equal(m.get('f')!.jira!.fixes![0].key, 'FX-2')
+  } finally {
+    globalThis.fetch = orig
+  }
+})

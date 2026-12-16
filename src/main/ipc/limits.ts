@@ -19,6 +19,8 @@ export function registerLimitsIpc(d: {
   plans: PlanRunner
   demands: DemandManager
   config: () => AppConfig
+  /** Pôr uma tarefa na fila (para "resolver pela fila") */
+  queueAdd?: (t: { projectId: string; demandId?: string; prompt: string }) => OpResult
 }): void {
   const { limits, plans, demands } = d
   ipcMain.handle('limits:state', () => limits.state())
@@ -161,6 +163,18 @@ export function registerLimitsIpc(d: {
   })
   ipcMain.handle('demand:chatStop', (_e, id: string) => demands.chatStop(String(id)))
   ipcMain.handle('demand:chatClear', (_e, id: string) => demands.chatClear(String(id)))
+  ipcMain.handle('demand:fixRelated', async (_e, id: string, key: string, via: string) => {
+    const v = via === 'fila' ? 'fila' : 'agora'
+    const r = await demands.relatedFixPrompt(String(id), String(key), v)
+    if (!r.ok || !r.prompt) return r
+    if (v === 'agora') {
+      await demands.readyRefs(String(id), true)
+      const res = demands.implement(String(id), r.prompt)
+      return res.ok ? { ok: true, message: `Mandei o ${key} para o Claude (aba Implementação).` } : res
+    }
+    const dm = demands.get(String(id))!
+    return d.queueAdd ? d.queueAdd({ projectId: dm.projectId, demandId: dm.id, prompt: r.prompt }) : { ok: false, message: 'Fila indisponível.' }
+  })
   ipcMain.handle('demand:reviewPr', (_e, projectId: string, ref: string) => demands.createPrReview(String(projectId), String(ref ?? '')))
   ipcMain.handle('demand:linkCard', (_e, id: string, key: string) => demands.linkCard(String(id), String(key ?? '')))
 }

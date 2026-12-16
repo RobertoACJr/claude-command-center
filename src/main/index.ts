@@ -1162,7 +1162,7 @@ function registerIpc(): void {
     saveNotificationsSoon()
   })
   registerWorklogIpc({ worklog, demands, weeklyText, syncJira })
-  registerLimitsIpc({ limits, plans, demands, config: () => store.get() })
+  registerLimitsIpc({ limits, plans, demands, config: () => store.get(), queueAdd: (t) => queue.add(t) })
   registerCodeIpc({ config: () => store.get(), sendDraft: (id, text) => automation.sendDraft(id, text, 'pelo app') })
   ipcMain.handle('tokens:check', () => ({ plain: findPlainTokens(store.get().projects), encrypted: secrets.status().encrypted }))
   ipcMain.handle('tokens:remove', async (_e, t: { server: string; scope: 'user' | 'local' | 'project'; projectPath?: string }) => {

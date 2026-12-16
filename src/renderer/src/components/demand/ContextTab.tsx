@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { CheckCircle2, ClipboardList, Download, ExternalLink, GitBranch, GitMerge, Copy, Lightbulb, MessageSquare, GitPullRequest, ListTodo, Loader2, MessageSquarePlus, PenLine, Play, RotateCcw, Search, Send, Square, SquareTerminal, Trash2, Link2 } from 'lucide-react'
+import { CheckCircle2, ClipboardList, Copy, Download, ExternalLink, GitBranch, GitMerge, GitPullRequest, Lightbulb, Link2, ListTodo, Loader2, MessageSquare, MessageSquarePlus, PenLine, Play, RotateCcw, Search, Send, Square, SquareTerminal, Trash2, Wrench } from 'lucide-react'
 import type { Demand, DemandAi, DemandBusy, DemandQueueCopy, DemandStatus, GitInfo, OpResult, PrComment, PrDraft, Project, ReviewAi } from '@shared/types'
 import { looksLikeRule } from '@shared/text'
 import { ShotsView } from '../ShotsView'
@@ -42,20 +42,52 @@ export function ContextTab(props: DemandTabProps) {
                   {(d.jira.related?.length ?? 0) > 0 && (
                     <div className="space-y-1 rounded-lg border border-line bg-bg/40 p-2" data-testid="jira-related">
                       <div className="text-[11px] font-medium text-zinc-400">Cards relacionados (a IA também lê)</div>
-                      {d.jira.related!.map((r) => (
-                        <button
-                          key={r.key + r.rel}
-                          type="button"
-                          onClick={() => window.api.openExternal(r.url)}
-                          title={r.description || r.summary}
-                          className="flex w-full min-w-0 cursor-pointer items-center gap-2 rounded-md px-1.5 py-0.5 text-left text-xs hover:bg-white/5"
-                        >
-                          <span className="w-28 shrink-0 truncate text-[10px] text-zinc-500">{r.rel}</span>
-                          <span className="shrink-0 font-mono text-[11px] text-purple">{r.key}</span>
-                          <span className="min-w-0 flex-1 truncate text-zinc-300">{r.summary}</span>
-                          <span className="shrink-0 text-[10px] text-zinc-500">{r.status}</span>
-                        </button>
-                      ))}
+                      {d.jira.related!.map((r) => {
+                        const fix = d.jira!.fixes?.find((x) => x.key === r.key)
+                        return (
+                          <div key={r.key + r.rel} className="group flex min-w-0 items-center gap-2 rounded-md px-1.5 py-0.5 text-xs hover:bg-white/5">
+                            <button
+                              type="button"
+                              onClick={() => window.api.openExternal(r.url)}
+                              title={`${r.description || r.summary}\n\n(clique para abrir no Jira)`}
+                              className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-left"
+                            >
+                              <span className="w-28 shrink-0 truncate text-[10px] text-zinc-500">{r.rel}</span>
+                              <span className="shrink-0 font-mono text-[11px] text-purple">{r.key}</span>
+                              <span className="min-w-0 flex-1 truncate text-zinc-300">{r.summary}</span>
+                              <span className="shrink-0 text-[10px] text-zinc-500">{r.status}</span>
+                            </button>
+                            {fix && (
+                              <span className="shrink-0 text-[10px] text-purple" title={new Date(fix.at).toLocaleString()}>
+                                ✓ {fix.via === 'fila' ? 'na fila' : 'mandado'}
+                              </span>
+                            )}
+                            <span className={cn('flex shrink-0 items-center gap-1', !fix && 'opacity-0 group-hover:opacity-100')}>
+                              <button
+                                type="button"
+                                disabled={working}
+                                data-testid="related-fix"
+                                title={`Claude resolve o ${r.key} agora, na conversa da implementação (lê o card inteiro: descrição e comentários)`}
+                                className="flex cursor-pointer items-center gap-1 rounded-md border border-violet/40 px-1.5 py-px text-[10px] text-purple hover:bg-violet/10 disabled:opacity-40"
+                                onClick={() => {
+                                  if (!window.confirm(`Mandar o Claude resolver o ${r.key} agora, na branch ${d.key}?\n\n${r.summary}`)) return
+                                  void act(() => window.api.demandFixRelated(d.id, r.key, 'agora'))
+                                }}
+                              >
+                                <Wrench size={10} /> Resolver
+                              </button>
+                              <button
+                                type="button"
+                                title="Pôr na fila (roda quando você estiver Ausente)"
+                                className="cursor-pointer rounded-md border border-line px-1.5 py-px text-[10px] text-zinc-400 hover:text-zinc-200"
+                                onClick={async () => setResult(await window.api.demandFixRelated(d.id, r.key, 'fila'))}
+                              >
+                                fila
+                              </button>
+                            </span>
+                          </div>
+                        )
+                      })}
                     </div>
                   )}
                   <Collapse max={220}>

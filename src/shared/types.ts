@@ -906,6 +906,8 @@ export interface DemandJira {
   fetchedAt: number
   /** Cards ligados: pai/épico, subtarefas, filhos e vínculos ("bloqueia", "relacionado a"…) */
   related?: JiraRelated[]
+  /** Cards relacionados que você mandou o Claude resolver (ex: bugs dos testes abertos como filhos) */
+  fixes?: Array<{ key: string; at: number; via: 'agora' | 'fila' }>
   /** Quando não vieram filhos: o que o Jira respondeu na busca (para entender o porquê) */
   kidsNote?: string
 }
@@ -1493,6 +1495,8 @@ export interface CommandCenterApi {
   demandAsk(demandId: string, question: string): Promise<OpResult>
   /** Grava a análise depois de você editar em tela cheia (só o app escreve nela) */
   demandSetText(demandId: string, field: 'analysis', text: string): Promise<OpResult>
+  /** Mandar o Claude resolver um card relacionado (ex: bug achado nos testes, aberto como filho): agora ou pela fila */
+  demandFixRelated(demandId: string, key: string, via: 'agora' | 'fila'): Promise<OpResult>
   /** Projetos relacionados (ex: o back) e a branch do card em cada um */
   demandRelated(demandId: string): Promise<RelatedBranch[]>
   /** A IA monta (ou refaz) o contrato de API, conferindo o back relacionado */

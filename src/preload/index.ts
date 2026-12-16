@@ -118,6 +118,7 @@ const api: CommandCenterApi = {
   demandLinkCard: (id, key) => ipcRenderer.invoke('demand:linkCard', id, key),
   demandAsk: (id, q) => ipcRenderer.invoke('demand:ask', id, q),
   demandSetText: (id, field, text) => ipcRenderer.invoke('demand:setText', id, field, text),
+  demandFixRelated: (id, key, via) => ipcRenderer.invoke('demand:fixRelated', id, key, via),
   demandRelated: (id) => ipcRenderer.invoke('demands:related', id),
   demandContract: (id) => ipcRenderer.invoke('demands:contract', id),
   demandExportMd: (id) => ipcRenderer.invoke('demand:exportMd', id),

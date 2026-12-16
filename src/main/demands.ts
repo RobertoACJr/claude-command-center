@@ -1067,7 +1067,8 @@ export class DemandManager {
     const r = await fetchJiraIssue(d.key)
     this.setBusy(id, null)
     if (!r.ok) return r
-    d.jira = r.jira
+    // O que você já mandou resolver continua marcado depois de atualizar
+    d.jira = { ...r.jira, ...(d.jira?.fixes ? { fixes: d.jira.fixes } : {}) }
     if (!d.title.trim()) d.title = r.jira.summary
     this.note(d, `Card atualizado do Jira (${r.jira.comments.length} comentário(s)${r.jira.related?.length ? `, ${r.jira.related.length} card(s) relacionado(s)` : ''})`)
     this.persist(d)
@@ -1514,6 +1515,31 @@ export class DemandManager {
       }, 60_000)
     )
     this.shareTimers.get(d.id)?.unref?.()
+  }
+
+  /**
+   * Prompt para resolver um card relacionado (ex: bug que o QA abriu como filho): busca o card inteiro
+   * (descrição e comentários) e marca na demanda que foi mandado.
+   */
+  async relatedFixPrompt(id: string, key: string, via: 'agora' | 'fila'): Promise<OpResult & { prompt?: string }> {
+    const d = this.get(id)
+    if (!d) return { ok: false, message: 'Demanda não encontrada.' }
+    const rel = d.jira?.related?.find((x) => x.key === key)
+    if (!rel) return { ok: false, message: `${key} não está entre os cards relacionados (atualize do Jira).` }
+    const full = await fetchJiraIssue(key)
+    const j = full.ok ? full.jira : null
+    const comments = j?.comments.length ? '\n\nComentários:\n' + j.comments.map((c) => `- ${c.author} (${c.at}): ${c.body}`).join('\n') : ''
+    const prompt =
+      `Resolva o card ${key} (${rel.rel} de ${d.key}; ${j?.type || rel.type || '?'} · ${j?.status || rel.status || '?'}): ${j?.summary || rel.summary}\n` +
+      `${j?.url || rel.url}\n\n` +
+      `Descrição:\n${(j?.description || rel.description || '(sem descrição)').slice(0, 8000)}${comments.slice(0, 6000)}\n\n` +
+      `Normalmente é um problema encontrado nos testes desta demanda: reproduza (ou entenda pelo código), corrija na branch ${d.key} sem mudar o que já funciona, ` +
+      `e ao terminar diga a causa, o que mudou e como testar — num texto que dê para colar no ${key}.` +
+      (full.ok ? '' : `\n\n(Não consegui buscar o card completo: ${full.message})`)
+    d.jira!.fixes = [...(d.jira!.fixes ?? []).filter((x) => x.key !== key), { key, at: Date.now(), via }]
+    this.note(d, `${key} mandado para o Claude resolver (${via === 'fila' ? 'pela fila' : 'agora'})`)
+    this.persist(d)
+    return { ok: true, message: '', prompt }
   }
 
   /** Volta do .md de planejamento editado (por você, pelo chefe, pelo Claude de alguém) */
