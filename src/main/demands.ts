@@ -664,15 +664,16 @@ export function relatedFromFields(key: string, f: Record<string, any>): Array<{ 
  * Cards ligados com resumo, status e começo da descrição: pai/épico, subtarefas, vínculos e,
  * se for épico/pai, os filhos (JQL parent = KEY). No máximo 20; falha aqui não atrapalha o card.
  */
-async function jiraRelated(base: string, auth: string, key: string, f: Record<string, any>): Promise<JiraRelated[]> {
+async function jiraRelated(base: string, auth: string, key: string, f: Record<string, any>, diagOut?: string[]): Promise<JiraRelated[]> {
   try {
     const refs = relatedFromFields(key, f)
-    const call = async (path: string): Promise<{ status: number; data: any }> => {
+    const call = async (path: string): Promise<{ status: number; data: any; err?: string }> => {
       const ctrl = new AbortController()
       const t = setTimeout(() => ctrl.abort(), 15_000)
       try {
         const r = await fetch(`${base}/rest/api/2/${path}`, { headers: { Authorization: auth, Accept: 'application/json' }, signal: ctrl.signal })
-        return { status: r.status, data: r.ok ? await r.json() : null }
+        const body = r.ok ? await r.json() : await r.text().catch(() => '')
+        return r.ok ? { status: r.status, data: body } : { status: r.status, data: null, err: String(body).slice(0, 300) }
       } catch {
         return { status: 0, data: null }
       } finally {
@@ -685,8 +686,10 @@ async function jiraRelated(base: string, auth: string, key: string, f: Record<st
       const q = `jql=${encodeURIComponent(jql)}&fields=summary,status,issuetype,description&maxResults=30`
       let r = await call(`search/jql?${q}`)
       if (r.status === 404 || r.status === 405 || r.status === 410) r = await call(`search?${q}`)
+      if (!r.data) diag.push(`${jql.split(' ORDER')[0]} → HTTP ${r.status}${r.err ? ` (${r.err.replace(/\s+/g, ' ').slice(0, 160)})` : ''}`)
       return ((r.data?.issues ?? []) as Array<Record<string, any>>).filter((i) => i?.key)
     }
+    const diag: string[] = []
     // Filhos: pelo campo pai (Jira Cloud, inclusive épicos); sem nenhum, o "Epic Link" dos Jiras antigos
     let kidList = await search(`parent = ${key} ORDER BY created ASC`)
     if (!kidList.length) kidList = await search(`"Epic Link" = ${key} ORDER BY created ASC`)
@@ -716,8 +719,10 @@ async function jiraRelated(base: string, auth: string, key: string, f: Record<st
         }
       })
     )
+    if (!fromKids.length) diagOut?.push(...(diag.length ? diag : ['nenhum card com este como pai (nem pelo Epic Link)']))
     return [...detailed, ...fromKids].slice(0, 30)
-  } catch {
+  } catch (err) {
+    diagOut?.push(`erro: ${(err as Error).message}`)
     return []
   }
 }
@@ -745,6 +750,7 @@ export async function fetchJiraIssue(key: string): Promise<{ ok: true; jira: Dem
     if (!res.ok) return { ok: false, message: `O Jira respondeu HTTP ${res.status}.` }
     const data = (await res.json()) as { fields: Record<string, any> }
     const f = data.fields ?? {}
+    const kidsDiag: string[] = []
     return {
       ok: true,
       jira: {
@@ -761,7 +767,8 @@ export async function fetchJiraIssue(key: string): Promise<{ ok: true; jira: Dem
         attachments: ((f.attachment ?? []) as Array<Record<string, any>>).map((a) => str(a.filename)).filter(Boolean),
         url: `${base}/browse/${key}`,
         fetchedAt: Date.now(),
-        related: await jiraRelated(base, auth, key, f)
+        related: await jiraRelated(base, auth, key, f, kidsDiag),
+        kidsNote: kidsDiag.join(' · ')
       }
     }
   } catch (err) {
@@ -1064,7 +1071,13 @@ export class DemandManager {
     if (!d.title.trim()) d.title = r.jira.summary
     this.note(d, `Card atualizado do Jira (${r.jira.comments.length} comentário(s)${r.jira.related?.length ? `, ${r.jira.related.length} card(s) relacionado(s)` : ''})`)
     this.persist(d)
-    return { ok: true, message: `Card ${d.key} carregado do Jira${r.jira.related?.length ? ` com ${r.jira.related.length} card(s) relacionado(s) (pai, subtarefas, filhos e vínculos)` : ''}.` }
+    const kids = r.jira.related?.filter((x) => x.rel === 'filho').length ?? 0
+    return {
+      ok: true,
+      message:
+        `Card ${d.key} carregado do Jira${r.jira.related?.length ? ` com ${r.jira.related.length} card(s) relacionado(s)` : ''}. ` +
+        (kids ? `${kids} filho(s).` : `Filhos: ${r.jira.kidsNote || 'nenhum'}.`)
+    }
   }
 
   /** Pastas extras que o Claude pode ler: projetos de consulta + prints da demanda */

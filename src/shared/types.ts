@@ -906,6 +906,8 @@ export interface DemandJira {
   fetchedAt: number
   /** Cards ligados: pai/épico, subtarefas, filhos e vínculos ("bloqueia", "relacionado a"…) */
   related?: JiraRelated[]
+  /** Quando não vieram filhos: o que o Jira respondeu na busca (para entender o porquê) */
+  kidsNote?: string
 }
 
 export interface JiraRelated {
