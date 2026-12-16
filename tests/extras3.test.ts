@@ -533,3 +533,36 @@ test('resolver card filho: prompt com o card e marca na demanda', async () => {
     globalThis.fetch = orig
   }
 })
+
+test('conversa: card citado é buscado pelo app e vai junto; só leitura libera leitura do Jira e git --no-pager', async () => {
+  const { READONLY_TOOLS, ApprovalServer } = require('../src/main/approval') as typeof import('../src/main/approval')
+  assert.ok(READONLY_TOOLS.includes('Bash(git --no-pager log:*)'))
+  assert.ok(READONLY_TOOLS.includes('mcp__ccc-jira__jira_get_issue'))
+  assert.ok(READONLY_TOOLS.includes('mcp__claude_ai_Atlassian__getJiraIssue'))
+  assert.ok(!READONLY_TOOLS.some((t) => /create|update|transition_issue|transitionJira|add_comment|addComment|delete|edit/i.test(t)), 'nada que escreve')
+  const a = Object.create(ApprovalServer.prototype)
+  const args = a.claudeArgs('r', { readOnly: true }, { projects: [], integrations: { github: { enabled: true, readOnly: true } } })
+  assert.match(args[1], /mcp__ccc-github/)
+  const args2 = a.claudeArgs('r', { readOnly: true }, { projects: [], integrations: { github: { enabled: true, readOnly: false } } })
+  assert.doesNotMatch(args2[1], /mcp__ccc-github/)
+
+  const runs = fakeRuns()
+  store.saveProject({ id: 'pc2', name: 'pc2', path: tempDir(), vars: [], guides: [] } as any)
+  const m = new DemandManager(tempDir(), runs as any, () => {})
+  m.save(normDemand({ id: 'c2', projectId: 'pc2', key: 'MAS-1', context: 'x' }))
+  const orig = globalThis.fetch
+  globalThis.fetch = (async (u: string) => {
+    const url = decodeURIComponent(String(u))
+    if (url.includes('/issue/MAS-7576?')) return { ok: true, status: 200, json: async () => ({ fields: { summary: 'Erro ao salvar', description: 'dá 500 no salvar', comment: { comments: [{ author: { displayName: 'QA' }, created: '2026-12-16', body: 'passo 1: abrir' }] }, subtasks: [], issuelinks: [] } }) } as any
+    return { ok: true, status: 200, json: async () => ({ issues: [] }) } as any
+  }) as any
+  try {
+    const cards = await m.citedCards('c2', 'Abriram esse ticket filho mas-7576 como erro; e o MAS-1 é este')
+    assert.match(cards, /### MAS-7576: Erro ao salvar[\s\S]*dá 500 no salvar[\s\S]*QA \(2026-12-16\): passo 1: abrir/)
+    assert.doesNotMatch(cards, /### MAS-1:/)
+    m.chat('c2', 'verifica o MAS-7576', 'claude', cards)
+    assert.match(runs.started.at(-1)!.req.content, /## Cards do Jira citados na mensagem[\s\S]*Erro ao salvar/)
+  } finally {
+    globalThis.fetch = orig
+  }
+})

@@ -159,7 +159,9 @@ export function registerLimitsIpc(d: {
   )
   ipcMain.handle('demand:chat', async (_e, id: string, text: string, ai: string) => {
     await demands.readyRefs(String(id), true)
-    return demands.chat(String(id), String(text ?? ''), ai === 'codex' || ai === 'gemini' ? ai : 'claude')
+    // Card citado na mensagem: o app busca e manda junto (a conversa é só leitura e pode não ter o Jira liberado)
+    const cards = await demands.citedCards(String(id), String(text ?? '')).catch(() => '')
+    return demands.chat(String(id), String(text ?? ''), ai === 'codex' || ai === 'gemini' ? ai : 'claude', cards)
   })
   ipcMain.handle('demand:chatStop', (_e, id: string) => demands.chatStop(String(id)))
   ipcMain.handle('demand:chatClear', (_e, id: string) => demands.chatClear(String(id)))

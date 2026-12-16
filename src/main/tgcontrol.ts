@@ -893,7 +893,8 @@ export class TelegramControl {
   }
 
   private async askDemand(id: string, q: string): Promise<void> {
-    const r = this.d.demands.chat(id, q, 'claude')
+    const cards = await this.d.demands.citedCards(id, q).catch(() => '')
+    const r = this.d.demands.chat(id, q, 'claude', cards)
     if (!r.ok) return void (await this.say('⚠️ ' + escapeHtml(r.message)))
     const d = this.d.demands.get(id)
     const runId = d?.chatPending?.runId

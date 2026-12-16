@@ -1339,7 +1339,7 @@ export class DemandManager {
    * desde a última vez que falou (inclusive o que os outros agentes responderam). Só leitura.
    * Não ocupa a demanda: dá para conversar enquanto a análise ou a implementação roda.
    */
-  chat(id: string, text: string, ai: DemandAi = 'claude'): OpResult {
+  chat(id: string, text: string, ai: DemandAi = 'claude', extra = ''): OpResult {
     const d = this.get(id)
     if (!d) return { ok: false, message: 'Demanda não encontrada.' }
     const p = this.projectOf(d)
@@ -1358,10 +1358,11 @@ export class DemandManager {
     const unseen = chat.slice(lastOwn + 1).filter((m) => !m.failed)
     const recap = unseen.length ? `## Conversa até aqui (o que você ainda não viu)\n${chatTranscript(unseen.slice(-20))}\n\n` : ''
     const branch = `A branch da demanda é ${d.key}${d.sessionId ? ' (já tem implementação: use git diff para ver o que mudou)' : ''}.`
+    const cards = extra.trim() ? `## Cards do Jira citados na mensagem (o app já buscou; não precisa ir ao Jira)\n${extra.trim()}\n\n` : ''
     const content =
       sid && lastOwn >= 0
-        ? `${recap}## Nova mensagem\n${q}`
-        : `${demandContext({ ...d, chat: [] }, p, this.refs(d))}\n\n## Como responder\n${CHAT_RULES} ${branch}\n\n${recap}## Mensagem\n${q}`
+        ? `${recap}${cards}## Nova mensagem\n${q}`
+        : `${demandContext({ ...d, chat: [] }, p, this.refs(d))}\n\n## Como responder\n${CHAT_RULES} ${branch}\n\n${recap}${cards}## Mensagem\n${q}`
     const runId = this.runs.start({
       kind: ai,
       tab: `demand:${d.id}`,
@@ -1540,6 +1541,27 @@ export class DemandManager {
     this.note(d, `${key} mandado para o Claude resolver (${via === 'fila' ? 'pela fila' : 'agora'})`)
     this.persist(d)
     return { ok: true, message: '', prompt }
+  }
+
+  /**
+   * Cards do Jira citados numa mensagem (ex: "abriram o MAS-7576"): o app busca (com o token que já tem)
+   * e manda junto, para a IA não depender de ferramenta do Jira nem de aprovação. Até 5 cards.
+   */
+  async citedCards(id: string, text: string): Promise<string> {
+    const d = this.get(id)
+    const keys = [...new Set((text.toUpperCase().match(/\b[A-Z][A-Z0-9_]+-\d+\b/g) ?? []).filter((k) => k !== d?.key?.toUpperCase()))].slice(0, 5)
+    if (!keys.length) return ''
+    const blocks = await Promise.all(
+      keys.map(async (k) => {
+        const r = await fetchJiraIssue(k)
+        if (!r.ok) return `### ${k}\n(não consegui buscar: ${r.message})`
+        const j = r.jira
+        const com = j.comments.length ? `\nComentários:\n${j.comments.slice(-15).map((c) => `- ${c.author} (${c.at}): ${c.body}`).join('\n')}` : ''
+        const att = j.attachments.length ? `\nAnexos: ${j.attachments.join(', ')}` : ''
+        return `### ${k}: ${j.summary}\n${j.type || '?'} · ${j.status || '?'} · ${j.url}\n\n${(j.description || '(sem descrição)').slice(0, 6000)}${com.slice(0, 5000)}${att}`
+      })
+    )
+    return blocks.join('\n\n')
   }
 
   /** Volta do .md de planejamento editado (por você, pelo chefe, pelo Claude de alguém) */

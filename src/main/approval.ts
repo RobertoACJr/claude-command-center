@@ -72,13 +72,64 @@ interface Pending {
 
 /** Resumo legível + regra "sempre permitir" no formato do Claude Code */
 /** Comandos que só leem: valem em toda execução só leitura */
+const GIT_READ = ['diff', 'log', 'show', 'status', 'branch', 'blame', 'rev-parse', 'ls-files', 'grep', 'merge-base', 'remote -v', 'config --get', 'shortlog', 'describe']
+
+/** Ferramentas de LEITURA do Jira/Confluence: o ccc-jira (mcp-atlassian) e o conector Atlassian da conta claude.ai */
+const JIRA_READ = [
+  ...[
+    'jira_get_issue',
+    'jira_search',
+    'jira_get_project_issues',
+    'jira_get_epic_issues',
+    'jira_get_transitions',
+    'jira_get_worklog',
+    'jira_get_link_types',
+    'jira_get_agile_boards',
+    'jira_get_board_issues',
+    'jira_get_sprints_from_board',
+    'jira_get_sprint_issues',
+    'jira_search_fields',
+    'jira_get_user_profile',
+    'jira_batch_get_changelogs',
+    'confluence_search',
+    'confluence_get_page',
+    'confluence_get_page_children',
+    'confluence_get_comments',
+    'confluence_get_labels'
+  ].map((t) => `mcp__ccc-jira__${t}`),
+  ...['claude_ai_Atlassian', 'atlassian', 'Atlassian'].flatMap((srv) =>
+    [
+      'getJiraIssue',
+      'searchJiraIssuesUsingJql',
+      'listJiraIssueComments',
+      'getJiraIssueRemoteIssueLinks',
+      'getTransitionsForJiraIssue',
+      'getVisibleJiraProjects',
+      'getJiraProjectIssueTypesMetadata',
+      'lookupJiraAccountId',
+      'getConfluencePage',
+      'searchConfluenceUsingCql',
+      'getConfluenceSpaces',
+      'getPagesInConfluenceSpace',
+      'getConfluencePageDescendants',
+      'getConfluencePageFooterComments',
+      'getConfluencePageInlineComments',
+      'atlassianUserInfo',
+      'getAccessibleAtlassianResources',
+      'search',
+      'fetch'
+    ].map((t) => `mcp__${srv}__${t}`)
+  )
+]
+
 export const READONLY_TOOLS = [
   'Read',
   'Grep',
   'Glob',
   'LS',
-  ...['git diff', 'git log', 'git show', 'git status', 'git branch', 'git blame', 'git rev-parse', 'git ls-files', 'git grep', 'git merge-base', 'git remote -v', 'git config --get']
-    .map((c) => `Bash(${c}:*)`),
+  // "git log" e "git --no-pager log" (o Claude costuma usar o segundo)
+  ...GIT_READ.flatMap((c) => [`Bash(git ${c}:*)`, `Bash(git --no-pager ${c}:*)`]),
+  ...JIRA_READ,
   ...['ls', 'cat', 'head', 'tail', 'wc', 'grep', 'rg', 'pwd', 'tree', 'file', 'stat'].map((c) => `Bash(${c}:*)`)
 ]
 
@@ -201,7 +252,11 @@ export class ApprovalServer {
   claudeArgs(runId: string, req: RunRequest, cfg: AppConfig): string[] {
     // Só leitura (análise, desenho, conversa, revisão): sem pedir nada; libera os comandos que só leem
     // (git diff/log/show…, grep, ls). Edição e qualquer outro comando ficam negados.
-    if (req.readOnly) return ['--allowedTools', READONLY_TOOLS.join(',')]
+    if (req.readOnly) {
+      // GitHub no modo só leitura do app: o servidor inteiro só lê, então libera todo ele
+      const gh = cfg.integrations?.github?.enabled && cfg.integrations.github.readOnly ? ['mcp__ccc-github'] : []
+      return ['--allowedTools', [...READONLY_TOOLS, ...gh].join(',')]
+    }
     const project = cfg.projects.find((p) => p.id === req.projectId)
     const perms = project ?? cfg.claudeGlobal
     const args: string[] = []
