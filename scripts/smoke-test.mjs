@@ -147,7 +147,7 @@ try {
 
   // 1) Tela principal
   const t1 = await bodyText()
-  for (const expected of ['Hélice', 'Projetos', 'Ações globais', 'Terminais', 'Online', 'Ausente', 'ChatGPT', 'Gemini']) {
+  for (const expected of ['Hélice', 'Projetos', 'Terminais', 'Online', 'Ausente', 'ChatGPT', 'Gemini']) {
     if (!t1.includes(expected)) fail(`Tela principal sem "${expected}"`)
   }
   const apiKeys = await evaluate('Object.keys(window.api || {}).length')
@@ -188,6 +188,7 @@ try {
   await evaluate(`document.querySelector('[data-testid="actions-rail"]')?.click()`)
   await sleep(300)
   if (!(await evaluate(`!!document.querySelector('[data-testid="global-actions"]')`))) fail('Gaveta das ações globais não abriu')
+  if (!(await bodyText()).includes('Ações globais')) fail('Gaveta sem o título Ações globais')
   if (!(await clickByText('Ação'))) fail('Botão + Ação não encontrado')
   await sleep(400)
   const ta = await bodyText()

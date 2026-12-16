@@ -854,24 +854,21 @@ export default function App() {
           </div>
         ) : (
           <>
-            {/* Ações globais recolhidas: uma aba fina na lateral; clicar abre a gaveta */}
-            <div
-              className={cn(
-                'flex w-9 shrink-0 flex-col items-center gap-2 rounded-2xl border bg-card py-3 transition-colors',
-                actionsOpen ? 'border-violet/50' : 'border-line hover:border-violet/50'
-              )}
-            >
+            {/* Ações globais recolhidas: aba fina na lateral (nome no hover); clicar abre a gaveta com a máscara das janelas */}
+            <div className="flex w-9 shrink-0 flex-col items-center gap-2 rounded-2xl border border-line bg-card py-2 transition-colors hover:border-violet/50">
               <button
                 type="button"
-                onClick={() => setActionsOpen(!actionsOpen)}
+                onClick={() => setActionsOpen(true)}
                 data-testid="actions-rail"
-                title="Ações globais (scripts que servem para qualquer projeto)"
-                className="flex cursor-pointer flex-col items-center gap-2 text-xs text-zinc-400 hover:text-zinc-200"
+                aria-label="Ações globais"
+                data-tip={`Ações globais (${globalScripts.length})`}
+                title={`Ações globais (${globalScripts.length}): scripts que servem para qualquer projeto`}
+                className="relative flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg text-purple hover:bg-white/5"
               >
-                <Globe2 size={15} className="text-purple" />
-                <span className="[writing-mode:vertical-rl]">Ações globais</span>
-                <span className="rounded-full bg-white/5 px-1.5 py-0.5 text-[10px] text-zinc-500">{globalScripts.length}</span>
-                {globalScripts.some((s) => runningTabs.has(`script:${s.id}`)) && <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-violet" title="Tem ação rodando" />}
+                <Globe2 size={15} />
+                {globalScripts.some((s) => runningTabs.has(`script:${s.id}`)) && (
+                  <span className="absolute -top-0.5 -right-0.5 h-2 w-2 animate-pulse rounded-full bg-violet" title="Tem ação rodando" />
+                )}
               </button>
               {globalScripts.some((s) => s.favorite) && (
                 <div className="border-t border-line pt-2">
@@ -880,9 +877,8 @@ export default function App() {
               )}
             </div>
             {actionsOpen && (
-              <>
-                <div className="absolute inset-0 z-20" onMouseDown={() => setActionsOpen(false)} />
-                <div className="animate-modal absolute top-4 right-[3.25rem] bottom-4 z-30 w-[min(440px,calc(100%-5rem))] shadow-2xl">
+              <div className="fixed inset-0 z-40 bg-black/70 backdrop-blur-sm" onMouseDown={(e) => e.target === e.currentTarget && setActionsOpen(false)}>
+                <div className="animate-drawer absolute top-3 right-3 bottom-3 w-[min(460px,calc(100vw-1.5rem))] shadow-2xl">
                   <ScriptsPanel
                     scripts={globalScripts}
                     projects={config.projects}
@@ -893,7 +889,7 @@ export default function App() {
                     onClose={() => setActionsOpen(false)}
                   />
                 </div>
-              </>
+              </div>
             )}
           </>
         )}

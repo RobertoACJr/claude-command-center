@@ -142,3 +142,18 @@ body {
 .panel-scroll::-webkit-scrollbar {
   width: 8px;
 }
+
+/* Gaveta lateral (ações globais): entra deslizando da direita */
+@keyframes drawer-in {
+  from {
+    opacity: 0;
+    transform: translateX(24px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+.animate-drawer {
+  animation: drawer-in 0.18s ease-out;
+}

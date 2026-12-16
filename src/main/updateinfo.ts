@@ -25,6 +25,8 @@ export function debUpdateScript(version?: string): string {
     'f=$(mktemp --suffix=.deb)',
     'echo "Baixando o Hélice $v…"',
     `curl -fL --progress-bar -o "$f" "https://github.com/${REPO}/releases/download/v$v/claude-command-center_\${v}_amd64.deb"`,
+    // O apt lê o .deb como o usuário _apt: sem permissão de leitura ele avisa "Download is performed unsandboxed…"
+    'chmod 644 "$f"',
     'echo "Instalando (o apt pede a sua senha)…"',
     'sudo apt install -y "$f"',
     'rm -f "$f"',
