@@ -255,6 +255,9 @@ const api: CommandCenterApi = {
     return () => ipcRenderer.removeListener('remote:update', h)
   },
   copyText: (text) => ipcRenderer.invoke('clipboard:write', text),
+  readClipboard: () => ipcRenderer.invoke('clipboard:read'),
+  demandAddDoc: (id, name, text) => ipcRenderer.invoke('demands:addDoc', id, name, text),
+  demandRemoveDoc: (id, docId) => ipcRenderer.invoke('demands:removeDoc', id, docId),
   openExternal: (url) => ipcRenderer.invoke('shell:openExternal', url),
 
   onConfigChanged: (cb) => subscribe<AppConfig>('config:changed', cb),

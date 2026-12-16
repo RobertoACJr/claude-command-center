@@ -1082,6 +1082,7 @@ function registerIpc(): void {
   ipcMain.handle('remote:list', () => remote.list())
   ipcMain.handle('remote:restart', (_e, projectId: string) => remote.restart(projectId))
   ipcMain.handle('clipboard:write', (_e, text: string) => clipboard.writeText(String(text)))
+  ipcMain.handle('clipboard:read', () => clipboard.readText().slice(0, 2_000_000))
   ipcMain.handle('shell:openExternal', (_e, url: string) => {
     if (/^https:\/\//.test(url)) return shell.openExternal(url)
   })

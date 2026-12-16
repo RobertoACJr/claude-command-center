@@ -7,6 +7,7 @@ import { onlyEnabled, useAis } from '../../lib/ais'
 import { AI_LABEL, Collapse, FullText, Md, areaCls } from './shared'
 import type { DemandTabProps } from './tabProps'
 import { ClaudeSessionsList } from '../ClaudeSessions'
+import { DocsBox } from './boxes'
 
 const PREF = 'helice.chatAi'
 
@@ -102,6 +103,8 @@ export function ChatTab({ d, change, setResult }: Pick<DemandTabProps, 'd' | 'ch
           </button>
         )}
       </div>
+
+      <DocsBox d={d} onResult={setResult} compact />
 
       {importing && (
         <div className="space-y-2 rounded-xl border border-violet/30 bg-violet/[0.03] p-3">

@@ -112,6 +112,8 @@ export function registerDemandsIpc(deps: {
   })
   ipcMain.handle('demands:doubts', (_e, id: string) => demands.doubts(String(id)))
   ipcMain.handle('demands:commentJira', (_e, id: string, text: string) => demands.commentJira(String(id), String(text ?? '')))
+  ipcMain.handle('demands:addDoc', (_e, id: string, name: string, text: string) => demands.addDoc(String(id), String(name ?? ''), String(text ?? '')))
+  ipcMain.handle('demands:removeDoc', (_e, id: string, docId: string) => demands.removeDoc(String(id), String(docId)))
   ipcMain.handle('demands:addImage', (_e, id: string, dataUrl: string) => demands.addImage(String(id), String(dataUrl ?? '')))
   ipcMain.handle('demands:removeImage', (_e, id: string, file: string) => demands.removeImage(String(id), String(file)))
   ipcMain.handle('history:list', () => history.list())

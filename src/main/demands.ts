@@ -8,7 +8,7 @@ export { mergeChecklist, testItems } from '../shared/checklist'
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'fs'
 import { writeFileAtomic } from './fsutil'
 import { join } from 'path'
-import type { ChatMsg, ClaudeSessionMsg, Demand, DemandAi, DevLogEntry, DemandPlan, DemandBusy, DemandJira, DemandQueueCopy, DemandReview, DemandStatus, DemandTiming, DemandType, OpResult, PrComment, PrDraft, Project, RelatedBranch, ReviewAi, RunEvent, TaskTier, TestResult } from '../shared/types'
+import type { ChatMsg, ClaudeSessionMsg, Demand, DemandAi, DemandDoc, DevLogEntry, DemandPlan, DemandBusy, DemandJira, DemandQueueCopy, DemandReview, DemandStatus, DemandTiming, DemandType, OpResult, PrComment, PrDraft, Project, RelatedBranch, ReviewAi, RunEvent, TaskTier, TestResult } from '../shared/types'
 import { spawn } from 'child_process'
 import { baseBranch, bringQueueToBranch, dirSize, fetchRemoteBranch, git, gitInfo, githubRepoOf, goToDemandBranch, linkedProjectsOf, queueAhead, remotesOf, remoteUrl, removeWorktree, updateWithBase, type DemandBranchResult } from './git'
 import { readGuides } from './guides'
@@ -91,6 +91,12 @@ export function normDemand(r: Partial<Demand>): Demand {
     chat: normChat(r.chat, r.qa),
     chatSessions: normChatSessions(r.chatSessions),
     chatPending: null,
+    docs: Array.isArray(r.docs)
+      ? (r.docs as DemandDoc[])
+          .filter((x) => x && typeof x.id === 'string' && typeof x.file === 'string' && typeof x.name === 'string')
+          .slice(0, 20)
+          .map((x) => ({ id: x.id, name: x.name.slice(0, 120), file: x.file, size: Number(x.size) || 0, at: Number(x.at) || 0 }))
+      : [],
     devLog: Array.isArray(r.devLog)
       ? (r.devLog as DevLogEntry[])
           .filter((m) => m && (m.role === 'user' || m.role === 'ai') && typeof m.text === 'string' && typeof m.at === 'number')
@@ -220,6 +226,22 @@ export function demandContext(d: Demand, project?: Project, refs: Project[] = []
         `## Guia do projeto: ${g.path} (siga à risca)\n` + g.content + (g.truncated ? `\n\n(…cortado; leia o resto em ${g.path})` : '')
       )
     }
+  }
+  if (d.docs?.length) {
+    // O texto vai junto (até um teto); o arquivo inteiro fica no caminho, para ler se precisar
+    let budget = 30_000
+    const blocks = d.docs.map((doc) => {
+      let txt = ''
+      try {
+        txt = readFileSync(doc.file, 'utf-8')
+      } catch {
+        return `### ${doc.name}\n(arquivo sumiu: ${doc.file})`
+      }
+      const take = Math.max(0, Math.min(txt.length, budget))
+      budget -= take
+      return `### ${doc.name}\nArquivo: ${doc.file}\n\n${txt.slice(0, take)}${take < txt.length ? '\n…(continua no arquivo)' : ''}`
+    })
+    parts.push('## Documentos anexados pelo dev (ex: artefatos do claude.ai)\n' + blocks.join('\n\n'))
   }
   if (d.images?.length) {
     parts.push('## Prints anexados (abra e veja cada imagem)\n' + d.images.map((f) => `- ${f}`).join('\n'))
@@ -886,6 +908,7 @@ export class DemandManager {
       d.review = old.review
       d.queueSessionId = old.queueSessionId
       d.images = old.images
+      d.docs = old.docs
       d.prCommentsDone = old.prCommentsDone
       d.prUrl = old.prUrl
       d.statusLog = old.statusLog
@@ -959,7 +982,7 @@ export class DemandManager {
   /** Pastas extras que o Claude pode ler: projetos de consulta + prints da demanda */
   private extraDirs(d: Demand): string[] {
     const dirs = this.refs(d).map((r) => r.path)
-    if (d.images.length) dirs.push(this.imagesDir(d.id))
+    if (d.images.length || d.docs?.length) dirs.push(this.imagesDir(d.id))
     return dirs
   }
 
@@ -1980,6 +2003,38 @@ ${q}`
     d.images = [...d.images, file]
     this.persist(d)
     return { ok: true, message: 'Imagem anexada.', file }
+  }
+
+  /** Documento de texto anexado (artefato copiado do claude.ai, .md, .txt…): vira arquivo e entra no contexto */
+  addDoc(id: string, name: string, text: string): OpResult {
+    const d = this.get(id)
+    if (!d) return { ok: false, message: 'Demanda não encontrada.' }
+    const body = text.replace(/\r\n/g, '\n')
+    if (!body.trim()) return { ok: false, message: 'Vazio: copie o conteúdo do artefato antes (no claude.ai: Copiar).' }
+    if (body.length > 1_500_000) return { ok: false, message: 'Grande demais (máx. 1,5 MB de texto).' }
+    if ((d.docs?.length ?? 0) >= 20) return { ok: false, message: 'Máximo de 20 documentos por demanda.' }
+    // Nome: o informado, senão o primeiro título do texto
+    const title = name.trim() || body.match(/^#\s+(.+)$/m)?.[1]?.trim() || `documento-${(d.docs?.length ?? 0) + 1}`
+    const ext = /\.[a-z0-9]{1,6}$/i.test(title) ? '' : /^\s*<(!doctype|html)/i.test(body) ? '.html' : '.md'
+    const safe = (title + ext).replace(/[^\w.\-À-ú ]+/g, '_').replace(/\s+/g, '-').slice(0, 80)
+    const dir = this.imagesDir(id)
+    mkdirSync(dir, { recursive: true })
+    const file = join(dir, `${Date.now()}-${safe}`)
+    writeFileSync(file, body, 'utf-8')
+    d.docs = [...(d.docs ?? []), { id: randomBytes(5).toString('hex'), name: title + ext, file, size: body.length, at: Date.now() }]
+    this.note(d, `Documento anexado: ${title + ext}`)
+    this.persist(d)
+    return { ok: true, message: `"${title + ext}" anexado: entra no contexto da análise, desenho, conversa e implementação.` }
+  }
+
+  removeDoc(id: string, docId: string): OpResult {
+    const d = this.get(id)
+    const doc = d?.docs?.find((x) => x.id === docId)
+    if (!d || !doc) return { ok: false, message: 'Documento não encontrado.' }
+    d.docs = d.docs!.filter((x) => x.id !== docId)
+    rmSync(doc.file, { force: true })
+    this.persist(d)
+    return { ok: true, message: `"${doc.name}" removido.` }
   }
 
   removeImage(id: string, file: string): void {

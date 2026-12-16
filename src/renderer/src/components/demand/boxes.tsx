@@ -1,6 +1,6 @@
 // Caixas da janela da demanda: imagens, dúvidas, comentários do PR, aprendizado, cópia da fila, PR, escolha da IA
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { CheckCircle2, ClipboardList, Copy, Download, ExternalLink, GitBranch, GitMerge, GitPullRequest, Lightbulb, Link2, ListTodo, Loader2, MessageSquare, MessageSquarePlus, MessageSquareReply, PenLine, Play, RefreshCw, RotateCcw, Search, Send, Sparkles, Square, SquareTerminal, Trash2 } from 'lucide-react'
+import { CheckCircle2, ClipboardList, ClipboardPaste, Copy, Download, ExternalLink, FileText, GitBranch, GitMerge, GitPullRequest, Lightbulb, Link2, ListTodo, Loader2, MessageSquare, MessageSquarePlus, MessageSquareReply, Paperclip, PenLine, Play, RefreshCw, RotateCcw, Search, Send, Sparkles, Square, SquareTerminal, Trash2 } from 'lucide-react'
 import type { Demand, DemandAi, DemandBusy, DemandQueueCopy, DemandStatus, GitInfo, OpResult, PrComment, PrDraft, Project, ReviewAi } from '@shared/types'
 import { looksLikeRule } from '@shared/text'
 import { ShotsView } from '../ShotsView'
@@ -899,6 +899,101 @@ export function DevThread({ d, working }: { d: Demand; working: boolean }) {
         </div>
       )}
       <div ref={end} />
+    </div>
+  )
+}
+
+const TEXT_FILE = /\.(md|markdown|txt|html?|json|csv|tsv|xml|ya?ml|log|sql|js|ts|tsx|jsx|vue|php|py|css)$/i
+
+/**
+ * Documentos da demanda: o jeito simples de passar um artefato do claude.ai (Copiar lá → "Colar artefato" aqui),
+ * ou arrastar um .md/.txt/.html. O texto vai junto para a análise, o desenho, a conversa e a implementação.
+ */
+export function DocsBox({ d, onResult, compact }: { d: Demand; onResult: (r: OpResult) => void; compact?: boolean }) {
+  const [over, setOver] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const docs = d.docs ?? []
+  const add = async (name: string, text: string) => {
+    setBusy(true)
+    onResult(await window.api.demandAddDoc(d.id, name, text))
+    setBusy(false)
+  }
+  const pasteClipboard = async () => {
+    const t = await window.api.readClipboard()
+    if (!t.trim()) return onResult({ ok: false, message: 'A área de transferência está vazia. No claude.ai, abra o artefato e clique em Copiar.' })
+    await add('', t)
+  }
+  const addFiles = async (files: FileList | File[]) => {
+    for (const f of Array.from(files)) {
+      if (!TEXT_FILE.test(f.name) && !f.type.startsWith('text/')) {
+        onResult({ ok: false, message: `${f.name}: só arquivos de texto (.md, .txt, .html, .json…). Imagens: cole no campo de contexto.` })
+        continue
+      }
+      await add(f.name, await f.text())
+    }
+  }
+  return (
+    <div
+      className={cn('space-y-2 rounded-xl border border-dashed p-3 transition-colors', over ? 'border-violet/60 bg-violet/[0.06]' : 'border-line')}
+      onDragOver={(e) => {
+        e.preventDefault()
+        setOver(true)
+      }}
+      onDragLeave={() => setOver(false)}
+      onDrop={(e) => {
+        e.preventDefault()
+        setOver(false)
+        if (e.dataTransfer.files.length) void addFiles(e.dataTransfer.files)
+        else {
+          const t = e.dataTransfer.getData('text/plain')
+          if (t.trim()) void add('', t)
+        }
+      }}
+      data-testid="docs-box"
+    >
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-xs font-medium text-zinc-300">Documentos e artefatos</span>
+        {!compact && <span className="text-[11px] text-zinc-500">no claude.ai: abra o artefato → Copiar → aqui "Colar artefato" (ou arraste um .md/.txt/.html)</span>}
+        <div className="ml-auto flex gap-1.5">
+          <Button size="sm" variant="primary" disabled={busy} onClick={() => void pasteClipboard()} data-testid="docs-paste">
+            {busy ? <Loader2 size={12} className="animate-spin" /> : <ClipboardPaste size={12} />} Colar artefato
+          </Button>
+          <label className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-lg border border-line px-2.5 text-xs text-zinc-300 hover:border-violet/50">
+            <Paperclip size={12} /> Arquivo
+            <input
+              type="file"
+              multiple
+              className="hidden"
+              accept=".md,.markdown,.txt,.html,.htm,.json,.csv,.xml,.yml,.yaml,.log,.sql"
+              onChange={(e) => {
+                if (e.target.files) void addFiles(e.target.files)
+                e.target.value = ''
+              }}
+            />
+          </label>
+        </div>
+      </div>
+      {docs.length > 0 && (
+        <div className="space-y-1">
+          {docs.map((x) => (
+            <div key={x.id} className="flex items-center gap-2 rounded-lg bg-bg/60 px-2 py-1 text-xs">
+              <FileText size={12} className="shrink-0 text-purple" />
+              <span className="min-w-0 flex-1 truncate text-zinc-300" title={x.file}>
+                {x.name}
+              </span>
+              <span className="shrink-0 text-[10px] text-zinc-500">{x.size > 1024 ? `${Math.round(x.size / 1024)} KB` : `${x.size} B`}</span>
+              <button
+                type="button"
+                title="Tirar da demanda"
+                className="shrink-0 cursor-pointer text-zinc-500 hover:text-rose-300"
+                onClick={async () => window.confirm(`Tirar "${x.name}" da demanda?`) && onResult(await window.api.demandRemoveDoc(d.id, x.id))}
+              >
+                <Trash2 size={11} />
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   )
 }

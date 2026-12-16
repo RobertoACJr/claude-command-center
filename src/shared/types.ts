@@ -865,6 +865,14 @@ export type DemandStatus = 'nova' | 'estimada' | 'desenhada' | 'dev' | 'teste' |
 /** IA que estima e desenha (a implementação é sempre com o Claude) */
 export type DemandAi = 'claude' | 'codex' | 'gemini'
 
+export interface DemandDoc {
+  id: string
+  name: string
+  file: string
+  size: number
+  at: number
+}
+
 export interface DevLogEntry {
   role: 'user' | 'ai'
   text: string
@@ -956,6 +964,8 @@ export interface Demand {
   designPrev?: { text: string; at: number } | null
   /** Prints e imagens colados na demanda (arquivos na pasta de dados do app) */
   images: string[]
+  /** Documentos anexados (artefato copiado do claude.ai, .md, .txt, .html…): o texto vai junto para a IA */
+  docs?: DemandDoc[]
   /** Comentários do PR já mandados para o Claude */
   prCommentsDone: string[]
   timeline: Array<{ at: number; text: string }>
@@ -1522,6 +1532,11 @@ export interface CommandCenterApi {
   demandDoubts(id: string): Promise<string>
   demandCommentJira(id: string, text: string): Promise<OpResult>
   demandAddImage(id: string, dataUrl: string): Promise<OpResult & { file?: string }>
+  /** Anexa um documento de texto (artefato colado, .md, .txt, .html…) */
+  demandAddDoc(id: string, name: string, text: string): Promise<OpResult>
+  demandRemoveDoc(id: string, docId: string): Promise<OpResult>
+  /** Texto da área de transferência (para colar um artefato copiado) */
+  readClipboard(): Promise<string>
   demandRemoveImage(id: string, file: string): Promise<void>
   projectLearn(projectId: string, lesson: string): Promise<OpResult>
 

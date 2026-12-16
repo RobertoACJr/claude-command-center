@@ -9,7 +9,7 @@ import { DemandWorkBar } from '../Worklog'
 import { Button, Modal } from '../ui'
 
 import { AI_LABEL, DEMAND_STATUS, Md, areaCls, days, fmtBytes, inputCls, newDemand, realDays, statusInfo, REVIEW_LABEL, type Tab, FullText, Collapse } from './shared'
-import { AiRow, DemandImages, DoubtsBox, LearnBox, PrBox, PrCommentsBox, QueueCopyBox } from './boxes'
+import { AiRow, DemandImages, DoubtsBox, LearnBox, PrBox, PrCommentsBox, QueueCopyBox, DocsBox } from './boxes'
 import { ReviewTab } from './ReviewTab'
 
 // Quem importa daqui continua funcionando
@@ -122,6 +122,7 @@ export function ContextTab(props: DemandTabProps) {
             />
           </div>
           {d.images.length > 0 && <DemandImages d={d} />}
+          {!isNew && <DocsBox d={d} onResult={setResult} />}
           <label className="block space-y-1">
             <span className="text-xs font-medium text-zinc-300">Transcrição da apresentação</span>
             <span className="block text-[11px] text-zinc-500">Quando teve call: cole a transcrição que chegou no e-mail.</span>
