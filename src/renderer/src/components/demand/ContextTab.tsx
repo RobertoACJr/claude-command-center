@@ -8,7 +8,7 @@ import { onlyEnabled, useAis } from '../../lib/ais'
 import { DemandWorkBar } from '../Worklog'
 import { Button, Modal } from '../ui'
 
-import { AI_LABEL, DEMAND_STATUS, Md, areaCls, days, fmtBytes, inputCls, newDemand, realDays, statusInfo, REVIEW_LABEL, type Tab, FullText } from './shared'
+import { AI_LABEL, DEMAND_STATUS, Md, areaCls, days, fmtBytes, inputCls, newDemand, realDays, statusInfo, REVIEW_LABEL, type Tab, FullText, Collapse } from './shared'
 import { AiRow, DemandImages, DoubtsBox, LearnBox, PrBox, PrCommentsBox, QueueCopyBox } from './boxes'
 import { ReviewTab } from './ReviewTab'
 
@@ -39,7 +39,7 @@ export function ContextTab(props: DemandTabProps) {
                     {d.jira.attachments.length > 0 && ` · ${d.jira.attachments.length} anexo(s)`} · atualizado{' '}
                     {new Date(d.jira.fetchedAt).toLocaleString()}
                   </div>
-                  <div className="max-h-56 overflow-y-auto rounded-lg bg-bg p-2">
+                  <Collapse max={220}>
                     <Md text={d.jira.description || '(sem descrição)'} />
                     {d.jira.comments.length > 0 && (
                       <>
@@ -51,7 +51,7 @@ export function ContextTab(props: DemandTabProps) {
                         ))}
                       </>
                     )}
-                  </div>
+                  </Collapse>
                 </div>
               ) : (
                 <p className="text-xs text-zinc-500">

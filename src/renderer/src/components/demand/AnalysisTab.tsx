@@ -30,9 +30,9 @@ import { onlyEnabled, useAis } from '../../lib/ais'
 import { DemandWorkBar } from '../Worklog'
 import { Button, Modal } from '../ui'
 
-import { AI_LABEL, DEMAND_STATUS, Md, areaCls, days, fmtBytes, inputCls, newDemand, realDays, statusInfo, REVIEW_LABEL, type Tab, FullText } from './shared'
+import { AI_LABEL, DEMAND_STATUS, Md, areaCls, days, fmtBytes, inputCls, newDemand, realDays, statusInfo, REVIEW_LABEL, type Tab, FullText, Collapse } from './shared'
 import { RelatedBranchesBox } from './RelatedBranches'
-import { AiRow, DemandImages, DoubtsBox, LearnBox, PrBox, PrCommentsBox, QueueCopyBox, PrevVersion, AdjustBox, AnalysisEditor } from './boxes'
+import { AiRow, DemandImages, DoubtsBox, LearnBox, PrBox, PrCommentsBox, QueueCopyBox, PrevVersion, AdjustBox, AnalysisEditor, RunNote } from './boxes'
 import { ReviewTab } from './ReviewTab'
 
 // Quem importa daqui continua funcionando
@@ -44,15 +44,17 @@ import type { DemandTabProps } from './tabProps'
 export function AnalysisTab(props: DemandTabProps) {
   const { d, isNew, tab, setTab, act, change, flush, projects, setResult, working, busy, editDesign, setEditDesign, base, setBase, companyRemote, splitRemotes, conflicts, setConflicts, currentBranch, git, goBranch, linkedProjects, msg, setMsg, onGitChanged, onOpenTerminal, onQueue, setLastSent, syncLinked, setSyncLinked } = props
   const [editing, setEditing] = useState(false)
+  const [note, setNote] = useState('')
   return (
         <div className="space-y-3">
           {!isNew && <RelatedBranchesBox d={d} onResult={setResult} />}
+          {!isNew && !working && <RunNote value={note} onChange={setNote} what={d.analysis ? 'a nova análise' : 'a análise'} />}
           <AiRow
             ai={d.ai}
             onAi={(ai) => change({ ai })}
             disabled={working}
             label={d.analysis ? 'Analisar de novo' : 'Analisar'}
-            onRun={() => act(() => window.api.demandAnalyze(d.id, 'analysis'))}
+            onRun={() => act(() => window.api.demandAnalyze(d.id, 'analysis', note)).then(() => setNote(''))}
             hint="Lê o card, o contexto e o código (sem alterar nada) e devolve o entendimento, o que muda, as dúvidas para o refinamento, os riscos e uma estimativa."
             testid="demand-analyze"
           />
@@ -80,9 +82,9 @@ export function AnalysisTab(props: DemandTabProps) {
                   }}
                 />
               ) : (
-                <div data-testid="demand-analysis" className="max-h-[42vh] overflow-y-auto rounded-xl border border-line bg-bg/50 p-3">
+                <Collapse testId="demand-analysis">
                   <Md text={d.analysis} />
-                </div>
+                </Collapse>
               )}
               {!working && !editing && <AdjustBox d={d} what="analysis" working={working} act={act} />}
             </div>

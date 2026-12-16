@@ -930,6 +930,8 @@ export interface Demand {
   doubtsAnswers?: string
   /** Checklist do "Como testar" (sai do desenho; você marca o que já testou; vai para o PR) */
   testChecklist?: Array<{ text: string; done: boolean }>
+  /** Link de acompanhamento (gist secreto do GitHub) para o chefe/time ver o andamento */
+  share?: { gistId: string; url: string; auto: boolean; at: number } | null
   /** Contrato de API (front ⇄ back); igual em todas as demandas do mesmo card */
   contract?: ApiContract | null
   /** Último resultado do botão Rodar testes */
@@ -1439,7 +1441,7 @@ export interface CommandCenterApi {
   /** Liga/desliga a linha de status do Claude (mexe só na chave statusLine do ~/.claude/settings.json) */
   statuslineSet(on: boolean): Promise<OpResult>
   statuslineInstalled(): Promise<boolean>
-  planGenerate(demandId: string): Promise<OpResult>
+  planGenerate(demandId: string, extra?: string): Promise<OpResult>
   planEdit(demandId: string, plan: DemandPlan | null): Promise<OpResult>
   planStart(demandId: string): Promise<OpResult>
   planPause(demandId: string): Promise<OpResult>
@@ -1457,6 +1459,8 @@ export interface CommandCenterApi {
   demandContract(demandId: string): Promise<OpResult>
   /** Planejamento em .md: salvar (para alguém revisar) e importar o arquivo editado */
   demandExportMd(demandId: string): Promise<OpResult>
+  /** Link de acompanhamento: cria/atualiza o gist secreto; auto = atualiza sozinho quando a demanda muda */
+  demandShare(demandId: string, opts: { auto?: boolean; remove?: boolean }): Promise<OpResult & { url?: string }>
   demandImportMd(demandId: string): Promise<OpResult>
   /** Põe o projeto relacionado na branch do card */
   demandRelatedCheckout(demandId: string, projectId: string): Promise<OpResult>

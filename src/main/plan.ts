@@ -38,10 +38,13 @@ export function normPlan(r: unknown): DemandPlan | null {
 }
 
 /** Pedido para a IA dividir a demanda em fases */
-export function planPrompt(ctx: string, d: Pick<Demand, 'design'>): string {
+export function planPrompt(ctx: string, d: Pick<Demand, 'design'> & Partial<Pick<Demand, 'analysis'>>, extra = ''): string {
+  const base = d.design.trim()
+    ? `## Desenho aprovado\n${d.design.trim()}\n\n`
+    : `${d.analysis?.trim() ? `## Análise\n${d.analysis.trim()}\n\n` : ''}(Ainda sem desenho: planeje pelo card, pela análise, pelo contexto e pela conversa da demanda, que é onde o dev decidiu o que fazer.)\n\n`
   return `${ctx}
 
-${d.design.trim() ? `## Desenho aprovado\n${d.design.trim()}\n\n` : ''}## Tarefa
+${base}${extra.trim() ? `## Instruções do dev para este plano\n${extra.trim()}\n\n` : ''}## Tarefa
 Divida a implementação desta demanda em FASES pequenas e independentes o bastante para rodar uma de cada vez
 (cada fase será executada pelo Claude Code numa sessão sem ninguém olhando, continuando a mesma conversa).
 Para cada fase estime o custo em % da janela de uso de 5h do Claude (plano Pro/Max): uma fase pequena

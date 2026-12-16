@@ -1,6 +1,7 @@
 import { randomBytes, randomUUID } from 'crypto'
 import { mergeChecklist } from '../shared/checklist'
 import { contractForContext, normContract, parseContractJson } from '../shared/contract'
+import { trackingMarkdown } from '../shared/planning'
 import { checkoutRelated, relatedSnapshot, relatedStatus, removeSnapshot } from './refsnap'
 import { accuracyByType } from '../shared/estimates'
 export { mergeChecklist, testItems } from '../shared/checklist'
@@ -74,6 +75,10 @@ export function normDemand(r: Partial<Demand>): Demand {
       : [],
     analysisPrev: prevOf(r.analysisPrev),
     prReview: prReviewOf(r.prReview),
+    share:
+      r.share && typeof r.share === 'object' && /^[0-9a-f]{20,40}$/i.test(String((r.share as { gistId?: unknown }).gistId))
+        ? { gistId: String(r.share.gistId), url: String(r.share.url ?? ''), auto: r.share.auto !== false, at: Number(r.share.at) || 0 }
+        : null,
     contract: normContract(r.contract),
     lastTest: r.lastTest && typeof r.lastTest === 'object' && typeof (r.lastTest as TestResult).ok === 'boolean' ? (r.lastTest as TestResult) : null,
     designPrev: prevOf(r.designPrev),
@@ -801,7 +806,19 @@ export class DemandManager {
     return n
   }
 
+  /** Grava sem reagendar a atualização do link (a própria atualização do link chama esta) */
+  private persistQuiet(d: Demand): void {
+    this.quiet = true
+    try {
+      this.persist(d)
+    } finally {
+      this.quiet = false
+    }
+  }
+  private quiet = false
+
   private persist(d?: Demand): void {
+    if (d && !this.quiet) this.scheduleShare(d)
     try {
       mkdirSync(this.dir, { recursive: true })
       if (d) writeFileAtomic(this.fileOf(d.id), JSON.stringify(d))
@@ -862,6 +879,7 @@ export class DemandManager {
       d.plan = old.plan
       d.prReview = old.prReview
       d.lastTest = old.lastTest
+      d.share = old.share
       d.chat = old.chat
       d.chatSessions = old.chatSessions
       d.chatPending = old.chatPending
@@ -1069,8 +1087,9 @@ export class DemandManager {
     const base = what === 'analysis' ? (d.type === 'bug' ? bugAnalysisPrompt(ctx + calib) : analysisPrompt(ctx + calib)) : designPrompt(ctx, d)
     const fb = feedback.trim().slice(0, 8000)
     const current = what === 'analysis' ? d.analysis : d.design
-    const content = fb && current.trim() ? base + adjustNote(current, fb, what) : base
-    if (fb) this.note(d, `Ajuste pedido ${what === 'analysis' ? 'na análise' : 'no desenho'}: ${fb.slice(0, 100)}`)
+    // Já tem versão: o texto é um ajuste nela. Ainda não tem: são instruções para esta vez ("faça tal coisa e desenhe")
+    const content = fb ? (current.trim() ? base + adjustNote(current, fb, what) : `${base}\n\n## Instruções do dev para esta vez (prioridade)\n${fb}`) : base
+    if (fb) this.note(d, `${current.trim() ? 'Ajuste pedido' : 'Instruções'} ${what === 'analysis' ? 'na análise' : 'no desenho'}: ${fb.slice(0, 100)}`)
     const runId = this.runs.start({
       kind: d.ai,
       tab: `demand:${d.id}`,
@@ -1088,7 +1107,7 @@ export class DemandManager {
   }
 
   /** A IA divide a demanda em fases com custo estimado (plano por fases) */
-  planPhases(id: string): OpResult {
+  planPhases(id: string, extra = ''): OpResult {
     const d = this.get(id)
     if (!d) return { ok: false, message: 'Demanda não encontrada.' }
     if (this.busy.has(id)) return { ok: false, message: 'Essa demanda já está com uma tarefa em andamento.' }
@@ -1102,7 +1121,7 @@ export class DemandManager {
       kind: 'claude',
       tab: `demand:${d.id}`,
       title: `${d.key} · plano por fases`,
-      content: planPrompt(demandContext(d, p, this.refs(d)), d),
+      content: planPrompt(demandContext(d, p, this.refs(d)), d, extra),
       cwd: p.path,
       projectId: p.id,
       origin: 'demanda',
@@ -1291,6 +1310,67 @@ export class DemandManager {
     )
     this.persist(d)
     return { ok: true, message: target.demandId ? 'Conversa trazida para a demanda.' : `Estudo ${d.key} criado com a conversa.`, id: d.id }
+  }
+
+  /**
+   * Link de acompanhamento: um gist SECRETO do GitHub (pelo gh) com o andamento e o planejamento.
+   * Secreto = não aparece em buscas nem no seu perfil, mas quem tiver o link vê.
+   */
+  async share(id: string, opts: { auto?: boolean; remove?: boolean }): Promise<OpResult & { url?: string }> {
+    const d = this.get(id)
+    if (!d) return { ok: false, message: 'Demanda não encontrada.' }
+    const cwd = this.projectOf(d)?.path || process.cwd()
+    if (opts.remove) {
+      if (!d.share) return { ok: true, message: 'Não tinha link.' }
+      const r = await ghRun(cwd, ['api', '-X', 'DELETE', `gists/${d.share.gistId}`], '')
+      if (!r.ok && !/Not Found|404/.test(r.out)) return { ok: false, message: 'Não consegui apagar: ' + r.out.split('\n').pop() }
+      d.share = null
+      this.note(d, 'Link de acompanhamento apagado')
+      this.persist(d)
+      return { ok: true, message: 'Link apagado: quem tinha não abre mais.' }
+    }
+    const file = `${d.key}-acompanhamento.md`
+    const body = JSON.stringify({
+      description: `${d.key} · ${d.title || d.jira?.summary || ''} (acompanhamento do Hélice)`,
+      public: false,
+      files: { [file]: { content: trackingMarkdown(d) } }
+    })
+    const r = d.share ? await ghRun(cwd, ['api', '-X', 'PATCH', `gists/${d.share.gistId}`, '--input', '-'], body) : await ghRun(cwd, ['api', '-X', 'POST', 'gists', '--input', '-'], body)
+    if (r.missing) return { ok: false, message: 'O GitHub CLI (gh) não está instalado. Veja em Configurações → Começar.' }
+    if (!r.ok) {
+      if (/gist/i.test(r.out) && /scope|403/i.test(r.out)) return { ok: false, message: 'O login do gh não tem permissão de gist: rode "gh auth refresh -s gist" no terminal.' }
+      if (d.share && /Not Found|404/.test(r.out)) {
+        // Apagaram o gist pelo GitHub: cria outro
+        d.share = null
+        return this.share(id, opts)
+      }
+      return { ok: false, message: 'O GitHub recusou: ' + r.out.split('\n').slice(-2).join(' ') }
+    }
+    let info: { id?: string; html_url?: string }
+    try {
+      info = JSON.parse(r.out)
+    } catch {
+      return { ok: false, message: 'Resposta estranha do GitHub.' }
+    }
+    const fresh = !d.share
+    d.share = { gistId: String(info.id ?? d.share?.gistId), url: String(info.html_url ?? d.share?.url ?? ''), auto: opts.auto ?? d.share?.auto ?? true, at: Date.now() }
+    if (fresh) this.note(d, 'Link de acompanhamento criado')
+    this.persistQuiet(d)
+    return { ok: true, message: fresh ? 'Link criado.' : 'Link atualizado.', url: d.share.url }
+  }
+
+  private shareTimers = new Map<string, ReturnType<typeof setTimeout>>()
+  /** Atualiza o link sozinho (no máximo a cada 1 min) quando a demanda muda */
+  private scheduleShare(d: Demand): void {
+    if (!d.share?.auto || this.shareTimers.has(d.id)) return
+    this.shareTimers.set(
+      d.id,
+      setTimeout(() => {
+        this.shareTimers.delete(d.id)
+        void this.share(d.id, {}).catch(() => {})
+      }, 60_000)
+    )
+    this.shareTimers.get(d.id)?.unref?.()
   }
 
   /** Volta do .md de planejamento editado (por você, pelo chefe, pelo Claude de alguém) */

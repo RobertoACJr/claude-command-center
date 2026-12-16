@@ -8,7 +8,7 @@ import { cn, uid } from '../../lib/utils'
 import { onlyEnabled, useAis } from '../../lib/ais'
 import { DemandWorkBar } from '../Worklog'
 import { Button, Modal } from '../ui'
-import { DEMAND_STATUS, AI_LABEL, statusInfo, newDemand, days, Md, areaCls, inputCls, realDays, fmtBytes, REVIEW_LABEL, type Tab, FullText } from './shared'
+import { DEMAND_STATUS, AI_LABEL, statusInfo, newDemand, days, Md, areaCls, inputCls, realDays, fmtBytes, REVIEW_LABEL, type Tab, FullText, Collapse } from './shared'
 import { AiRow, PrBox, PrCommentsBox } from './boxes'
 
 export function ReviewTab({
@@ -128,9 +128,9 @@ export function ReviewTab({
           {edit ? (
             <textarea rows={18} className={areaCls + ' font-mono'} value={text} onChange={(e) => setText(e.target.value)} />
           ) : (
-            <div data-testid="demand-review-text" className="max-h-[48vh] overflow-y-auto rounded-xl border border-line bg-bg/50 p-3">
+            <Collapse testId="demand-review-text">
               <Md text={rv.text} />
-            </div>
+            </Collapse>
           )}
           <p className="text-[11px] text-zinc-500">
             É um rascunho: nada vai para o GitHub sem você clicar em "Publicar no PR" (usa o GitHub CLI, <code>gh</code>, e o PR

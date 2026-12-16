@@ -7,6 +7,7 @@ import { Button } from '../ui'
 import { cn, uid } from '../../lib/utils'
 import { fmtReset, useLimits } from '../LimitsPill'
 import { areaCls, inputCls } from './shared'
+import { RunNote } from './boxes'
 
 const STATUS: Record<PlanPhase['status'], { label: string; cls: string; icon: ReactNode }> = {
   pendente: { label: 'pendente', cls: 'text-zinc-500', icon: <Clock size={12} /> },
@@ -22,6 +23,7 @@ export function PlanBox({ d, working, act }: { d: Demand; working: boolean; act:
   const limits = useLimits()
   const [slots, setSlots] = useState<PlanSlot[]>([])
   const [open, setOpen] = useState<string | null>(null)
+  const [note, setNote] = useState('')
   useEffect(() => {
     if (!plan) return setSlots([])
     void window.api.planPreview(d.id).then(setSlots)
@@ -60,12 +62,18 @@ export function PlanBox({ d, working, act }: { d: Demand; working: boolean; act:
           size="sm"
           data-testid="plan-generate"
           disabled={working || !!plan?.running}
-          onClick={() => act(() => window.api.planGenerate(d.id))}
+          onClick={() => act(() => window.api.planGenerate(d.id, note)).then(() => setNote(''))}
           title={plan?.running ? 'Pause o plano antes de planejar de novo' : 'A IA lê a demanda e o desenho e propõe as fases'}
         >
           <Layers size={12} /> {plan ? 'Planejar de novo' : 'Planejar fases'}
         </Button>
       </div>
+
+      {!working && !plan?.running && (
+        <div className="mt-2">
+          <RunNote value={note} onChange={setNote} what="o plano" />
+        </div>
+      )}
 
       {plan && (
         <>

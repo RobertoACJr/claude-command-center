@@ -73,3 +73,30 @@ export function parsePlanningMarkdown(md: string): Partial<Record<MdField, strin
   flush()
   return out
 }
+
+/** Página de acompanhamento (link para o chefe/time): andamento no topo, planejamento embaixo */
+export function trackingMarkdown(d: Demand, now = Date.now()): string {
+  const title = d.title || d.jira?.summary || ''
+  const fmt = (t: number) => new Date(t).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })
+  const lines: string[] = [
+    `# ${d.key}${title ? ` · ${title}` : ''}`,
+    '',
+    `> Acompanhamento gerado pelo Hélice · atualizado em ${fmt(now)}`,
+    '',
+    `| Etapa | Estimativa | Desenho | Testes | PR |`,
+    `|---|---|---|---|---|`,
+    `| ${STATUS[d.status] ?? d.status} | ${d.hours ? `${d.hours}h` : '—'} | ${d.design.trim() ? (d.designApproved ? 'aprovado' : 'em revisão') : '—'} | ${
+      d.testChecklist?.length ? `${d.testChecklist.filter((x) => x.done).length}/${d.testChecklist.length}` : d.lastTest ? (d.lastTest.ok ? 'passaram' : 'falharam') : '—'
+    } | ${d.prUrl ? `[abrir](${d.prUrl})` : '—'} |`,
+    ''
+  ]
+  if (d.plan?.phases.length) {
+    const mark: Record<string, string> = { feita: '✅', rodando: '⏳', falhou: '❌', pulada: '⏭' }
+    lines.push('## Fases', '', ...d.plan.phases.map((p, i) => `${i + 1}. ${mark[p.status] ?? '⬜'} ${p.title}`), '')
+  }
+  if (d.testChecklist?.length) lines.push('## Checklist de testes', '', ...d.testChecklist.map((x) => `- [${x.done ? 'x' : ' '}] ${x.text}`), '')
+  const tl = d.timeline.slice(-25).reverse()
+  if (tl.length) lines.push('## Andamento (mais recente primeiro)', '', ...tl.map((t) => `- ${fmt(t.at)} · ${t.text.replace(/\n/g, ' ')}`), '')
+  lines.push('---', '', planningMarkdown(d).replace(/^<!--[\s\S]*?-->\n\n/, '').replace(/^# /gm, '## ').replace(/^## (.+)\n/, ''))
+  return lines.join('\n')
+}

@@ -214,6 +214,58 @@ export function Md({ text }: { text: string }) {
   )
 }
 
+/**
+ * Texto longo recolhido (como o "Mostrar descrição completa" do Jira): mostra o começo com um fade embaixo
+ * e um link para abrir tudo. Texto curto aparece inteiro, sem link.
+ */
+export function Collapse({
+  children,
+  max = 280,
+  className,
+  testId,
+  fade = '#0e0e12'
+}: {
+  children: ReactNode
+  max?: number
+  className?: string
+  testId?: string
+  /** Cor do fundo onde o fade termina */
+  fade?: string
+}) {
+  const box = useRef<HTMLDivElement>(null)
+  const [open, setOpen] = useState(false)
+  const [tall, setTall] = useState(false)
+  useEffect(() => {
+    const el = box.current
+    if (!el) return
+    const check = () => setTall(el.scrollHeight > max + 40)
+    check()
+    const ro = new ResizeObserver(check)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [max, children])
+  return (
+    <div className={cn('rounded-xl border border-line bg-bg/50', className)} data-testid={testId}>
+      <div className="relative">
+        <div ref={box} className="overflow-hidden p-3" style={!open && tall ? { maxHeight: max } : undefined}>
+          {children}
+        </div>
+        {!open && tall && <div className="pointer-events-none absolute inset-x-0 bottom-0 h-20 rounded-b-xl" style={{ background: `linear-gradient(to bottom, transparent, ${fade})` }} />}
+      </div>
+      {tall && (
+        <button
+          type="button"
+          onClick={() => setOpen(!open)}
+          className="w-full cursor-pointer px-3 pt-0.5 pb-2.5 text-left text-xs text-zinc-400 hover:text-zinc-200"
+          data-testid="collapse-toggle"
+        >
+          {open ? 'Mostrar menos' : 'Mostrar texto completo'}
+        </button>
+      )}
+    </div>
+  )
+}
+
 const ALIGN = { l: 'text-left', c: 'text-center', r: 'text-right' } as const
 
 export type Tab = 'contexto' | 'analise' | 'desenho' | 'contrato' | 'dev' | 'revisao' | 'conversa' | 'telas' | 'linha'

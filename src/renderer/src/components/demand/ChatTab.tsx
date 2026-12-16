@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowDownToLine, ClipboardPlus, Copy, Loader2, MessageSquareReply, Send, Square, Trash2 } from 'lucide-react'
+import { ArrowDownToLine, ClipboardPlus, Copy, Hammer, Loader2, MessageSquareReply, Send, Square, Trash2 } from 'lucide-react'
 import type { ChatMsg, DemandAi } from '@shared/types'
 import { Button } from '../ui'
 import { cn } from '../../lib/utils'
 import { onlyEnabled, useAis } from '../../lib/ais'
-import { AI_LABEL, FullText, Md, areaCls } from './shared'
+import { AI_LABEL, Collapse, FullText, Md, areaCls } from './shared'
 import type { DemandTabProps } from './tabProps'
 import { ClaudeSessionsList } from '../ClaudeSessions'
 
@@ -75,7 +75,7 @@ export function ChatTab({ d, change, setResult }: Pick<DemandTabProps, 'd' | 'ch
     <div className="flex flex-col gap-3" data-testid="demand-chat">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-[11px] text-zinc-500">
-          Dúvidas pontuais sobre a demanda e o código. Só leitura: ninguém mexe em arquivo daqui. Cada agente continua a própria conversa e vê o que os outros
+          Dúvidas pontuais sobre a demanda e o código. Só leitura (pode ler arquivos e rodar git diff/log): ninguém mexe em arquivo daqui; para mudar, use o 🔨 numa resposta ou a aba Implementação. Cada agente continua a própria conversa e vê o que os outros
           responderam.
         </p>
         <button
@@ -170,11 +170,24 @@ export function ChatTab({ d, change, setResult }: Pick<DemandTabProps, 'd' | 'ch
                       <button type="button" title="Levar para o contexto da demanda" className="cursor-pointer hover:text-zinc-200" onClick={() => toContext(m)}>
                         <ClipboardPlus size={12} />
                       </button>
+                      <button
+                        type="button"
+                        title="Implementar isso: manda esta resposta para a conversa da implementação (lá o Claude pode alterar arquivos)"
+                        className="cursor-pointer hover:text-zinc-200"
+                        data-testid="chat-implement"
+                        onClick={async () => {
+                          if (!window.confirm('Mandar para a implementação? O Claude da implementação vai alterar arquivos seguindo esta resposta.')) return
+                          const r = await window.api.demandImplement(d.id, `Implemente o que ficou combinado na conversa da demanda:\n\n${m.text}\n\nAo terminar, diga o que mudou e como testar.`)
+                          setResult(r.ok ? { ok: true, message: 'Mandei para a implementação (aba Implementação).' } : r)
+                        }}
+                      >
+                        <Hammer size={12} />
+                      </button>
                       <FullText title={`${AI_LABEL[m.ai]} · ${d.key}`} text={m.text} label="" />
                     </span>
                   )}
                 </div>
-                {m.failed ? <p className="text-xs text-rose-200/80">{m.text}</p> : <Md text={m.text} />}
+                {m.failed ? <p className="text-xs text-rose-200/80">{m.text}</p> : m.text.length > 1500 ? <Collapse max={320} className="-m-3 border-0 bg-transparent" fade="#131318"><Md text={m.text} /></Collapse> : <Md text={m.text} />}
               </div>
             </div>
           )

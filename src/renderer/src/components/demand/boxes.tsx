@@ -1,6 +1,6 @@
 // Caixas da janela da demanda: imagens, dúvidas, comentários do PR, aprendizado, cópia da fila, PR, escolha da IA
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { CheckCircle2, ClipboardList, Download, ExternalLink, GitBranch, GitMerge, Copy, Lightbulb, MessageSquare, GitPullRequest, ListTodo, Loader2, MessageSquarePlus, MessageSquareReply, PenLine, Play, RotateCcw, Search, Send, Sparkles, Square, SquareTerminal, Trash2 } from 'lucide-react'
+import { CheckCircle2, ClipboardList, Copy, Download, ExternalLink, GitBranch, GitMerge, GitPullRequest, Lightbulb, Link2, ListTodo, Loader2, MessageSquare, MessageSquarePlus, MessageSquareReply, PenLine, Play, RefreshCw, RotateCcw, Search, Send, Sparkles, Square, SquareTerminal, Trash2 } from 'lucide-react'
 import type { Demand, DemandAi, DemandBusy, DemandQueueCopy, DemandStatus, GitInfo, OpResult, PrComment, PrDraft, Project, ReviewAi } from '@shared/types'
 import { looksLikeRule } from '@shared/text'
 import { ShotsView } from '../ShotsView'
@@ -724,6 +724,115 @@ export function AnalysisEditor({ d, onDone }: { d: Demand; onDone: (r: OpResult 
           Salvar
         </Button>
       </div>
+    </div>
+  )
+}
+
+/** "Instruções para esta vez": vai junto quando você clica em Analisar / Desenhar / Planejar (ex: "faça só o back, desenhe com modal") */
+export function RunNote({ value, onChange, what }: { value: string; onChange: (v: string) => void; what: string }) {
+  const [open, setOpen] = useState(!!value)
+  if (!open) {
+    return (
+      <button type="button" className="cursor-pointer text-[11px] text-purple hover:underline" onClick={() => setOpen(true)} data-testid="run-note-open">
+        + instruções para {what}
+      </button>
+    )
+  }
+  return (
+    <div className="space-y-1">
+      <div className="flex items-center justify-between text-[11px] text-zinc-500">
+        <span>Instruções para {what} (vão junto quando clicar; valem só desta vez)</span>
+        <button
+          type="button"
+          className="cursor-pointer hover:text-zinc-300"
+          onClick={() => {
+            onChange('')
+            setOpen(false)
+          }}
+        >
+          tirar
+        </button>
+      </div>
+      <textarea
+        className={areaCls + ' min-h-[56px]'}
+        autoFocus
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder="Ex: considere só o perfil gerente · use o modal que já existe · decidimos na conversa paginar de 50"
+        data-testid="run-note"
+      />
+    </div>
+  )
+}
+
+/**
+ * Link de acompanhamento (gist secreto do GitHub): o chefe/time abre e vê a etapa, as fases, o checklist,
+ * o andamento e o planejamento. Atualiza sozinho quando a demanda muda (se ligado).
+ */
+export function ShareBox({ d, onResult }: { d: Demand; onResult: (r: OpResult) => void }) {
+  const [busy, setBusy] = useState(false)
+  const run = async (opts: { auto?: boolean; remove?: boolean }) => {
+    setBusy(true)
+    const r = await window.api.demandShare(d.id, opts)
+    setBusy(false)
+    onResult(r)
+    if (r.ok && r.url && !d.share) void navigator.clipboard.writeText(r.url)
+  }
+  return (
+    <div className="space-y-2 rounded-xl border border-line bg-bg/50 p-3" data-testid="share-box">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-xs font-semibold text-zinc-200">Link de acompanhamento</span>
+        {d.share && <span className="text-[11px] text-zinc-500">atualizado em {new Date(d.share.at).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })}</span>}
+        <div className="ml-auto flex flex-wrap items-center gap-1.5">
+          {!d.share ? (
+            <Button
+              size="sm"
+              variant="primary"
+              disabled={busy}
+              data-testid="share-create"
+              onClick={() =>
+                window.confirm(
+                  'Criar um link de acompanhamento desta demanda?\n\nVira um gist SECRETO no seu GitHub (pelo gh): não aparece em buscas nem no seu perfil, mas quem tiver o link consegue ver. Vai a etapa, as fases, o checklist, o andamento e o planejamento (card, contexto, análise, desenho, contrato). Dá para apagar quando quiser.'
+                ) && void run({ auto: true })
+              }
+            >
+              {busy ? <Loader2 size={12} className="animate-spin" /> : <Link2 size={12} />} Criar link
+            </Button>
+          ) : (
+            <>
+              <Button
+                size="sm"
+                onClick={() => {
+                  void navigator.clipboard.writeText(d.share!.url)
+                  onResult({ ok: true, message: 'Link copiado.' })
+                }}
+              >
+                <Copy size={12} /> Copiar link
+              </Button>
+              <Button size="sm" onClick={() => void window.api.openExternal(d.share!.url)}>
+                Abrir
+              </Button>
+              <Button size="sm" disabled={busy} onClick={() => void run({})} title="Manda o estado de agora">
+                {busy ? <Loader2 size={12} className="animate-spin" /> : <RefreshCw size={12} />} Atualizar
+              </Button>
+              <Button size="sm" variant="ghost" disabled={busy} onClick={() => window.confirm('Apagar o link? Quem tem não vai conseguir abrir mais.') && void run({ remove: true })}>
+                <Trash2 size={12} /> Apagar
+              </Button>
+            </>
+          )}
+        </div>
+      </div>
+      {d.share ? (
+        <label className="flex cursor-pointer items-center gap-2 text-[11px] text-zinc-400">
+          <input type="checkbox" checked={d.share.auto} onChange={(e) => void run({ auto: e.target.checked })} />
+          Atualizar sozinho quando a demanda mudar (no máximo a cada minuto)
+        </label>
+      ) : (
+        <p className="text-[11px] text-zinc-500">
+          Uma página com o andamento e o planejamento para o chefe ou o time acompanharem em paralelo (como um artefato compartilhado). Quem tem GitHub pode
+          comentar na página; para ele editar, use o Planejamento .md no rodapé.
+        </p>
+      )}
     </div>
   )
 }

@@ -15,6 +15,7 @@ import { ContextTab } from './demand/ContextTab'
 import { AnalysisTab } from './demand/AnalysisTab'
 import { DesignTab } from './demand/DesignTab'
 import { ChatTab } from './demand/ChatTab'
+import { ShareBox } from './demand/boxes'
 import { planningMarkdown } from '@shared/planning'
 import { ContractTab } from './demand/ContractTab'
 import { ClaudeSessionsList } from './ClaudeSessions'
@@ -411,6 +412,9 @@ export function DemandModal({
           <p className="pt-2 text-[11px] text-zinc-500">
             <MessageSquarePlus size={11} className="inline" /> Execuções desta demanda também ficam no Histórico (busque por {d.key}).
           </p>
+          <div className="pt-3">
+            <ShareBox d={d} onResult={setResult} />
+          </div>
           {project && (
             <div className="space-y-2 pt-3">
               <div className="text-xs font-semibold text-zinc-200">Conversas do Claude Code desta demanda</div>

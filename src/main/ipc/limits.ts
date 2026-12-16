@@ -42,9 +42,9 @@ export function registerLimitsIpc(d: {
     return on ? enableStatusline() : disableStatusline()
   })
   ipcMain.handle('statusline:installed', () => statuslineInstalled())
-  ipcMain.handle('plan:generate', async (_e, id: string) => {
+  ipcMain.handle('plan:generate', async (_e, id: string, extra?: string) => {
     await demands.readyRefs(String(id), true)
-    return demands.planPhases(String(id))
+    return demands.planPhases(String(id), typeof extra === 'string' ? extra.slice(0, 8000) : '')
   })
   ipcMain.handle('plan:edit', (_e, id: string, plan: DemandPlan | null) => plans.edit(String(id), plan))
   ipcMain.handle('plan:start', (_e, id: string) => plans.start(String(id)))
@@ -88,6 +88,7 @@ export function registerLimitsIpc(d: {
     demands.noteFor(dm.id, `Planejamento exportado para ${r.filePath}`)
     return { ok: true, message: `Salvo em ${r.filePath}` }
   })
+  ipcMain.handle('demand:share', (_e, id: string, opts: { auto?: boolean; remove?: boolean }) => demands.share(String(id), opts ?? {}))
   ipcMain.handle('demand:importMd', async (_e, id: string): Promise<OpResult> => {
     const dm = demands.get(String(id))
     if (!dm) return { ok: false, message: 'Demanda não encontrada.' }
