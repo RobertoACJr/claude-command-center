@@ -73,6 +73,7 @@ import {
   RefreshCw,
   Settings,
   Sparkles,
+  Globe2,
   Search,
   Square,
   SquareTerminal,
@@ -145,6 +146,30 @@ export default function App() {
   /** Demanda aberta: id de uma existente, ou o rascunho de uma nova */
   const [demandOpen, setDemandOpen] = useState<{ id: string } | { draft: Demand } | null>(null)
   const [boardOpen, setBoardOpen] = useState(false)
+  // Ações globais: gaveta na lateral (padrão) ou coluna fixa ao lado dos projetos
+  const [actionsOpen, setActionsOpen] = useState(false)
+  const [actionsPinned, setActionsPinned] = useState(() => {
+    try {
+      return localStorage.getItem('helice.actionsPinned') === '1'
+    } catch {
+      return false
+    }
+  })
+  const pinActions = (v: boolean) => {
+    setActionsPinned(v)
+    setActionsOpen(false)
+    try {
+      localStorage.setItem('helice.actionsPinned', v ? '1' : '0')
+    } catch {
+      /* só nesta janela */
+    }
+  }
+  useEffect(() => {
+    if (!actionsOpen) return
+    const k = (e: KeyboardEvent) => e.key === 'Escape' && setActionsOpen(false)
+    window.addEventListener('keydown', k)
+    return () => window.removeEventListener('keydown', k)
+  }, [actionsOpen])
   useEffect(() => {
     const h = (e: Event) => {
       const { id, tab } = (e as CustomEvent).detail as { id: string; tab?: string }
@@ -781,7 +806,8 @@ export default function App() {
         <AwayBanner since={config.statusSince} watcher={watcher} remoteActive={activeRemote.length} onBack={togglePresence} />
       )}
 
-      <main className="grid min-h-0 min-w-0 flex-1 grid-cols-1 gap-4 overflow-x-hidden p-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+      <main className="relative flex min-h-0 min-w-0 flex-1 gap-3 overflow-x-hidden p-4">
+        <div className="min-h-0 min-w-0 flex-1">
         <ProjectsPanel
           projects={config.projects}
           accounts={config.accounts}
@@ -812,13 +838,55 @@ export default function App() {
           }}
           onNewDemand={(projectId, preset) => setDemandOpen({ draft: { ...newDemand(projectId), ...(preset ?? {}) } })}
         />
-        <ScriptsPanel
-          scripts={globalScripts}
-          projects={config.projects}
-          runningTabs={runningTabs}
-          onAdd={() => setScriptModal({ open: true, item: null, preset: 'ask' })}
-          actions={scriptActions}
-        />
+        </div>
+        {actionsPinned ? (
+          <div className="min-h-0 w-[min(440px,38%)] shrink-0">
+            <ScriptsPanel
+              scripts={globalScripts}
+              projects={config.projects}
+              runningTabs={runningTabs}
+              onAdd={() => setScriptModal({ open: true, item: null, preset: 'ask' })}
+              actions={scriptActions}
+              pinned
+              onTogglePin={() => pinActions(false)}
+            />
+          </div>
+        ) : (
+          <>
+            {/* Ações globais recolhidas: uma aba fina na lateral; clicar abre a gaveta */}
+            <button
+              type="button"
+              onClick={() => setActionsOpen(!actionsOpen)}
+              data-testid="actions-rail"
+              title="Ações globais (scripts que servem para qualquer projeto)"
+              className={cn(
+                'flex w-9 shrink-0 cursor-pointer flex-col items-center gap-2 rounded-2xl border bg-card py-3 text-xs text-zinc-400 transition-colors hover:border-violet/50 hover:text-zinc-200',
+                actionsOpen ? 'border-violet/50 text-zinc-200' : 'border-line'
+              )}
+            >
+              <Globe2 size={15} className="text-purple" />
+              <span className="[writing-mode:vertical-rl]">Ações globais</span>
+              <span className="rounded-full bg-white/5 px-1.5 py-0.5 text-[10px] text-zinc-500">{globalScripts.length}</span>
+              {globalScripts.some((s) => runningTabs.has(`script:${s.id}`)) && <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-violet" title="Tem ação rodando" />}
+            </button>
+            {actionsOpen && (
+              <>
+                <div className="absolute inset-0 z-20" onMouseDown={() => setActionsOpen(false)} />
+                <div className="animate-modal absolute top-4 right-[3.25rem] bottom-4 z-30 w-[min(440px,calc(100%-5rem))] shadow-2xl">
+                  <ScriptsPanel
+                    scripts={globalScripts}
+                    projects={config.projects}
+                    runningTabs={runningTabs}
+                    onAdd={() => setScriptModal({ open: true, item: null, preset: 'ask' })}
+                    actions={scriptActions}
+                    onTogglePin={() => pinActions(true)}
+                    onClose={() => setActionsOpen(false)}
+                  />
+                </div>
+              </>
+            )}
+          </>
+        )}
       </main>
 
       <AlertsBar

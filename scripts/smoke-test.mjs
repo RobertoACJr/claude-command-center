@@ -184,12 +184,18 @@ try {
   }
   await evaluate(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))`)
   await sleep(300)
+  // Ações globais ficam numa gaveta na lateral: abre pela aba
+  await evaluate(`document.querySelector('[data-testid="actions-rail"]')?.click()`)
+  await sleep(300)
+  if (!(await evaluate(`!!document.querySelector('[data-testid="global-actions"]')`))) fail('Gaveta das ações globais não abriu')
   if (!(await clickByText('Ação'))) fail('Botão + Ação não encontrado')
   await sleep(400)
   const ta = await bodyText()
   if (!ta.includes('Ação global')) fail('Modal de ação global não abriu')
   if (!ta.includes('Inserir variável')) fail('Modal de ação sem "Inserir variável"')
   if (!ta.includes('Ordem para o ChatGPT')) fail('Modal de ação sem o tipo ChatGPT')
+  await evaluate(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))`)
+  await sleep(300)
   await evaluate(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))`)
   await sleep(300)
   console.log('✓ Modais de projeto e ação abriram')

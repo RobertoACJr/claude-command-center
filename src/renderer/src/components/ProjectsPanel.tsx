@@ -110,7 +110,7 @@ export function ProjectsPanel({
     setCollapsed(n)
   }
   return (
-    <section className="flex min-h-0 min-w-0 flex-col rounded-2xl border border-line bg-card">
+    <section className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden rounded-2xl border border-line bg-card">
       <div className="flex items-center justify-between border-b border-line px-4 py-3">
         <div className="flex items-center gap-2">
           <FolderGit2 size={16} className="text-purple" />
@@ -162,7 +162,7 @@ export function ProjectsPanel({
         </div>
       </div>
 
-      <div data-testid="panel-list" className="min-h-0 flex-1 space-y-2 overflow-y-auto overflow-x-hidden p-3">
+      <div data-testid="panel-list" className="panel-scroll min-h-0 flex-1 space-y-2 overflow-y-auto overflow-x-hidden p-3">
         {projects.length === 0 && (
           <EmptyState
             icon={<FolderGit2 size={20} />}

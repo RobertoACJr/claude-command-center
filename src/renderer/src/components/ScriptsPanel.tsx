@@ -1,4 +1,4 @@
-import { Bot, Copy, FileCode2, FolderTree, Gem, Globe2, Loader2, Pencil, Play, Plus, Sparkles, SquareTerminal, Trash2 } from 'lucide-react'
+import { Bot, Copy, FileCode2, FolderTree, Gem, Globe2, Loader2, Pencil, Pin, PinOff, Play, Plus, Sparkles, SquareTerminal, Trash2, X } from 'lucide-react'
 import type { Project, Script } from '@shared/types'
 import { Button, EmptyState, IconButton } from './ui'
 import { cn, extractProjectKeys, extractUserVariables, targetLabel } from '../lib/utils'
@@ -114,21 +114,37 @@ export function ScriptsPanel({
   runningTabs: Set<string>
   onAdd: () => void
   actions: ScriptActions
+  /** Na gaveta lateral: fixar como coluna / fechar */
+  pinned?: boolean
+  onTogglePin?: () => void
+  onClose?: () => void
 }) {
   return (
-    <section className="flex min-h-0 min-w-0 flex-col rounded-2xl border border-line bg-card">
+    <section className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden rounded-2xl border border-line bg-card" data-testid="global-actions">
       <div className="flex items-center justify-between border-b border-line px-4 py-3">
         <div className="flex items-center gap-2">
           <Globe2 size={16} className="text-purple" />
           <h2 className="text-sm font-semibold text-zinc-100">Ações globais</h2>
           <span className="rounded-full bg-white/5 px-2 py-0.5 text-[11px] text-zinc-500">{scripts.length}</span>
         </div>
-        <Button variant="primary" size="sm" onClick={onAdd}>
-          <Plus size={14} /> Ação
-        </Button>
+        <div className="flex items-center gap-1">
+          <Button variant="primary" size="sm" onClick={onAdd}>
+            <Plus size={14} /> Ação
+          </Button>
+          {onTogglePin && (
+            <IconButton title={pinned ? 'Soltar (vira gaveta na lateral)' : 'Fixar como coluna ao lado dos projetos'} onClick={onTogglePin} data-testid="actions-pin">
+              {pinned ? <PinOff size={15} /> : <Pin size={15} />}
+            </IconButton>
+          )}
+          {onClose && (
+            <IconButton title="Fechar (Esc)" onClick={onClose}>
+              <X size={16} />
+            </IconButton>
+          )}
+        </div>
       </div>
 
-      <div data-testid="panel-list" className="min-h-0 flex-1 space-y-2 overflow-y-auto overflow-x-hidden p-3">
+      <div data-testid="panel-list" className="panel-scroll min-h-0 flex-1 space-y-2 overflow-y-auto overflow-x-hidden p-3">
         {scripts.length === 0 && (
           <EmptyState
             icon={<FileCode2 size={20} />}

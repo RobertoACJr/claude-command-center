@@ -127,3 +127,11 @@ body {
 .modal-max .overflow-y-auto[class*='max-h-['] {
   max-height: none;
 }
+
+/* Listas dentro dos painéis arredondados: a barra não encosta nas pontas (o canto de baixo é bem curvo) */
+.panel-scroll::-webkit-scrollbar-track {
+  margin: 10px 0 18px;
+}
+.panel-scroll::-webkit-scrollbar {
+  width: 8px;
+}
