@@ -667,20 +667,30 @@ export function relatedFromFields(key: string, f: Record<string, any>): Array<{ 
 async function jiraRelated(base: string, auth: string, key: string, f: Record<string, any>): Promise<JiraRelated[]> {
   try {
     const refs = relatedFromFields(key, f)
-    const get = async (path: string) => {
+    const call = async (path: string): Promise<{ status: number; data: any }> => {
       const ctrl = new AbortController()
       const t = setTimeout(() => ctrl.abort(), 15_000)
       try {
         const r = await fetch(`${base}/rest/api/2/${path}`, { headers: { Authorization: auth, Accept: 'application/json' }, signal: ctrl.signal })
-        return r.ok ? ((await r.json()) as any) : null
+        return { status: r.status, data: r.ok ? await r.json() : null }
       } catch {
-        return null
+        return { status: 0, data: null }
       } finally {
         clearTimeout(t)
       }
     }
-    // Filhos (épico ou pai de outros cards)
-    const kids = await get(`search?jql=${encodeURIComponent(`parent = ${key} ORDER BY created ASC`)}&fields=summary,status,issuetype,description&maxResults=20`)
+    const get = async (path: string) => (await call(path)).data
+    // Busca por JQL: Jira Cloud novo usa search/jql (o search antigo foi desligado e responde 410); Server usa search
+    const search = async (jql: string) => {
+      const q = `jql=${encodeURIComponent(jql)}&fields=summary,status,issuetype,description&maxResults=30`
+      let r = await call(`search/jql?${q}`)
+      if (r.status === 404 || r.status === 405 || r.status === 410) r = await call(`search?${q}`)
+      return ((r.data?.issues ?? []) as Array<Record<string, any>>).filter((i) => i?.key)
+    }
+    // Filhos: pelo campo pai (Jira Cloud, inclusive épicos); sem nenhum, o "Epic Link" dos Jiras antigos
+    let kidList = await search(`parent = ${key} ORDER BY created ASC`)
+    if (!kidList.length) kidList = await search(`"Epic Link" = ${key} ORDER BY created ASC`)
+    const kids = { issues: kidList }
     const fromKids: JiraRelated[] = ((kids?.issues ?? []) as Array<Record<string, any>>)
       .filter((i) => !refs.some((r) => r.key === i.key))
       .map((i) => ({

@@ -480,3 +480,33 @@ test('Jira: pai, subtarefas e vínculos do card viram cards relacionados no cont
   )
   assert.match(ctx, /### Cards relacionados[\s\S]*\*\*W-2\*\* \(subtarefa; Subtarefa · Em andamento\): API do filtro\n  endpoint GET/)
 })
+
+test('Jira: filhos vêm do search/jql (o search antigo responde 410) e o épico antigo pelo "Epic Link"', async () => {
+  const { fetchJiraIssue } = require('../src/main/demands') as typeof import('../src/main/demands')
+  const { secrets } = require('../src/main/secrets') as typeof import('../src/main/secrets')
+  store.update((c) => {
+    c.integrations.jira.url = 'https://x.atlassian.net'
+    c.integrations.jira.email = 'a@b.c'
+  })
+  secrets.set('jira.token', 't')
+  const seen: string[] = []
+  const orig = globalThis.fetch
+  globalThis.fetch = (async (u: string) => {
+    const url = decodeURIComponent(String(u))
+    seen.push(url)
+    const json = (status: number, body: unknown) => ({ ok: status < 300, status, json: async () => body }) as any
+    if (url.includes('/issue/EP-1?')) return json(200, { fields: { summary: 'épico', subtasks: [], issuelinks: [] } })
+    if (url.includes('/search?')) return json(410, {})
+    if (url.includes('/search/jql?') && url.includes('parent = EP-1')) return json(200, { issues: [] })
+    if (url.includes('/search/jql?') && url.includes('"Epic Link" = EP-1')) return json(200, { issues: [{ key: 'EP-2', fields: { summary: 'filho antigo', status: { name: 'A fazer' } } }] })
+    return json(404, {})
+  }) as any
+  try {
+    const r = await fetchJiraIssue('EP-1')
+    assert.equal(r.ok, true)
+    assert.deepEqual((r as any).jira.related.map((x: any) => [x.key, x.rel]), [['EP-2', 'filho']])
+    assert.ok(seen.some((u) => u.includes('/search/jql?')))
+  } finally {
+    globalThis.fetch = orig
+  }
+})
