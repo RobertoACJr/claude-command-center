@@ -8,7 +8,7 @@ export { mergeChecklist, testItems } from '../shared/checklist'
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'fs'
 import { writeFileAtomic } from './fsutil'
 import { join } from 'path'
-import type { ChatMsg, ClaudeSessionMsg, Demand, DemandAi, DemandDoc, DevLogEntry, DemandPlan, DemandBusy, DemandJira, DemandQueueCopy, DemandReview, DemandStatus, DemandTiming, DemandType, OpResult, PrComment, PrDraft, Project, RelatedBranch, ReviewAi, RunEvent, TaskTier, TestResult } from '../shared/types'
+import type { ChatMsg, ClaudeSessionMsg, Demand, DemandAi, DemandDoc, DevLogEntry, JiraRelated, DemandPlan, DemandBusy, DemandJira, DemandQueueCopy, DemandReview, DemandStatus, DemandTiming, DemandType, OpResult, PrComment, PrDraft, Project, RelatedBranch, ReviewAi, RunEvent, TaskTier, TestResult } from '../shared/types'
 import { spawn } from 'child_process'
 import { baseBranch, bringQueueToBranch, dirSize, fetchRemoteBranch, git, gitInfo, githubRepoOf, goToDemandBranch, linkedProjectsOf, queueAhead, remotesOf, remoteUrl, removeWorktree, updateWithBase, type DemandBranchResult } from './git'
 import { readGuides } from './guides'
@@ -215,6 +215,14 @@ export function demandContext(d: Demand, project?: Project, refs: Project[] = []
     parts.push(
       `## Card do Jira\nTipo: ${j.type || '?'} · Status: ${j.status || '?'} · Prioridade: ${j.priority || '?'}\n${j.url}\n\n### Descrição\n${j.description || '(sem descrição)'}`
     )
+    if (j.related?.length) {
+      parts.push(
+        '### Cards relacionados (pai, subtarefas, filhos e vínculos; considere o que cada um já cobre)\n' +
+          j.related
+            .map((r) => `- **${r.key}** (${r.rel}; ${r.type || '?'} · ${r.status || '?'}): ${r.summary}${r.description ? `\n  ${r.description.replace(/\n+/g, ' ').slice(0, 600)}` : ''}`)
+            .join('\n')
+      )
+    }
     if (j.comments.length) {
       parts.push('### Comentários\n' + j.comments.map((c) => `- **${c.author}** (${c.at}): ${c.body}`).join('\n'))
     }
@@ -636,6 +644,74 @@ export async function postJiraComment(key: string, body: string): Promise<OpResu
   }
 }
 
+/** Ligações do card no formato do Jira → lista (sem repetir, sem o próprio card) */
+export function relatedFromFields(key: string, f: Record<string, any>): Array<{ key: string; rel: string }> {
+  const out: Array<{ key: string; rel: string }> = []
+  const add = (k: unknown, rel: string) => {
+    const kk = typeof k === 'string' ? k : ''
+    if (kk && kk !== key && !out.some((x) => x.key === kk)) out.push({ key: kk, rel })
+  }
+  if (f.parent?.key) add(f.parent.key, 'pai')
+  for (const s of f.subtasks ?? []) add(s?.key, 'subtarefa')
+  for (const l of f.issuelinks ?? []) {
+    if (l?.outwardIssue) add(l.outwardIssue.key, str(l.type?.outward) || 'vinculado')
+    if (l?.inwardIssue) add(l.inwardIssue.key, str(l.type?.inward) || 'vinculado')
+  }
+  return out
+}
+
+/**
+ * Cards ligados com resumo, status e começo da descrição: pai/épico, subtarefas, vínculos e,
+ * se for épico/pai, os filhos (JQL parent = KEY). No máximo 20; falha aqui não atrapalha o card.
+ */
+async function jiraRelated(base: string, auth: string, key: string, f: Record<string, any>): Promise<JiraRelated[]> {
+  try {
+    const refs = relatedFromFields(key, f)
+    const get = async (path: string) => {
+      const ctrl = new AbortController()
+      const t = setTimeout(() => ctrl.abort(), 15_000)
+      try {
+        const r = await fetch(`${base}/rest/api/2/${path}`, { headers: { Authorization: auth, Accept: 'application/json' }, signal: ctrl.signal })
+        return r.ok ? ((await r.json()) as any) : null
+      } catch {
+        return null
+      } finally {
+        clearTimeout(t)
+      }
+    }
+    // Filhos (épico ou pai de outros cards)
+    const kids = await get(`search?jql=${encodeURIComponent(`parent = ${key} ORDER BY created ASC`)}&fields=summary,status,issuetype,description&maxResults=20`)
+    const fromKids: JiraRelated[] = ((kids?.issues ?? []) as Array<Record<string, any>>)
+      .filter((i) => !refs.some((r) => r.key === i.key))
+      .map((i) => ({
+        key: str(i.key),
+        rel: 'filho',
+        summary: str(i.fields?.summary),
+        status: str(i.fields?.status?.name),
+        type: str(i.fields?.issuetype?.name),
+        description: cleanJira(str(i.fields?.description)).slice(0, 1500),
+        url: `${base}/browse/${i.key}`
+      }))
+    const detailed = await Promise.all(
+      refs.slice(0, 20).map(async (r) => {
+        const i = await get(`issue/${encodeURIComponent(r.key)}?fields=summary,status,issuetype,description`)
+        return {
+          key: r.key,
+          rel: r.rel,
+          summary: str(i?.fields?.summary),
+          status: str(i?.fields?.status?.name),
+          type: str(i?.fields?.issuetype?.name),
+          description: cleanJira(str(i?.fields?.description)).slice(0, 1500),
+          url: `${base}/browse/${r.key}`
+        }
+      })
+    )
+    return [...detailed, ...fromKids].slice(0, 30)
+  } catch {
+    return []
+  }
+}
+
 export async function fetchJiraIssue(key: string): Promise<{ ok: true; jira: DemandJira } | { ok: false; message: string }> {
   const j = store.get().integrations.jira
   const token = secrets.get('jira.token')
@@ -643,13 +719,14 @@ export async function fetchJiraIssue(key: string): Promise<{ ok: true; jira: Dem
     return { ok: false, message: 'Configure o Jira (Configurações → Integrações) ou cole a descrição do card em Contexto.' }
   }
   const base = j.url.replace(/\/+$/, '')
+  const auth = 'Basic ' + Buffer.from(`${j.email}:${token}`).toString('base64')
   const ctrl = new AbortController()
   const timer = setTimeout(() => ctrl.abort(), 20_000)
   try {
     const res = await fetch(
-      `${base}/rest/api/2/issue/${encodeURIComponent(key)}?fields=summary,description,comment,status,issuetype,priority,attachment`,
+      `${base}/rest/api/2/issue/${encodeURIComponent(key)}?fields=summary,description,comment,status,issuetype,priority,attachment,parent,subtasks,issuelinks`,
       {
-        headers: { Authorization: 'Basic ' + Buffer.from(`${j.email}:${token}`).toString('base64'), Accept: 'application/json' },
+        headers: { Authorization: auth, Accept: 'application/json' },
         signal: ctrl.signal
       }
     )
@@ -673,7 +750,8 @@ export async function fetchJiraIssue(key: string): Promise<{ ok: true; jira: Dem
         })),
         attachments: ((f.attachment ?? []) as Array<Record<string, any>>).map((a) => str(a.filename)).filter(Boolean),
         url: `${base}/browse/${key}`,
-        fetchedAt: Date.now()
+        fetchedAt: Date.now(),
+        related: await jiraRelated(base, auth, key, f)
       }
     }
   } catch (err) {
@@ -974,9 +1052,9 @@ export class DemandManager {
     if (!r.ok) return r
     d.jira = r.jira
     if (!d.title.trim()) d.title = r.jira.summary
-    this.note(d, `Card atualizado do Jira (${r.jira.comments.length} comentário(s))`)
+    this.note(d, `Card atualizado do Jira (${r.jira.comments.length} comentário(s)${r.jira.related?.length ? `, ${r.jira.related.length} card(s) relacionado(s)` : ''})`)
     this.persist(d)
-    return { ok: true, message: `Card ${d.key} carregado do Jira.` }
+    return { ok: true, message: `Card ${d.key} carregado do Jira${r.jira.related?.length ? ` com ${r.jira.related.length} card(s) relacionado(s) (pai, subtarefas, filhos e vínculos)` : ''}.` }
   }
 
   /** Pastas extras que o Claude pode ler: projetos de consulta + prints da demanda */

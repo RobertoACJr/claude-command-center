@@ -39,6 +39,25 @@ export function ContextTab(props: DemandTabProps) {
                     {d.jira.attachments.length > 0 && ` · ${d.jira.attachments.length} anexo(s)`} · atualizado{' '}
                     {new Date(d.jira.fetchedAt).toLocaleString()}
                   </div>
+                  {(d.jira.related?.length ?? 0) > 0 && (
+                    <div className="space-y-1 rounded-lg border border-line bg-bg/40 p-2" data-testid="jira-related">
+                      <div className="text-[11px] font-medium text-zinc-400">Cards relacionados (a IA também lê)</div>
+                      {d.jira.related!.map((r) => (
+                        <button
+                          key={r.key + r.rel}
+                          type="button"
+                          onClick={() => window.api.openExternal(r.url)}
+                          title={r.description || r.summary}
+                          className="flex w-full min-w-0 cursor-pointer items-center gap-2 rounded-md px-1.5 py-0.5 text-left text-xs hover:bg-white/5"
+                        >
+                          <span className="w-28 shrink-0 truncate text-[10px] text-zinc-500">{r.rel}</span>
+                          <span className="shrink-0 font-mono text-[11px] text-purple">{r.key}</span>
+                          <span className="min-w-0 flex-1 truncate text-zinc-300">{r.summary}</span>
+                          <span className="shrink-0 text-[10px] text-zinc-500">{r.status}</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
                   <Collapse max={220}>
                     <Md text={d.jira.description || '(sem descrição)'} />
                     {d.jira.comments.length > 0 && (

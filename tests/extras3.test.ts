@@ -454,3 +454,29 @@ test('parar projeto: fica "parando" (ele e os ligados) até o processo fechar, d
   stopResolve()
   await done
 })
+
+test('Jira: pai, subtarefas e vínculos do card viram cards relacionados no contexto', () => {
+  const { relatedFromFields, demandContext } = require('../src/main/demands') as typeof import('../src/main/demands')
+  const refs = relatedFromFields('W-1', {
+    parent: { key: 'W-EPIC' },
+    subtasks: [{ key: 'W-2' }, { key: 'W-2' }],
+    issuelinks: [
+      { type: { outward: 'bloqueia', inward: 'é bloqueado por' }, outwardIssue: { key: 'W-3' } },
+      { type: { outward: 'bloqueia', inward: 'é bloqueado por' }, inwardIssue: { key: 'W-4' } },
+      { type: { outward: 'relates to' }, outwardIssue: { key: 'W-1' } }
+    ]
+  })
+  assert.deepEqual(refs, [
+    { key: 'W-EPIC', rel: 'pai' },
+    { key: 'W-2', rel: 'subtarefa' },
+    { key: 'W-3', rel: 'bloqueia' },
+    { key: 'W-4', rel: 'é bloqueado por' }
+  ])
+  const ctx = demandContext(
+    normDemand({
+      key: 'W-1',
+      jira: { summary: 's', status: 'x', type: 'Story', priority: '', description: 'd', comments: [], attachments: [], url: 'u', fetchedAt: 1, related: [{ key: 'W-2', rel: 'subtarefa', summary: 'API do filtro', status: 'Em andamento', type: 'Subtarefa', description: 'endpoint GET', url: 'u2' }] } as any
+    })
+  )
+  assert.match(ctx, /### Cards relacionados[\s\S]*\*\*W-2\*\* \(subtarefa; Subtarefa · Em andamento\): API do filtro\n  endpoint GET/)
+})

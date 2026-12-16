@@ -904,6 +904,20 @@ export interface DemandJira {
   attachments: string[]
   url: string
   fetchedAt: number
+  /** Cards ligados: pai/épico, subtarefas, filhos e vínculos ("bloqueia", "relacionado a"…) */
+  related?: JiraRelated[]
+}
+
+export interface JiraRelated {
+  key: string
+  /** Como se liga a este card (ex: "pai", "subtarefa", "filho do épico", "bloqueia", "é bloqueado por") */
+  rel: string
+  summary: string
+  status: string
+  type: string
+  /** Começo da descrição */
+  description: string
+  url: string
 }
 
 export interface Demand {
