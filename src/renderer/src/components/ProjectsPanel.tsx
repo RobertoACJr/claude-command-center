@@ -297,7 +297,8 @@ function useTick(active: boolean) {
   }, [active])
 }
 
-function RunChip({ p, run }: { p: Project; run: ProjectRunState | undefined }) {
+/** small: na linha das etiquetas (branch, alterados…), do mesmo tamanho delas; sem small: ao lado do botão Executar */
+function RunChip({ p, run, small }: { p: Project; run: ProjectRunState | undefined; small?: boolean }) {
   const state = run?.state ?? 'stopped'
   useTick(state === 'running')
   if (!p.runCommand && state !== 'external' && run?.healthy === undefined) return null
@@ -323,7 +324,14 @@ function RunChip({ p, run }: { p: Project; run: ProjectRunState | undefined }) {
     }
   }[state]
   return (
-    <span className={cn('inline-flex h-7 shrink-0 items-center gap-1.5 rounded-lg border px-2.5 text-xs', look.cls)} data-testid="run-chip">
+    <span
+      className={cn(
+        'inline-flex shrink-0 items-center gap-1.5 border',
+        small ? 'rounded-md px-1.5 py-0.5 text-[11px]' : 'h-7 rounded-lg px-2.5 text-xs',
+        look.cls
+      )}
+      data-testid="run-chip"
+    >
       <span className={cn('h-1.5 w-1.5 rounded-full', look.dot)} />
       {look.label}
       {run?.healthy !== undefined && (
@@ -614,7 +622,7 @@ function ProjectCard({
             sem push
           </span>
         )}
-        <RunChip p={p} run={run} />
+        <RunChip p={p} run={run} small />
         {links.length > 0 && (
           <span
             title="Projetos ligados: dá para subir, parar e sincronizar as branches juntos"
