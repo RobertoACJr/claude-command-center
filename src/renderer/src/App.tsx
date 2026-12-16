@@ -863,10 +863,18 @@ export default function App() {
         ) : (
           <>
             {/* Ações globais recolhidas: aba fina na lateral (nome no hover); clicar abre a gaveta com a máscara das janelas */}
-            <div className="flex w-9 shrink-0 flex-col items-center gap-2 rounded-2xl border border-line bg-card py-2 transition-colors hover:border-violet/50">
+            <div
+              className="flex w-9 shrink-0 cursor-pointer flex-col items-center gap-2 rounded-2xl border border-line bg-card py-2 transition-colors hover:border-violet/50 hover:bg-card-2"
+              onClick={() => setActionsOpen(true)}
+              title={`Ações globais (${globalScripts.length}): clique para abrir`}
+              data-testid="actions-rail-area"
+            >
               <button
                 type="button"
-                onClick={() => setActionsOpen(true)}
+                onClick={(e) => {
+                  e.stopPropagation()
+                  setActionsOpen(true)
+                }}
                 data-testid="actions-rail"
                 aria-label="Ações globais"
                 data-tip={`Ações globais (${globalScripts.length})`}
@@ -885,7 +893,10 @@ export default function App() {
               )}
               <button
                 type="button"
-                onClick={() => pinActions(true)}
+                onClick={(e) => {
+                  e.stopPropagation()
+                  pinActions(true)
+                }}
                 title="Expandir as ações globais (coluna ao lado dos projetos)"
                 data-testid="actions-expand"
                 className="mt-auto flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg text-zinc-500 hover:bg-white/5 hover:text-zinc-200"
