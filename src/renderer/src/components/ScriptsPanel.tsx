@@ -106,7 +106,10 @@ export function ScriptsPanel({
   projects,
   runningTabs,
   onAdd,
-  actions
+  actions,
+  pinned,
+  onTogglePin,
+  onClose
 }: {
   /** Só as ações globais (sem os scripts que pertencem a um projeto) */
   scripts: Script[]
