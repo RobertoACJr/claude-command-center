@@ -5,7 +5,7 @@ import { EnvModal, LogModal, PortOwnerChip, ProfilesMenu, SyncLinkedMenu } from 
 import { ClaudeSessionsModal } from './ClaudeSessions'
 import { statusInfo } from './DemandModal'
 import { Button, EmptyState, IconButton } from './ui'
-import { ScriptRow, type ScriptActions } from './ScriptsPanel'
+import { FavoriteScripts, ScriptRow, type ScriptActions } from './ScriptsPanel'
 import { cn, fmtDuration, shortPath } from '../lib/utils'
 
 export function ProjectsPanel({
@@ -183,6 +183,7 @@ export function ProjectsPanel({
             p={p}
             accountName={accounts.find((a) => a.id === accOf(p))?.name}
             suggestions={suggestions.filter((x) => x.projectId === p.id)}
+            unassigned={suggestions.filter((x) => !x.projectId)}
             branch={branches[p.id]}
             session={remote[p.id]}
             run={runStates[p.id]}
@@ -357,10 +358,13 @@ function ProjectCard({
   onOpenLog,
   onToolResult,
   accountName,
-  suggestions = []
+  suggestions = [],
+  unassigned = []
 }: {
   /** Cards do Jira atribuídos a você, sem demanda, que parecem deste projeto */
   suggestions?: JiraSuggestion[]
+  /** Cards do Jira que não casaram com nenhum projeto (aparecem recolhidos em todos) */
+  unassigned?: JiraSuggestion[]
   /** Conta das IAs do projeto (vazio = a padrão do PC) */
   accountName?: string
   collapsed: boolean
@@ -718,6 +722,26 @@ function ProjectCard({
             Demandas ({openDemands.length})
             {!showDemands && suggestions.length > 0 && <span className="normal-case tracking-normal text-purple">· {suggestions.length} novo(s) no Jira</span>}
           </button>
+          {/* Recolhida: as em desenvolvimento (e as com a IA trabalhando) ficam à mão, só o número */}
+          {!showDemands && (
+            <div className="ml-2 mr-auto flex min-w-0 flex-wrap items-center gap-1" data-testid="demand-chips">
+              {openDemands
+                .filter((d) => d.status === 'dev' || demandsBusy.some((x) => x.demandId === d.id) || d.chatPending)
+                .slice(0, 6)
+                .map((d) => (
+                  <button
+                    key={d.id}
+                    type="button"
+                    onClick={() => onOpenDemand(d)}
+                    title={`${d.key} · ${d.title || d.jira?.summary || ''}`}
+                    className="flex cursor-pointer items-center gap-1 rounded-md border border-line bg-bg/60 px-1.5 py-px font-mono text-[10px] text-purple hover:border-violet/50"
+                  >
+                    {(demandsBusy.some((x) => x.demandId === d.id) || d.chatPending) && <Loader2 size={9} className="animate-spin" />}
+                    {d.key}
+                  </button>
+                ))}
+            </div>
+          )}
           <div className="flex items-center">
           {demands.length > 0 && (
             <IconButton
@@ -750,6 +774,28 @@ function ProjectCard({
             ))}
           </div>
         )}
+        {showDemands && unassigned.length > 0 && (
+          <details className="mt-1.5 rounded-lg border border-dashed border-line px-2 py-1" data-testid="jira-unassigned">
+            <summary className="cursor-pointer text-[11px] text-zinc-500 hover:text-zinc-300">
+              {unassigned.length} card(s) do Jira sem projeto definido
+            </summary>
+            <div className="mt-1 space-y-0.5 pb-1">
+              {unassigned.slice(0, 15).map((x) => (
+                <div key={x.key} className="flex min-w-0 items-center gap-2 text-[11px]" title={x.jiraProject ? `Projeto no Jira: ${x.jiraProject}` : 'Sem o campo Projeto no card'}>
+                  <span className="shrink-0 font-mono text-purple">{x.key}</span>
+                  <span className="min-w-0 flex-1 truncate text-zinc-400">{x.summary}</span>
+                  <button
+                    type="button"
+                    className="shrink-0 cursor-pointer text-purple hover:underline"
+                    onClick={() => onNewDemand(p.id, { key: x.key, title: x.summary })}
+                  >
+                    criar aqui
+                  </button>
+                </div>
+              ))}
+            </div>
+          </details>
+        )}
         {showDemands && (
           <div className="mt-1.5 space-y-1">
             {(showDone ? demands : openDemands).map((d) => {
@@ -766,6 +812,11 @@ function ProjectCard({
                   <span className="shrink-0 font-mono text-[11px] text-purple">{d.key}</span>
                   <span className="min-w-0 flex-1 truncate text-xs text-zinc-300">{d.title || d.jira?.summary || ''}</span>
                   {b && <Loader2 size={12} className="shrink-0 animate-spin text-purple" />}
+                  {!b && d.chatPending && (
+                    <span className="flex shrink-0 items-center gap-1 text-[10px] text-purple" title="A IA está respondendo na aba Conversa">
+                      <Loader2 size={11} className="animate-spin" /> conversa
+                    </span>
+                  )}
                   {d.hours ? <span className="shrink-0 text-[10px] text-zinc-500">{d.hours}h</span> : null}
                   <span className={cn('shrink-0 rounded border px-1.5 text-[10px]', st.cls)}>{st.label}</span>
                 </button>
@@ -795,6 +846,11 @@ function ProjectCard({
             {showScripts ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
             Scripts do projeto ({scripts.length})
           </button>
+          {!showScripts && (
+            <div className="ml-2 mr-auto">
+              <FavoriteScripts scripts={scripts} runningTabs={runningTabs} actions={scriptActions} />
+            </div>
+          )}
           <IconButton title="Novo script deste projeto" tone="accent" onClick={() => onAddScript(p.id)}>
             <Plus size={13} />
           </IconButton>

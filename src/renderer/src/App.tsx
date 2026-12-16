@@ -21,7 +21,7 @@ import type {
 } from '@shared/types'
 import { Header } from './components/Header'
 import { ProjectsPanel } from './components/ProjectsPanel'
-import { ScriptsPanel, type ScriptActions } from './components/ScriptsPanel'
+import { FavoriteScripts, ScriptsPanel, type ScriptActions } from './components/ScriptsPanel'
 import { ProjectModal } from './components/ProjectModal'
 import { ScriptModal } from './components/ScriptModal'
 import { VariablesModal } from './components/VariablesModal'
@@ -601,7 +601,8 @@ export default function App() {
       await save(window.api.saveScript(copy))
       setScriptModal({ open: true, item: copy })
     },
-    onDelete: (s) => setConfirm({ kind: 'script', item: s })
+    onDelete: (s) => setConfirm({ kind: 'script', item: s }),
+    onToggleFavorite: (s) => void save(window.api.saveScript({ ...s, favorite: !s.favorite }))
   }
 
   const openProjectTerminal = (projectId: string) => {
@@ -854,21 +855,30 @@ export default function App() {
         ) : (
           <>
             {/* Ações globais recolhidas: uma aba fina na lateral; clicar abre a gaveta */}
-            <button
-              type="button"
-              onClick={() => setActionsOpen(!actionsOpen)}
-              data-testid="actions-rail"
-              title="Ações globais (scripts que servem para qualquer projeto)"
+            <div
               className={cn(
-                'flex w-9 shrink-0 cursor-pointer flex-col items-center gap-2 rounded-2xl border bg-card py-3 text-xs text-zinc-400 transition-colors hover:border-violet/50 hover:text-zinc-200',
-                actionsOpen ? 'border-violet/50 text-zinc-200' : 'border-line'
+                'flex w-9 shrink-0 flex-col items-center gap-2 rounded-2xl border bg-card py-3 transition-colors',
+                actionsOpen ? 'border-violet/50' : 'border-line hover:border-violet/50'
               )}
             >
-              <Globe2 size={15} className="text-purple" />
-              <span className="[writing-mode:vertical-rl]">Ações globais</span>
-              <span className="rounded-full bg-white/5 px-1.5 py-0.5 text-[10px] text-zinc-500">{globalScripts.length}</span>
-              {globalScripts.some((s) => runningTabs.has(`script:${s.id}`)) && <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-violet" title="Tem ação rodando" />}
-            </button>
+              <button
+                type="button"
+                onClick={() => setActionsOpen(!actionsOpen)}
+                data-testid="actions-rail"
+                title="Ações globais (scripts que servem para qualquer projeto)"
+                className="flex cursor-pointer flex-col items-center gap-2 text-xs text-zinc-400 hover:text-zinc-200"
+              >
+                <Globe2 size={15} className="text-purple" />
+                <span className="[writing-mode:vertical-rl]">Ações globais</span>
+                <span className="rounded-full bg-white/5 px-1.5 py-0.5 text-[10px] text-zinc-500">{globalScripts.length}</span>
+                {globalScripts.some((s) => runningTabs.has(`script:${s.id}`)) && <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-violet" title="Tem ação rodando" />}
+              </button>
+              {globalScripts.some((s) => s.favorite) && (
+                <div className="border-t border-line pt-2">
+                  <FavoriteScripts scripts={globalScripts} runningTabs={runningTabs} actions={scriptActions} vertical />
+                </div>
+              )}
+            </div>
             {actionsOpen && (
               <>
                 <div className="absolute inset-0 z-20" onMouseDown={() => setActionsOpen(false)} />

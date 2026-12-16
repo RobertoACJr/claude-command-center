@@ -243,6 +243,10 @@ export interface Script {
   target: ScriptTarget
   content: string
   createdAt: number
+  /** Ícone escolhido (nome da lista do app); vazio = o do tipo */
+  icon?: string
+  /** Favorito: aparece como botão só com o ícone com a lista recolhida */
+  favorite?: boolean
 }
 
 export type ConsoleMode = 'terminal' | 'claude' | 'gemini' | 'codex'
@@ -1451,6 +1455,9 @@ export interface CommandCenterApi {
   demandRelated(demandId: string): Promise<RelatedBranch[]>
   /** A IA monta (ou refaz) o contrato de API, conferindo o back relacionado */
   demandContract(demandId: string): Promise<OpResult>
+  /** Planejamento em .md: salvar (para alguém revisar) e importar o arquivo editado */
+  demandExportMd(demandId: string): Promise<OpResult>
+  demandImportMd(demandId: string): Promise<OpResult>
   /** Põe o projeto relacionado na branch do card */
   demandRelatedCheckout(demandId: string, projectId: string): Promise<OpResult>
   /** Conversa da demanda: manda a mensagem para o agente escolhido (só leitura) */

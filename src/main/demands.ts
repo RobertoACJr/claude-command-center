@@ -213,6 +213,16 @@ export function demandContext(d: Demand, project?: Project, refs: Project[] = []
     parts.push('## Respostas do refinamento (o time respondeu às dúvidas; vale mais que suposições)\n' + d.doubtsAnswers.trim())
   }
   if (d.transcript.trim()) parts.push('## Transcrição da call de apresentação\n' + d.transcript.trim())
+  // Conversa da demanda (aba Conversa): o que já foi esclarecido vale para análise, desenho, plano e implementação
+  const talk = (d.chat ?? []).filter((m) => !m.failed && m.text.trim())
+  if (talk.length) {
+    let t = ''
+    for (let i = talk.length - 1; i >= 0 && t.length < 8000; i--) {
+      const m = talk[i]
+      t = `**${m.role === 'user' ? 'Dev' : 'IA'}:** ${m.text.trim().slice(0, 1500)}\n\n` + t
+    }
+    parts.push('## Conversa da demanda (dúvidas que o dev já tirou com a IA; as mais recentes valem mais)\n' + t.trim())
+  }
   if (d.contract?.endpoints.length) {
     parts.push('## Contrato de API (front ⇄ back) desta demanda: siga; se precisar fugir dele, diga\n' + contractForContext(d.contract))
   }
@@ -1188,7 +1198,7 @@ export class DemandManager {
     const content =
       sid && lastOwn >= 0
         ? `${recap}## Nova mensagem\n${q}`
-        : `${demandContext(d, p, this.refs(d))}\n\n## Como responder\n${CHAT_RULES} ${branch}\n\n${recap}## Mensagem\n${q}`
+        : `${demandContext({ ...d, chat: [] }, p, this.refs(d))}\n\n## Como responder\n${CHAT_RULES} ${branch}\n\n${recap}## Mensagem\n${q}`
     const runId = this.runs.start({
       kind: ai,
       tab: `demand:${d.id}`,
@@ -1281,6 +1291,39 @@ export class DemandManager {
     )
     this.persist(d)
     return { ok: true, message: target.demandId ? 'Conversa trazida para a demanda.' : `Estudo ${d.key} criado com a conversa.`, id: d.id }
+  }
+
+  /** Volta do .md de planejamento editado (por você, pelo chefe, pelo Claude de alguém) */
+  applyPlanning(id: string, parsed: Partial<Record<'context' | 'analysis' | 'doubtsAnswers' | 'design', string>>): OpResult {
+    const d = this.get(id)
+    if (!d) return { ok: false, message: 'Demanda não encontrada.' }
+    if (this.busy.has(id)) return { ok: false, message: 'Espere a tarefa da demanda terminar.' }
+    const changed: string[] = []
+    const now = Date.now()
+    if (parsed.analysis !== undefined && parsed.analysis !== d.analysis.trim()) {
+      if (d.analysis.trim()) d.analysisPrev = { text: d.analysis, at: now }
+      d.analysis = parsed.analysis.slice(0, 200_000)
+      changed.push('análise')
+    }
+    if (parsed.design !== undefined && parsed.design !== d.design.trim()) {
+      if (d.design.trim()) d.designPrev = { text: d.design, at: now }
+      d.design = parsed.design.slice(0, 200_000)
+      d.designApproved = false
+      d.testChecklist = mergeChecklist(d.design, d.testChecklist)
+      changed.push('desenho')
+    }
+    if (parsed.context !== undefined && parsed.context !== d.context.trim()) {
+      d.context = parsed.context.slice(0, 60_000)
+      changed.push('contexto')
+    }
+    if (parsed.doubtsAnswers !== undefined && parsed.doubtsAnswers !== (d.doubtsAnswers ?? '').trim()) {
+      d.doubtsAnswers = parsed.doubtsAnswers.slice(0, 20_000)
+      changed.push('respostas do refinamento')
+    }
+    if (!changed.length) return { ok: true, message: 'O arquivo não muda nada na demanda.' }
+    this.note(d, `Planejamento importado do .md: ${changed.join(', ')}${changed.includes('desenho') ? ' (o desenho volta a pedir aprovação)' : ''}`)
+    this.persist(d)
+    return { ok: true, message: `Atualizado: ${changed.join(', ')}. A versão anterior fica em "comparar com a anterior".` }
   }
 
   /** Perguntar (implementação e Telegram): vai para a conversa, com o Claude */

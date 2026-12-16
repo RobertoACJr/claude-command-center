@@ -1,10 +1,14 @@
-import { Bot, Copy, FileCode2, FolderTree, Gem, Globe2, Loader2, Pencil, Pin, PinOff, Play, Plus, Sparkles, SquareTerminal, Trash2, X } from 'lucide-react'
+import { Bot, Copy, FileCode2, FolderTree, Gem, Globe2, Loader2, Pencil, Pin, PinOff, Play, Plus, Sparkles, SquareTerminal, Star, Trash2, X } from 'lucide-react'
 import type { Project, Script } from '@shared/types'
 import { Button, EmptyState, IconButton } from './ui'
 import { cn, extractProjectKeys, extractUserVariables, targetLabel } from '../lib/utils'
 
+import { ScriptIcon } from '../lib/scriptIcons'
+
 export interface ScriptActions {
   onRun: (s: Script) => void
+  /** Liga/desliga favorito (botão só com o ícone quando a lista está recolhida) */
+  onToggleFavorite?: (s: Script) => void
   onEdit: (s: Script) => void
   onDuplicate: (s: Script) => void
   onDelete: (s: Script) => void
@@ -41,15 +45,7 @@ export function ScriptRow({
           isAi ? 'bg-violet/15 text-purple' : 'bg-zinc-800 text-zinc-300'
         )}
       >
-        {s.type === 'codex' ? (
-          <Bot size={compact ? 13 : 16} />
-        ) : s.type === 'gemini' ? (
-          <Gem size={compact ? 13 : 16} />
-        ) : s.type === 'claude' ? (
-          <Sparkles size={compact ? 13 : 16} />
-        ) : (
-          <SquareTerminal size={compact ? 13 : 16} />
-        )}
+        <ScriptIcon s={s} size={compact ? 13 : 16} />
       </div>
 
       <div className="min-w-0 flex-1">
@@ -82,6 +78,16 @@ export function ScriptRow({
 
       <div className="flex shrink-0 items-center gap-0.5">
         <div className="flex opacity-50 transition-opacity group-hover:opacity-100">
+          {actions.onToggleFavorite && (
+            <IconButton
+              title={s.favorite ? 'Tirar dos favoritos' : 'Favorito: com a lista recolhida, vira um botão só com o ícone'}
+              tone="accent"
+              onClick={() => actions.onToggleFavorite!(s)}
+              data-testid="script-favorite"
+            >
+              <Star size={13} className={s.favorite ? 'fill-current text-purple' : undefined} />
+            </IconButton>
+          )}
           <IconButton title="Editar" tone="accent" onClick={() => actions.onEdit(s)}>
             <Pencil size={13} />
           </IconButton>
@@ -160,5 +166,35 @@ export function ScriptsPanel({
         ))}
       </div>
     </section>
+  )
+}
+
+/** Favoritos como botões só de ícone (lista recolhida): passar o mouse mostra o nome, clicar executa */
+export function FavoriteScripts({ scripts, runningTabs, actions, vertical }: { scripts: Script[]; runningTabs: Set<string>; actions: ScriptActions; vertical?: boolean }) {
+  const favs = scripts.filter((s) => s.favorite)
+  if (!favs.length) return null
+  return (
+    <div className={cn('flex gap-1', vertical ? 'flex-col items-center' : 'flex-wrap items-center')} data-testid="favorite-scripts">
+      {favs.map((s) => {
+        const running = runningTabs.has(`script:${s.id}`)
+        return (
+          <button
+            key={s.id}
+            type="button"
+            title={`${s.name} (clique para executar)`}
+            onClick={(e) => {
+              e.stopPropagation()
+              actions.onRun(s)
+            }}
+            className={cn(
+              'flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg border transition-colors',
+              running ? 'border-violet/60 bg-violet/15 text-purple' : 'border-line bg-bg/60 text-zinc-400 hover:border-violet/50 hover:text-zinc-100'
+            )}
+          >
+            <ScriptIcon s={s} size={13} className={running ? 'animate-pulse' : undefined} />
+          </button>
+        )
+      })}
+    </div>
   )
 }

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Bot, Braces, FileCode2, FolderOpen, Gem, Plus, Sparkles, SquareTerminal } from 'lucide-react'
+import { Bot, Braces, FileCode2, FolderOpen, Gem, Plus, Sparkles, SquareTerminal, Star } from 'lucide-react'
+import { SCRIPT_ICONS } from '../lib/scriptIcons'
 import type { Project, Script, ScriptTarget, ScriptType } from '@shared/types'
 import { Button, Field, Modal, inputCls } from './ui'
 import { cn, extractProjectKeys, extractUserVariables, uid } from '../lib/utils'
@@ -31,6 +32,8 @@ export function ScriptModal({
   const [targetKey, setTargetKey] = useState('global')
   const [customPath, setCustomPath] = useState('')
   const [content, setContent] = useState('')
+  const [icon, setIcon] = useState('')
+  const [favorite, setFavorite] = useState(false)
 
   useEffect(() => {
     if (!open) return
@@ -39,6 +42,8 @@ export function ScriptModal({
     setTargetKey(initial ? encodeTarget(initial.target) : (presetTarget ?? 'ask'))
     setCustomPath(initial?.target.kind === 'custom' ? initial.target.path : '')
     setContent(initial?.content ?? '')
+    setIcon(initial?.icon ?? '')
+    setFavorite(!!initial?.favorite)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, initial])
 
@@ -88,7 +93,9 @@ export function ScriptModal({
       name: name.trim(),
       type,
       target,
-      content
+      content,
+      icon,
+      favorite
     })
     onClose()
   }
@@ -133,6 +140,37 @@ export function ScriptModal({
           onChange={(e) => setName(e.target.value)}
           placeholder="ex: Trocar de branch e atualizar"
         />
+      </Field>
+
+      <Field label="Ícone" hint="Aparece na lista e, se for favorito, como botão só com o ícone quando a lista está recolhida (clicar executa).">
+        <div className="flex flex-wrap items-center gap-1" data-testid="script-icons">
+          <button
+            type="button"
+            title="O do tipo (terminal, Claude, ChatGPT, Gemini)"
+            onClick={() => setIcon('')}
+            className={cn('h-8 cursor-pointer rounded-lg border px-2 text-[11px]', !icon ? 'border-violet/60 bg-violet/15 text-purple' : 'border-line text-zinc-500 hover:text-zinc-300')}
+          >
+            padrão
+          </button>
+          {Object.entries(SCRIPT_ICONS).map(([k, C]) => (
+            <button
+              key={k}
+              type="button"
+              title={k}
+              onClick={() => setIcon(k)}
+              className={cn(
+                'flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg border',
+                icon === k ? 'border-violet/60 bg-violet/15 text-purple' : 'border-line text-zinc-400 hover:border-violet/40 hover:text-zinc-100'
+              )}
+            >
+              <C size={14} />
+            </button>
+          ))}
+        </div>
+        <label className="mt-2 flex cursor-pointer items-center gap-2 text-xs text-zinc-300">
+          <input type="checkbox" checked={favorite} onChange={(e) => setFavorite(e.target.checked)} data-testid="script-favorite-check" />
+          <Star size={12} className={favorite ? 'fill-current text-purple' : 'text-zinc-500'} /> Favorito
+        </label>
       </Field>
 
       <Field label="Tipo">

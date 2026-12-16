@@ -33,6 +33,13 @@ textarea,
   user-select: text;
 }
 
+/* Cursor de texto sempre visível (no fundo escuro o padrão às vezes some) */
+input,
+textarea,
+[contenteditable='true'] {
+  caret-color: #c2b3fd;
+}
+
 /* Scrollbar discreta */
 ::-webkit-scrollbar {
   width: 10px;

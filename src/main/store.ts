@@ -379,7 +379,13 @@ function normScript(s: Script): Script {
         : t?.kind === 'ask'
           ? { kind: 'ask' }
           : { kind: 'global' }
-  return { ...s, type: ['claude', 'gemini', 'codex'].includes(s.type) ? s.type : 'terminal', target }
+  return {
+    ...s,
+    type: ['claude', 'gemini', 'codex'].includes(s.type) ? s.type : 'terminal',
+    target,
+    icon: typeof s.icon === 'string' && /^[a-z0-9-]{1,30}$/.test(s.icon) ? s.icon : '',
+    favorite: s.favorite === true
+  }
 }
 
 type Listener = (cfg: AppConfig) => void

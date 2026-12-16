@@ -1,11 +1,12 @@
-import { app, ipcMain } from 'electron'
-import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'fs'
+import { app, dialog, ipcMain } from 'electron'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'fs'
 import { homedir, tmpdir } from 'os'
 import { join } from 'path'
 import type { AppConfig, DemandPlan, OpResult } from '../../shared/types'
 import { accountEnv, accountOf, allAccounts, expandHome, projectAccounts } from '../accounts'
 import { openSystemTerminal } from '../systerm'
 import { mergeIntoTestBranch } from '../testbranch'
+import { planningMarkdown, parsePlanningMarkdown } from '../../shared/planning'
 import { configDirs, listSessions, readSession, sessionInfo } from '../claudesessions'
 import type { DemandManager } from '../demands'
 import type { LimitsTracker } from '../limits'
@@ -73,6 +74,28 @@ export function registerLimitsIpc(d: {
     // Só arquivos de sessão dentro das pastas do Claude (nada de ler arquivo qualquer)
     const ok = /\.jsonl$/.test(f) && sessionDirs().some((dir) => f.startsWith(join(dir, 'projects')) && !f.includes('..'))
     return ok ? readSession(f) : []
+  })
+  ipcMain.handle('demand:exportMd', async (_e, id: string): Promise<OpResult> => {
+    const dm = demands.get(String(id))
+    if (!dm) return { ok: false, message: 'Demanda não encontrada.' }
+    const r = await dialog.showSaveDialog({
+      title: 'Salvar o planejamento',
+      defaultPath: join(app.getPath('downloads'), `${dm.key}-planejamento.md`),
+      filters: [{ name: 'Markdown', extensions: ['md'] }]
+    })
+    if (r.canceled || !r.filePath) return { ok: false, message: 'Cancelado.' }
+    writeFileSync(r.filePath, planningMarkdown(dm), 'utf-8')
+    demands.noteFor(dm.id, `Planejamento exportado para ${r.filePath}`)
+    return { ok: true, message: `Salvo em ${r.filePath}` }
+  })
+  ipcMain.handle('demand:importMd', async (_e, id: string): Promise<OpResult> => {
+    const dm = demands.get(String(id))
+    if (!dm) return { ok: false, message: 'Demanda não encontrada.' }
+    const r = await dialog.showOpenDialog({ title: 'Importar o planejamento editado', properties: ['openFile'], filters: [{ name: 'Markdown', extensions: ['md', 'markdown', 'txt'] }] })
+    if (r.canceled || !r.filePaths[0]) return { ok: false, message: 'Cancelado.' }
+    const parsed = parsePlanningMarkdown(readFileSync(r.filePaths[0], 'utf-8'))
+    if (!Object.keys(parsed).length) return { ok: false, message: 'Não achei as seções "# Contexto", "# Análise", "# Respostas do refinamento" ou "# Desenho" no arquivo.' }
+    return demands.applyPlanning(dm.id, parsed)
   })
   ipcMain.handle('claude:sessionImport', (_e, projectId: string, demandId: string | null, file: string) => {
     const f = String(file)

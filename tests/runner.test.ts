@@ -42,7 +42,7 @@ test('Claude: prompt pelo stdin, sessão, texto, custo e saída; só leitura e p
   for (let i = 0; i < 100 && !events.some((e) => e.type === 'exit'); i++) await sleep(100)
   const text = events.filter((e) => e.type === 'lines').flatMap((e) => e.lines).filter((l: any) => l.kind === 'claude').map((l: any) => l.text).join('\n')
   assert.match(text, /recebi: olá Roberto/)
-  assert.match(text, /--disallowedTools Edit,Write,MultiEdit,NotebookEdit,Bash/)
+  assert.match(text, /--disallowedTools Edit,Write,MultiEdit,NotebookEdit/)
   assert.match(text, /--add-dir \/api/)
   assert.match(text, /--append-system-prompt/)
   assert.equal(events.find((e) => e.type === 'session')?.sessionId, '11111111-2222-3333-4444-555555555555')

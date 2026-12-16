@@ -205,8 +205,8 @@ export class RunManager {
     // Permissões: ferramenta de aprovação do app + regras/modo do projeto
     if (this.claudeArgsProvider) args.push(...this.claudeArgsProvider(runId, req))
     for (const d of req.addDirs ?? []) args.push('--add-dir', d)
-    // Análise: só leitura, nada de editar arquivo ou rodar comando
-    if (req.readOnly) args.push('--disallowedTools', 'Edit,Write,MultiEdit,NotebookEdit,Bash')
+    // Análise: só leitura, nada de editar arquivo; comandos só os que leem (lista em approval.ts)
+    if (req.readOnly) args.push('--disallowedTools', 'Edit,Write,MultiEdit,NotebookEdit')
 
     // A aprovação pode esperar você responder: dá tempo de sobra para a ferramenta MCP
     const acc = this.account(req)

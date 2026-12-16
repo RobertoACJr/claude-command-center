@@ -1,27 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import {
-  CheckCircle2,
-  ClipboardList,
-  Download,
-  ExternalLink,
-  GitBranch,
-  GitMerge,
-  Copy,
-  Lightbulb,
-  MessageSquare,
-  GitPullRequest,
-  ListTodo,
-  Loader2,
-  MessageSquarePlus,
-  PenLine,
-  Play,
-  RotateCcw,
-  Search,
-  Send,
-  Square,
-  SquareTerminal,
-  Trash2
-} from 'lucide-react'
+import { CheckCircle2, ClipboardList, Copy, Download, ExternalLink, GitBranch, GitMerge, GitPullRequest, Lightbulb, ListTodo, Loader2, MessageSquare, MessageSquarePlus, PenLine, Play, RotateCcw, Search, Send, Square, SquareTerminal, Trash2, Upload } from 'lucide-react'
 import type { Demand, DemandAi, DemandBusy, DemandQueueCopy, DemandStatus, GitInfo, OpResult, PrComment, PrDraft, Project, ReviewAi } from '@shared/types'
 import { looksLikeRule } from '@shared/text'
 import { ShotsView } from './ShotsView'
@@ -37,6 +15,7 @@ import { ContextTab } from './demand/ContextTab'
 import { AnalysisTab } from './demand/AnalysisTab'
 import { DesignTab } from './demand/DesignTab'
 import { ChatTab } from './demand/ChatTab'
+import { planningMarkdown } from '@shared/planning'
 import { ContractTab } from './demand/ContractTab'
 import { ClaudeSessionsList } from './ClaudeSessions'
 import { DevTab } from './demand/DevTab'
@@ -248,6 +227,33 @@ export function DemandModal({
             >
               <Trash2 size={12} /> Excluir
             </Button>
+            {/* Planejamento em .md: mandar para alguém revisar (com o Claude dele) e trazer de volta */}
+            <div className="flex items-center gap-1" data-testid="planning-md">
+              <span className="mr-1 text-[11px] text-zinc-500">Planejamento .md:</span>
+              <Button
+                size="sm"
+                variant="ghost"
+                title="Copia contexto, análise, respostas, desenho, contrato e plano num markdown só"
+                onClick={() => {
+                  void navigator.clipboard.writeText(planningMarkdown(d))
+                  setResult({ ok: true, message: 'Planejamento copiado em markdown.' })
+                }}
+              >
+                <Copy size={12} /> Copiar
+              </Button>
+              <Button size="sm" variant="ghost" title="Salva um .md para mandar a alguém revisar" onClick={async () => setResult(await window.api.demandExportMd(d.id))}>
+                <Download size={12} /> Salvar
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={working}
+                title="Traz de volta o .md editado: contexto, análise, respostas e desenho (as versões anteriores ficam para comparar)"
+                onClick={async () => setResult(await window.api.demandImportMd(d.id))}
+              >
+                <Upload size={12} /> Importar editado
+              </Button>
+            </div>
             <span className="text-[11px] text-zinc-500">Salva sozinho · fica só neste PC</span>
           </div>
         )

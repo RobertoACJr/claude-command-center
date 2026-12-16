@@ -163,7 +163,7 @@ export function DemandBoard({
                 <span className="text-[11px] text-zinc-600 tabular-nums">{list.length}</span>
               </div>
               {list.map((d) => {
-                const working = busy.some((b) => b.demandId === d.id)
+                const working = busy.some((b) => b.demandId === d.id) || !!d.chatPending
                 const idle = Math.floor((now - lastActivity(d)) / DAY)
                 const stale = staleDays > 0 && d.status !== 'feita' && d.status !== 'nova' && idle >= staleDays
                 return (

@@ -325,3 +325,41 @@ test('trazer conversa do VS Code: cria estudo, falas na Conversa, fim no context
   assert.equal(m.get('z')!.sessionId, null)
   assert.match(m.get('z')!.timeline.at(-1)!.text, /entra como contexto/)
 })
+
+test('planejamento .md: exporta, alguém edita, volta só o que mudou (versão anterior guardada)', () => {
+  const { planningMarkdown, parsePlanningMarkdown } = require('../src/shared/planning') as typeof import('../src/shared/planning')
+  const m = new DemandManager(tempDir(), fakeRuns() as any, () => {})
+  m.save(normDemand({ id: 'pm', key: 'PM-1', title: 'Filtro', context: 'ctx' }))
+  const d = m.get('pm')!
+  Object.assign(d, { analysis: '## Entendimento\nfiltrar por data', design: '## Objetivo\nx\n## Como testar\n- abrir' })
+  const md = planningMarkdown(d)
+  assert.match(md, /^# PM-1 · Filtro$/m)
+  assert.match(md, /^# Respostas do refinamento\n\n_\(nenhuma ainda\)_/m)
+  // O chefe edita o desenho (com um bloco de código que tem "# " dentro) e responde dúvidas
+  const edited = md
+    .replace('## Objetivo\nx', '## Objetivo\nx com paginação\n```bash\n# comentário, não é seção\n```')
+    .replace('_(nenhuma ainda)_', 'só admin')
+  const parsed = parsePlanningMarkdown(edited)
+  assert.match(parsed.design!, /# comentário, não é seção/)
+  assert.equal(parsed.doubtsAnswers, 'só admin')
+  const r = m.applyPlanning('pm', parsed)
+  assert.equal(r.ok, true)
+  assert.match(r.message, /desenho, respostas do refinamento/)
+  assert.doesNotMatch(r.message, /análise/)
+  assert.match(m.get('pm')!.designPrev!.text, /^## Objetivo\nx\n/)
+  assert.equal(m.get('pm')!.designApproved, false)
+  assert.equal(m.applyPlanning('pm', parsePlanningMarkdown(edited)).message, 'O arquivo não muda nada na demanda.')
+})
+
+test('só leitura: libera git diff/log e leitura, sem pedir aprovação; conversa entra no contexto', () => {
+  const { ApprovalServer, READONLY_TOOLS } = require('../src/main/approval') as typeof import('../src/main/approval')
+  assert.ok(READONLY_TOOLS.includes('Bash(git diff:*)'))
+  assert.ok(!READONLY_TOOLS.some((t) => /rm|push|commit|checkout/.test(t)))
+  const a = Object.create(ApprovalServer.prototype)
+  const args = a.claudeArgs('r1', { readOnly: true, projectId: 'x' }, { projects: [], claudeGlobal: { allowedTools: [], claudeMode: 'all' } })
+  assert.equal(args[0], '--allowedTools')
+  assert.ok(!args.includes('bypassPermissions'), 'só leitura não vira "liberado"')
+  const { demandContext } = require('../src/main/demands') as typeof import('../src/main/demands')
+  const ctx = demandContext(normDemand({ key: 'C-9', chat: [{ role: 'user', ai: 'claude', text: 'o filtro é por mês?', at: 1 }, { role: 'ai', ai: 'claude', text: 'Sim, por mês.', at: 2 }] }))
+  assert.match(ctx, /## Conversa da demanda[\s\S]*por mês\?[\s\S]*Sim, por mês\./)
+})

@@ -71,6 +71,17 @@ interface Pending {
 }
 
 /** Resumo legível + regra "sempre permitir" no formato do Claude Code */
+/** Comandos que só leem: valem em toda execução só leitura */
+export const READONLY_TOOLS = [
+  'Read',
+  'Grep',
+  'Glob',
+  'LS',
+  ...['git diff', 'git log', 'git show', 'git status', 'git branch', 'git blame', 'git rev-parse', 'git ls-files', 'git grep', 'git merge-base', 'git remote -v', 'git config --get']
+    .map((c) => `Bash(${c}:*)`),
+  ...['ls', 'cat', 'head', 'tail', 'wc', 'grep', 'rg', 'pwd', 'tree', 'file', 'stat'].map((c) => `Bash(${c}:*)`)
+]
+
 export function describeTool(toolName: string, input: Record<string, unknown>): { summary: string; rule: string } {
   const str = (k: string) => (typeof input[k] === 'string' ? (input[k] as string) : '')
   if (toolName === 'Bash') {
@@ -188,6 +199,9 @@ export class ApprovalServer {
    * Chamado pelo RunManager antes de iniciar cada execução do Claude.
    */
   claudeArgs(runId: string, req: RunRequest, cfg: AppConfig): string[] {
+    // Só leitura (análise, desenho, conversa, revisão): sem pedir nada; libera os comandos que só leem
+    // (git diff/log/show…, grep, ls). Edição e qualquer outro comando ficam negados.
+    if (req.readOnly) return ['--allowedTools', READONLY_TOOLS.join(',')]
     const project = cfg.projects.find((p) => p.id === req.projectId)
     const perms = project ?? cfg.claudeGlobal
     const args: string[] = []
