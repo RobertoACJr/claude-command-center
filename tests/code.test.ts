@@ -293,3 +293,19 @@ test('histórico: commits com "sem push" e arquivos de um commit', async () => {
   assert.deepEqual(first.files.map((f) => f.path), ['app.txt'])
   assert.equal((await commitSummary(p, '--output=x')).ok, false)
 })
+
+test('push: branch criada a partir da principal do remoto (acompanha a master) vai com o próprio nome', async () => {
+  const { pushCurrent } = await import('../src/main/commit')
+  const { work, remote } = makeRepo()
+  const p = { ...project(work) } as any
+  sh(work, 'fetch', '-q', 'origin')
+  sh(work, 'checkout', '-q', '-b', 'WEB-3', '--track', 'origin/master')
+  writeFileSync(join(work, 'w3.txt'), 'x\n')
+  sh(work, 'add', '.')
+  sh(work, 'commit', '-qm', 'WEB-3')
+  const r = await pushCurrent(p)
+  assert.equal(r.ok, true, r.message)
+  assert.match(sh(remote, 'branch', '--list', 'WEB-3'), /WEB-3/)
+  assert.doesNotMatch(sh(remote, 'ls-tree', '--name-only', 'master'), /w3\.txt/, 'não foi para a master')
+  assert.equal(sh(work, 'rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{u}'), 'origin/WEB-3')
+})

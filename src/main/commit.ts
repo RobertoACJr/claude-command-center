@@ -34,11 +34,18 @@ export async function commitFiles(p: Project, files: string[], message: string, 
 export async function pushCurrent(p: Project): Promise<OpResult> {
   const branch = (await git(p.path, ['rev-parse', '--abbrev-ref', 'HEAD'], 5000)).out.trim()
   if (!branch || branch === 'HEAD') return { ok: false, message: 'Não está numa branch (HEAD solto).' }
-  const up = await git(p.path, ['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{u}'], 5000)
-  const { fork } = remotesOf(p)
-  const r = up.ok ? await git(p.path, ['push'], 180_000) : await git(p.path, ['push', '-u', fork, branch], 180_000)
-  if (!r.ok) return { ok: false, message: `O push falhou: ${tail(r.out)}` }
-  return { ok: true, message: `Branch ${branch} enviada${up.ok ? '' : ` para ${fork}`}.` }
+  const { fork, company, split } = remotesOf(p)
+  // Sempre explícito para o SEU remoto e com o mesmo nome (branch:branch). O "git push" puro falha quando a
+  // branch foi criada a partir da principal do remoto (ela "acompanha" a main, nome diferente) — era o erro do
+  // branch.autoSetupMerge — e, no fluxo com fork, nunca manda para o remoto da empresa sem você pedir.
+  const r = await git(p.path, ['push', '-u', fork, `${branch}:refs/heads/${branch}`], 180_000)
+  if (!r.ok) {
+    if (/rejected|non-fast-forward|fetch first/i.test(r.out)) {
+      return { ok: false, message: `O ${fork} tem commits que você não tem na ${branch}. Puxe/atualize a branch antes (ou peça ao Claude para resolver).` }
+    }
+    return { ok: false, message: `O push falhou: ${tail(r.out)}` }
+  }
+  return { ok: true, message: `Branch ${branch} enviada para o ${fork}${split ? ` (o PR vai do ${fork} para o ${company})` : ''}.` }
 }
 
 /** Pedido para a IA escrever a mensagem (no estilo dos commits recentes do projeto) */

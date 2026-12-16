@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { CheckCircle2, ClipboardList, Download, ExternalLink, GitBranch, GitMerge, Copy, Lightbulb, MessageSquare, GitPullRequest, ListTodo, Loader2, MessageSquarePlus, PenLine, Play, RotateCcw, Search, Send, Square, SquareTerminal, Trash2, GitCommitHorizontal, MessageCircleQuestion, Rocket } from 'lucide-react'
+import { CheckCircle2, ClipboardList, Copy, Download, ExternalLink, GitBranch, GitCommitHorizontal, GitMerge, GitPullRequest, Lightbulb, ListTodo, Loader2, MessageCircleQuestion, MessageSquare, MessageSquarePlus, PenLine, Play, Rocket, RotateCcw, Search, Send, Square, SquareTerminal, Trash2, Upload } from 'lucide-react'
 import type { Demand, DemandAi, DemandBusy, DemandQueueCopy, DemandStatus, GitInfo, OpResult, PrComment, PrDraft, Project, ReviewAi } from '@shared/types'
 import { looksLikeRule } from '@shared/text'
 import { ShotsView } from '../ShotsView'
@@ -25,7 +25,7 @@ export function DevTab(props: DemandTabProps) {
           <div className="rounded-xl border border-line bg-bg/50 p-3">
             <div className="mb-2 flex items-center gap-2 text-xs font-semibold text-zinc-200">
               <GitBranch size={13} /> Branch <code className="font-mono text-purple">{d.key}</code>
-              {currentBranch === d.key && <span className="font-normal text-emerald-300">· você está nela</span>}
+              {currentBranch === d.key && <span className="font-normal text-purple">· você está nela</span>}
             </div>
             {currentBranch === d.key && git && (
               <div className="space-y-2">
@@ -48,18 +48,11 @@ export function DevTab(props: DemandTabProps) {
                     {splitRemotes
                       ? `Busca ${companyRemote}/${d.key} e ${companyRemote}/${git.base} e faz merge nesta branch, sem push (precisa estar sem alterações pendentes).`
                       : `Busca a ${git.base} do ${companyRemote} e faz merge nesta branch (precisa estar sem alterações pendentes).`}
-                    {git.changed > 0 && <span className="text-amber-300"> Agora há {git.changed} alterado(s) sem commit.</span>}
+                    {git.changed > 0 && <span className="text-rose-300"> Agora há {git.changed} alterado(s) sem commit.</span>}
                   </span>
                 </div>
                 <TestBranchBar d={d} projects={projects} companyRemote={companyRemote} act={act} onResult={setResult} />
-                {git.changed > 0 && props.onCommit && (
-                  <div className="flex items-center justify-between gap-2 rounded-lg border border-violet/30 bg-violet/5 px-2.5 py-1.5 text-xs" data-testid="demand-commit">
-                    <span className="text-zinc-300">{git.changed} arquivo(s) sem commit na branch {currentBranch ?? d.key}.</span>
-                    <Button size="sm" variant="primary" onClick={props.onCommit}>
-                      <GitCommitHorizontal size={12} /> Ver e fazer commit
-                    </Button>
-                  </div>
-                )}
+                <DeliverSteps d={d} git={git} companyRemote={companyRemote} splitRemotes={splitRemotes} onCommit={props.onCommit} onResult={setResult} onGitChanged={onGitChanged} />
                 {conflicts.length > 0 && (
                   <div className="rounded-lg border border-red-500/30 bg-red-500/5 p-2 text-xs text-red-200">
                     Conflito em: {conflicts.join(', ')}
@@ -305,6 +298,93 @@ function TestBranchBar({
           {checking === stage ? <Loader2 size={12} className="animate-spin" /> : <Rocket size={12} />} Mandar para {stage} ({branch})
         </Button>
       ))}
+    </div>
+  )
+}
+
+/**
+ * Entregar em 3 passos, na ordem, sem sair da aba: 1) commit  2) enviar para o seu remoto (push)  3) abrir o PR.
+ * Cada passo diz o que falta e o que já foi feito.
+ */
+function DeliverSteps({
+  d,
+  git,
+  companyRemote,
+  splitRemotes,
+  onCommit,
+  onResult,
+  onGitChanged
+}: {
+  d: Demand
+  git: GitInfo
+  companyRemote: string
+  splitRemotes: boolean
+  onCommit?: () => void
+  onResult: (r: OpResult) => void
+  onGitChanged: () => void
+}) {
+  const [pushing, setPushing] = useState(false)
+  const committed = git.changed === 0
+  const pushed = !!git.upstream && git.ahead === 0
+  const step = (n: number, done: boolean, label: ReactNode, action?: ReactNode) => (
+    <div className={cn('flex flex-wrap items-center gap-2 rounded-lg border px-2.5 py-1.5 text-xs', done ? 'border-line bg-bg/40' : 'border-violet/30 bg-violet/5')}>
+      <span className={cn('flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[10px] font-semibold', done ? 'bg-violet text-white' : 'border border-violet/50 text-purple')}>
+        {done ? '✓' : n}
+      </span>
+      <span className={cn('min-w-0 flex-1', done ? 'text-zinc-500' : 'text-zinc-200')}>{label}</span>
+      {action}
+    </div>
+  )
+  return (
+    <div className="space-y-1.5" data-testid="deliver-steps">
+      <div className="text-[11px] font-medium tracking-wider text-zinc-500 uppercase">Entregar</div>
+      {step(
+        1,
+        committed,
+        committed ? 'Tudo com commit.' : `${git.changed} arquivo(s) sem commit.`,
+        !committed && onCommit && (
+          <Button size="sm" variant="primary" onClick={onCommit} data-testid="demand-commit">
+            <GitCommitHorizontal size={12} /> Ver e fazer commit
+          </Button>
+        )
+      )}
+      {step(
+        2,
+        committed && pushed,
+        pushed ? `Enviada para ${git.upstream}.` : git.upstream ? `${git.ahead} commit(s) para enviar.` : 'Ainda não foi enviada (push).',
+        !pushed && (
+          <Button
+            size="sm"
+            variant={committed ? 'primary' : 'outline'}
+            disabled={pushing}
+            title={splitRemotes ? 'Envia para o seu fork (nunca direto para o remoto da empresa)' : 'Envia a branch para o remoto'}
+            data-testid="demand-push"
+            onClick={async () => {
+              if (!committed && !window.confirm(`Ainda há ${git.changed} arquivo(s) sem commit; eles NÃO vão no envio. Enviar mesmo assim?`)) return
+              setPushing(true)
+              const proj = d.projectId
+              onResult(await window.api.pushBranch(proj))
+              setPushing(false)
+              onGitChanged()
+            }}
+          >
+            {pushing ? <Loader2 size={12} className="animate-spin" /> : <Upload size={12} />} Enviar (push)
+          </Button>
+        )
+      )}
+      {d.prUrl
+        ? step(
+            3,
+            true,
+            <>
+              PR aberto:{' '}
+              <button type="button" className="cursor-pointer text-purple hover:underline" onClick={() => window.api.openExternal(d.prUrl!)}>
+                {d.prUrl.replace(/^https:\/\/github\.com\//, '')}
+              </button>
+            </>
+          )
+        : step(3, false, splitRemotes ? `Abrir o PR (do seu fork para o ${companyRemote}). O botão abaixo também envia a branch.` : 'Abrir o PR. O botão abaixo também envia a branch.')}
+      {!d.prUrl && <PrBox d={d} onResult={onResult} />}
     </div>
   )
 }
