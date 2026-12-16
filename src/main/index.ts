@@ -53,33 +53,7 @@ import { SyncManager } from './sync'
 import { isUp, ShotManager } from './shots'
 import { captureWithElectron, makeThumb } from './capture'
 import { learn } from './guides'
-import type {
-  JiraSuggestion,
-  AlertStatus,
-  AppNotification,
-  Demand,
-  PrComment,
-  QueueTask,
-  ShotSet,
-  RunEvent,
-  NotificationKind,
-  NotificationTarget,
-  ApprovalDecision,
-  AppConfig,
-  AppLog,
-  IntegrationId,
-  PresenceStatus,
-  Project,
-  RunRequest,
-  Script,
-  SecretKey,
-  SettingsPatch,
-  TerminalPreset,
-  UiState,
-  LogSource,
-  OpResult,
-  WorkProfile
-} from '../shared/types'
+import type { JiraSuggestion, AlertStatus, AppNotification, Demand, PrComment, QueueTask, ShotSet, RunEvent, NotificationKind, NotificationTarget, ApprovalDecision, AppConfig, AppLog, IntegrationId, PresenceStatus, Project, RunRequest, Script, SecretKey, SettingsPatch, TerminalPreset, UiState, LogSource, OpResult, WorkProfile, DemandBusy } from '../shared/types'
 
 let mainWindow: BrowserWindow | null = null
 /** true quando o usuário pediu para sair de verdade (não só fechar a janela) */
@@ -109,8 +83,10 @@ const runs = new RunManager((e) => {
   history.handle(e)
   testRunner.handleRunEvent(e)
   queue.handleRunEvent(e)
-  demandsDoneNotice(e)
+  // O aviso sai depois que a demanda gravou a resposta (o corpo do aviso é o começo dela)
+  const doneBusy = e.type === 'exit' ? demands.busyList().find((b) => b.runId === e.runId) : undefined
   demands.handleRunEvent(e)
+  demandsDoneNotice(e, doneBusy)
   tg.handleRunEvent(e)
   projects.handleRunEvent(e)
   appLogs.handleRunEvent(e)
@@ -126,7 +102,7 @@ const testRunner = new TestRunner({
   saveResult: (id, r) => {
     demands.saveTestResult(id, r)
     const dm = demands.get(id)
-    if (dm && !r.killed) notify(`${r.ok ? '✔' : '✖'} Testes · ${dm.key}`, r.ok ? 'Passaram.' : 'Falharam. Na demanda dá para mandar a falha para o Claude.', `demand:${id}`, 'demanda', 'unfocused')
+    if (dm && !r.killed) notify(`${r.ok ? '✔' : '✖'} Testes · ${dm.key}`, r.ok ? 'Passaram.' : 'Falharam. Na demanda dá para mandar a falha para o Claude.', `demand:${id}#dev`, 'demanda', 'unfocused')
   },
   onProjectResult: (pid, r) => {
     const p = store.get().projects.find((x) => x.id === pid)
@@ -468,14 +444,17 @@ const plans = new PlanRunner({
   }
 })
 /** Avisa no sino quando a análise/desenho/resposta do Claude de uma demanda fica pronta */
-function demandsDoneNotice(e: RunEvent): void {
+function demandsDoneNotice(e: RunEvent, busy: DemandBusy | undefined): void {
   if (e.type !== 'exit' || !e.tab.startsWith('demand:') || e.killed) return
   const d = demands.get(e.tab.slice('demand:'.length))
-  const busy = demands.busyList().find((b) => b.runId === e.runId)
   if (!d || !busy) return
-  const what = { analysis: 'análise pronta', design: 'desenho pronto para revisar', dev: 'o Claude respondeu' }[busy.what as 'analysis']
+  const what = { analysis: 'análise pronta', design: 'desenho pronto para revisar', dev: 'o Claude respondeu', review: 'revisão pronta', contract: 'contrato de API pronto', plan: 'plano por fases pronto' }[busy.what as 'analysis']
   if (!what) return
-  notify(`📋 ${d.key}: ${e.code === 0 ? what : 'falhou'}`, d.title || d.jira?.summary || '', `demand:${d.id}`, 'demanda', 'unfocused')
+  const tab = { analysis: 'analise', design: 'desenho', dev: 'dev', review: 'revisao', contract: 'contrato', plan: 'desenho' }[busy.what as 'analysis']
+  // Corpo: o começo da resposta (a íntegra fica na aba da demanda, onde o aviso abre)
+  const last = busy.what === 'dev' ? (d.devLog?.at(-1)?.text ?? '') : ''
+  const body = last ? last.replace(/[#*`>|_-]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 160) : d.title || d.jira?.summary || ''
+  notify(`📋 ${d.key}: ${e.code === 0 ? what : 'falhou'}`, body, `demand:${d.id}#${tab}`, 'demanda', 'unfocused')
 }
 const projects = new ProjectProcesses(runs, (states) => {
   send('project:states', states)
@@ -613,7 +592,7 @@ const watcher = new Watcher(
   (a) => automation.onNewAlert(a)
 )
 demands.onChat = (dm, ok) =>
-  notify(`💬 ${dm.key} · conversa`, ok ? (dm.chat?.at(-1)?.text ?? '').replace(/\s+/g, ' ').slice(0, 140) : 'A resposta não veio.', `demand:${dm.id}`, 'demanda', 'unfocused')
+  notify(`💬 ${dm.key} · conversa`, ok ? (dm.chat?.at(-1)?.text ?? '').replace(/\s+/g, ' ').slice(0, 140) : 'A resposta não veio.', `demand:${dm.id}#conversa`, 'demanda', 'unfocused')
 
 // ---------- Telegram: botões e comandos ----------
 const fmtTime = (t: number) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })

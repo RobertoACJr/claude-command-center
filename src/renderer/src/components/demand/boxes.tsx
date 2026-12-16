@@ -10,7 +10,7 @@ import { DemandWorkBar } from '../Worklog'
 import { Button, Modal } from '../ui'
 import { mergeChecklist, testItems } from '@shared/checklist'
 import { lineDiff } from '@shared/linediff'
-import { DEMAND_STATUS, AI_LABEL, statusInfo, newDemand, days, Md, areaCls, inputCls, realDays, fmtBytes, REVIEW_LABEL, type Tab, FullText } from './shared'
+import { DEMAND_STATUS, AI_LABEL, statusInfo, newDemand, days, Md, areaCls, inputCls, realDays, fmtBytes, REVIEW_LABEL, type Tab, FullText, Collapse } from './shared'
 
 export function DemandImages({ d }: { d: Demand }) {
   const [srcs, setSrcs] = useState<Record<string, string>>({})
@@ -833,6 +833,72 @@ export function ShareBox({ d, onResult }: { d: Demand; onResult: (r: OpResult) =
           comentar na página; para ele editar, use o Planejamento .md no rodapé.
         </p>
       )}
+    </div>
+  )
+}
+
+/** O que você mandou para a implementação e o que o Claude respondeu (antes só aparecia nos terminais) */
+export function DevThread({ d, working }: { d: Demand; working: boolean }) {
+  const log = d.devLog ?? []
+  const [showAll, setShowAll] = useState(false)
+  const end = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    end.current?.scrollIntoView({ block: 'nearest' })
+  }, [log.length, working])
+  if (!log.length && !working) return null
+  const shown = showAll ? log : log.slice(-6)
+  const fmt = (t: number) => new Date(t).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })
+  return (
+    <div className="space-y-2" data-testid="dev-thread">
+      {log.length > shown.length && (
+        <button type="button" className="cursor-pointer text-[11px] text-zinc-500 hover:text-zinc-300" onClick={() => setShowAll(true)}>
+          ver as {log.length - shown.length} mensagem(ns) anteriores
+        </button>
+      )}
+      {shown.map((m, i) =>
+        m.role === 'user' ? (
+          <div key={i} className="flex justify-end">
+            <div className="selectable max-w-[80%] rounded-xl rounded-br-sm bg-violet/15 px-3 py-2 text-xs whitespace-pre-wrap text-zinc-100">
+              <div className="mb-0.5 text-[10px] text-purple/80">
+                você · {fmt(m.at)}
+                {m.origin && m.origin !== 'app' ? ` · ${m.origin}` : ''}
+              </div>
+              {m.text.length > 1200 ? m.text.slice(0, 1200) + '…' : m.text}
+            </div>
+          </div>
+        ) : (
+          <div key={i} className={cn('rounded-xl rounded-bl-sm border px-3 py-2', m.failed ? 'border-rose-400/30 bg-rose-500/5' : 'border-line bg-card')}>
+            <div className="mb-1 text-[10px] text-zinc-500">
+              <span className="font-medium text-zinc-300">Claude</span> · {fmt(m.at)}
+            </div>
+            {m.text.length > 1500 ? (
+              <Collapse max={300} className="-m-3 border-0 bg-transparent" fade="#131318">
+                <Md text={m.text} />
+              </Collapse>
+            ) : (
+              <Md text={m.text} />
+            )}
+            {(m.tools?.length ?? 0) > 0 && (
+              <details className="mt-1 text-[11px] text-zinc-500">
+                <summary className="cursor-pointer">{m.tools!.length} ação(ões): arquivos lidos/alterados e comandos</summary>
+                <div className="mt-1 space-y-0.5 font-mono">
+                  {m.tools!.map((t, j) => (
+                    <div key={j} className="truncate" title={t}>
+                      {t}
+                    </div>
+                  ))}
+                </div>
+              </details>
+            )}
+          </div>
+        )
+      )}
+      {working && (
+        <div className="flex items-center gap-2 text-xs text-zinc-500">
+          <Loader2 size={13} className="animate-spin text-purple" /> Claude trabalhando… (acompanhe na barra do topo)
+        </div>
+      )}
+      <div ref={end} />
     </div>
   )
 }

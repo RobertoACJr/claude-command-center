@@ -271,7 +271,13 @@ export default function App() {
       if (t === 'terminals') return activate('system')
       if (t.startsWith('tab:')) return activate(t.slice(4))
       if (t === 'settings') return openSettings('general')
-      if (t.startsWith('demand:')) return setDemandOpen({ id: t.slice('demand:'.length) })
+      if (t.startsWith('demand:')) {
+        // demand:ID#aba → abre a demanda já na aba (ex: a resposta do Claude na Implementação)
+        const [id, tab] = t.slice('demand:'.length).split('#')
+        setDemandOpen({ id })
+        if (tab) setTimeout(() => window.dispatchEvent(new CustomEvent('helice:demand-tab', { detail: tab })), 80)
+        return
+      }
       if (t === 'queue') return setQueueOpen({})
       if (t === 'costs') return setCostsOpen(true)
       if (t === 'alerts') document.querySelector('[data-testid="alerts-bar"]')?.scrollIntoView({ behavior: 'smooth' })

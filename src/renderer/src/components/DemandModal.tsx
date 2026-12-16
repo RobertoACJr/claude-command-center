@@ -15,6 +15,7 @@ import { ContextTab } from './demand/ContextTab'
 import { AnalysisTab } from './demand/AnalysisTab'
 import { DesignTab } from './demand/DesignTab'
 import { ChatTab } from './demand/ChatTab'
+import { WorkingBar } from './demand/WorkingBar'
 import { ShareBox } from './demand/boxes'
 import { planningMarkdown } from '@shared/planning'
 import { ContractTab } from './demand/ContractTab'
@@ -297,6 +298,22 @@ export function DemandModal({
         </select>
       </div>
       {!isNew && <DemandWorkBar demandId={d.id} jiraKey={d.key} stage={d.status} onResult={setResult} />}
+      {!isNew && (
+        <WorkingBar
+          d={d}
+          busy={busy}
+          label={busyLabel}
+          result={result}
+          onClearResult={() => setResult(null)}
+          onOpenTerminal={() => onOpenTerminal(d)}
+          onGoChat={() => setTab('conversa')}
+        />
+      )}
+      {isNew && result && (
+        <div className={cn('rounded-lg border px-3 py-2 text-xs', result.ok ? 'border-violet/30 bg-violet/5 text-zinc-200' : 'border-rose-400/30 bg-rose-500/5 text-rose-200')}>
+          {result.message}
+        </div>
+      )}
       <div className="flex flex-wrap items-center gap-2 text-[11px] text-zinc-500">
         <span>Projeto: {project?.name ?? '?'}</span>
         {d.hours && <span>· estimativa {d.hours}h ({days(d.hours)})</span>}
@@ -314,21 +331,6 @@ export function DemandModal({
           <button type="button" className="inline-flex cursor-pointer items-center gap-1 text-purple hover:underline" onClick={() => window.api.openExternal(d.jira!.url)}>
             · abrir no Jira <ExternalLink size={10} />
           </button>
-        )}
-        {working && (
-          <span className="ml-auto inline-flex items-center gap-1.5 text-purple">
-            <Loader2 size={12} className="animate-spin" /> {busyLabel}
-            {busy?.runId && (
-              <>
-                <button type="button" className="cursor-pointer underline" onClick={() => onOpenTerminal(d)}>
-                  ver ao vivo
-                </button>
-                <button type="button" className="cursor-pointer underline" onClick={() => window.api.demandStop(d.id)}>
-                  parar
-                </button>
-              </>
-            )}
-          </span>
         )}
       </div>
 
@@ -351,16 +353,6 @@ export function DemandModal({
         </div>
       )}
 
-      {result && (
-        <div
-          className={cn(
-            'rounded-lg border px-3 py-2 text-xs',
-            result.ok ? 'border-violet/30 bg-violet/5 text-zinc-200' : 'border-rose-400/30 bg-rose-500/5 text-rose-200'
-          )}
-        >
-          {result.message}
-        </div>
-      )}
 
       {/* ---------------- Card e contexto ---------------- */}
       {(isNew || tab === 'contexto') && (

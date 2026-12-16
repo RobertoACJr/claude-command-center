@@ -8,7 +8,7 @@ export { mergeChecklist, testItems } from '../shared/checklist'
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'fs'
 import { writeFileAtomic } from './fsutil'
 import { join } from 'path'
-import type { ChatMsg, ClaudeSessionMsg, Demand, DemandAi, DemandPlan, DemandBusy, DemandJira, DemandQueueCopy, DemandReview, DemandStatus, DemandTiming, DemandType, OpResult, PrComment, PrDraft, Project, RelatedBranch, ReviewAi, RunEvent, TaskTier, TestResult } from '../shared/types'
+import type { ChatMsg, ClaudeSessionMsg, Demand, DemandAi, DevLogEntry, DemandPlan, DemandBusy, DemandJira, DemandQueueCopy, DemandReview, DemandStatus, DemandTiming, DemandType, OpResult, PrComment, PrDraft, Project, RelatedBranch, ReviewAi, RunEvent, TaskTier, TestResult } from '../shared/types'
 import { spawn } from 'child_process'
 import { baseBranch, bringQueueToBranch, dirSize, fetchRemoteBranch, git, gitInfo, githubRepoOf, goToDemandBranch, linkedProjectsOf, queueAhead, remotesOf, remoteUrl, removeWorktree, updateWithBase, type DemandBranchResult } from './git'
 import { readGuides } from './guides'
@@ -91,6 +91,19 @@ export function normDemand(r: Partial<Demand>): Demand {
     chat: normChat(r.chat, r.qa),
     chatSessions: normChatSessions(r.chatSessions),
     chatPending: null,
+    devLog: Array.isArray(r.devLog)
+      ? (r.devLog as DevLogEntry[])
+          .filter((m) => m && (m.role === 'user' || m.role === 'ai') && typeof m.text === 'string' && typeof m.at === 'number')
+          .slice(-80)
+          .map((m) => ({
+            role: m.role,
+            text: m.text.slice(0, 60_000),
+            at: m.at,
+            ...(Array.isArray(m.tools) ? { tools: m.tools.filter((t) => typeof t === 'string').slice(0, 60) } : {}),
+            ...(m.failed ? { failed: true } : {}),
+            ...(typeof m.origin === 'string' ? { origin: m.origin } : {})
+          }))
+      : [],
     createdAt: num(r.createdAt) ?? now,
     updatedAt: num(r.updatedAt) ?? now
   }
@@ -677,6 +690,7 @@ export class DemandManager {
       review?: { base: string; commit: string; scope: string; diff: string; truncated: boolean; ai: ReviewAi }
       sessionField?: 'sessionId' | 'queueSessionId'
       chatAi?: DemandAi
+      tools?: string[]
     }
   >()
   private dir: string
@@ -881,6 +895,7 @@ export class DemandManager {
       d.lastTest = old.lastTest
       d.share = old.share
       d.chat = old.chat
+      d.devLog = old.devLog
       d.chatSessions = old.chatSessions
       d.chatPending = old.chatPending
       d.qa = old.qa
@@ -1178,8 +1193,12 @@ export class DemandManager {
       addDirs: this.extraDirs(d),
       tier: opts.tier
     })
-    this.running.set(runId, { demandId: id, what: 'dev', text: [], sessionField: field })
+    this.running.set(runId, { demandId: id, what: 'dev', text: [], tools: [], sessionField: field })
     this.setBusy(id, { demandId: id, what: 'dev', runId })
+    d.devLog = [
+      ...(d.devLog ?? []),
+      { role: 'user' as const, text: (first ? (message.trim() || 'Começar a implementação seguindo o desenho') : message.trim()).slice(0, 20_000), at: Date.now(), origin: opts.queueCopy ? 'fila (cópia)' : origin }
+    ].slice(-80)
     if (first) this.note(d, opts.queueCopy ? 'A fila começou a trabalhar na cópia separada' : 'Implementação começou com o Claude')
     if (d.status === 'nova' || d.status === 'estimada' || d.status === 'desenhada') this.setStatus(d, 'dev')
     this.persist(d)
@@ -1982,7 +2001,10 @@ ${q}`
     if (!r) return
     const d = this.get(r.demandId)
     if (e.type === 'lines') {
-      for (const l of e.lines) if (l.kind === 'claude') r.text.push(l.text)
+      for (const l of e.lines) {
+        if (l.kind === 'claude') r.text.push(l.text)
+        else if (l.kind === 'tool' && r.tools && r.tools.length < 60) r.tools.push(l.text.replace(/^⚙\s*/, '').slice(0, 160))
+      }
       return
     }
     if (r.what === 'chat') {
@@ -2089,6 +2111,18 @@ ${q}`
     }
     if (r.what === 'dev') {
       this.note(d, e.killed ? 'Claude interrompido' : ok ? 'Claude respondeu' : `Claude falhou (código ${e.code ?? '?'})`)
+      // A resposta fica na demanda (antes só dava para ver nos terminais)
+      const answer = text.trim()
+      d.devLog = [
+        ...(d.devLog ?? []),
+        {
+          role: 'ai' as const,
+          text: (answer || (e.killed ? 'Interrompido.' : ok ? '(terminou sem texto; veja as ações)' : `Falhou (código ${e.code ?? '?'}).`)).slice(-40_000),
+          at: Date.now(),
+          ...(r.tools?.length ? { tools: r.tools } : {}),
+          ...(ok ? {} : { failed: true })
+        }
+      ].slice(-80)
     } else if (!ok || !text.trim()) {
       this.note(d, `${r.what === 'analysis' ? 'Análise' : 'Desenho'} ${e.killed ? 'interrompido' : 'falhou'}: veja a aba da demanda nos terminais`)
     } else if (r.what === 'analysis') {

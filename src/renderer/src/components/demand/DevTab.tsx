@@ -9,7 +9,7 @@ import { DemandWorkBar } from '../Worklog'
 import { Button, Modal } from '../ui'
 
 import { AI_LABEL, DEMAND_STATUS, Md, areaCls, days, fmtBytes, inputCls, newDemand, realDays, statusInfo, REVIEW_LABEL, type Tab } from './shared'
-import { AiRow, DemandImages, DoubtsBox, LearnBox, PrBox, PrCommentsBox, QueueCopyBox, TestChecklistBox, TestsBox } from './boxes'
+import { AiRow, DemandImages, DoubtsBox, LearnBox, PrBox, PrCommentsBox, QueueCopyBox, TestChecklistBox, TestsBox, DevThread } from './boxes'
 import { ReviewTab } from './ReviewTab'
 
 // Quem importa daqui continua funcionando
@@ -174,6 +174,7 @@ export function DevTab(props: DemandTabProps) {
                 (/demanda {d.key} texto).
               </p>
             )}
+            <DevThread d={d} working={busy?.what === 'dev'} />
             <textarea
               data-testid="demand-msg"
               rows={3}

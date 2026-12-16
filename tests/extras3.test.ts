@@ -385,3 +385,22 @@ test('instruções para esta vez (sem versão ainda) e plano sem desenho; págin
   assert.match(t, /## Andamento/)
   assert.doesNotMatch(t, /<!--/)
 })
+
+test('implementação: sua mensagem e a resposta do Claude (com as ações) ficam na demanda', () => {
+  const runs = fakeRuns()
+  store.saveProject({ id: 'pd', name: 'pd', path: tempDir(), vars: [], guides: [] } as any)
+  const m = new DemandManager(tempDir(), runs as any, () => {})
+  m.save(normDemand({ id: 'v', projectId: 'pd', key: 'DV-1', context: 'x' }))
+  assert.equal(m.implement('v', 'use o modal').ok, true)
+  const id = runs.started.at(-1)!.id
+  assert.deepEqual(m.get('v')!.devLog!.map((x) => x.role + ':' + x.text), ['user:use o modal'])
+  m.handleRunEvent({ runId: id, tab: 't', type: 'lines', lines: [{ kind: 'tool', text: '⚙ Edit: src/a.ts' }, { kind: 'claude', text: 'Pronto: troquei a página por um modal.' }] } as any)
+  m.handleRunEvent({ runId: id, tab: 't', type: 'exit', code: 0, signal: null, killed: false } as any)
+  const last = m.get('v')!.devLog!.at(-1)!
+  assert.equal(last.role, 'ai')
+  assert.equal(last.text, 'Pronto: troquei a página por um modal.')
+  assert.deepEqual(last.tools, ['Edit: src/a.ts'])
+  // A tela não apaga o histórico ao salvar
+  m.save({ ...m.get('v')!, devLog: [] })
+  assert.equal(m.get('v')!.devLog!.length, 2)
+})

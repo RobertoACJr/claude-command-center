@@ -865,6 +865,17 @@ export type DemandStatus = 'nova' | 'estimada' | 'desenhada' | 'dev' | 'teste' |
 /** IA que estima e desenha (a implementação é sempre com o Claude) */
 export type DemandAi = 'claude' | 'codex' | 'gemini'
 
+export interface DevLogEntry {
+  role: 'user' | 'ai'
+  text: string
+  at: number
+  /** Ações do Claude nessa resposta (Edit: src/x.ts, Bash: npm test…) */
+  tools?: string[]
+  failed?: boolean
+  /** De onde veio a mensagem (app, Telegram, fila, conversa…) */
+  origin?: string
+}
+
 export interface ChatMsg {
   role: 'user' | 'ai'
   /** Quem respondeu (ou para quem foi a pergunta) */
@@ -930,6 +941,8 @@ export interface Demand {
   doubtsAnswers?: string
   /** Checklist do "Como testar" (sai do desenho; você marca o que já testou; vai para o PR) */
   testChecklist?: Array<{ text: string; done: boolean }>
+  /** Conversa da implementação (o que você mandou e o que o Claude respondeu), para ler na aba Implementação */
+  devLog?: DevLogEntry[]
   /** Link de acompanhamento (gist secreto do GitHub) para o chefe/time ver o andamento */
   share?: { gistId: string; url: string; auto: boolean; at: number } | null
   /** Contrato de API (front ⇄ back); igual em todas as demandas do mesmo card */
