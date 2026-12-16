@@ -426,3 +426,31 @@ test('artefato colado vira documento da demanda e entra no contexto (com teto)',
   assert.equal(m.removeDoc('a', doc.id).ok, true)
   assert.equal(m.get('a')!.docs!.length, 1)
 })
+
+test('parar projeto: fica "parando" (ele e os ligados) até o processo fechar, depois "parado" (não "caiu")', async () => {
+  const { ProjectProcesses } = require('../src/main/projects') as typeof import('../src/main/projects')
+  const states: any[] = []
+  let stopResolve: () => void = () => {}
+  const runs = {
+    isRunning: () => true,
+    stop: () => new Promise<void>((r) => (stopResolve = r)),
+    start: () => 'r1'
+  }
+  const pp = new ProjectProcesses(runs as any, (s: any) => states.push(JSON.parse(JSON.stringify(s))))
+  ;(pp as any).projects = new Map(([
+    { id: 'a', name: 'front', path: '/x', runCommand: 'npm start', linkedProjectIds: ['b'], vars: [] },
+    { id: 'b', name: 'back', path: '/y', runCommand: 'npm start', vars: [] }
+  ] as any[]).map((p) => [p.id, p]))
+  ;(pp as any).states.set('a', { projectId: 'a', state: 'running', runId: 'ra', portOpen: null })
+  ;(pp as any).states.set('b', { projectId: 'b', state: 'running', runId: 'rb', portOpen: null })
+  const done = pp.stop('a', true)
+  await new Promise((r) => setTimeout(r, 5))
+  const now = states.at(-1)
+  assert.deepEqual(now.filter((x: any) => x.state === 'stopping').map((x: any) => x.projectId).sort(), ['a', 'b'])
+  pp.handleRunEvent({ runId: 'ra', tab: 'project:a', type: 'exit', code: 1, signal: 'SIGTERM', killed: false } as any)
+  assert.equal(pp.list().find((x) => x.projectId === 'a')!.state, 'stopped', 'parou porque você pediu: não é "caiu"')
+  stopResolve()
+  await new Promise((r) => setTimeout(r, 5))
+  stopResolve()
+  await done
+})

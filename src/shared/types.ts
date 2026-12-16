@@ -1284,7 +1284,8 @@ export type RunEvent =
 /** Estado de execução de um projeto (botão ▶/■ do card) */
 export interface ProjectRunState {
   projectId: string
-  state: 'stopped' | 'starting' | 'running' | 'crashed' | 'external'
+  /** stopping = você pediu para parar e o processo ainda está fechando */
+  state: 'stopped' | 'starting' | 'running' | 'stopping' | 'crashed' | 'external'
   runId?: string
   startedAt?: number
   exitCode?: number | null

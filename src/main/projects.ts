@@ -170,11 +170,23 @@ export class ProjectProcesses {
     const p = this.projects.get(id)
     const s = this.states.get(id)
     const notes: string[] = []
+    // "Parando…" na tela (deste e, no grupo, dos ligados) até o processo fechar de verdade
+    const marks: ProjectRunState[] = []
+    const mark = (pid: string) => {
+      const st = this.states.get(pid)
+      if (st && (st.state === 'running' || st.state === 'starting' || (st.state === 'external' && this.projects.get(pid)?.stopCommand))) {
+        st.state = 'stopping'
+        marks.push(st)
+      }
+    }
+    mark(id)
+    if (group && p) for (const lid of p.linkedProjectIds ?? []) if (!seen.has(lid)) mark(lid)
+    if (marks.length) this.changed()
     if (s?.runId && this.runs.isRunning(s.runId)) await this.runs.stop(s.runId, (p?.stopTimeoutSec ?? 10) * 1000)
     if (p?.stopCommand && p.path) {
       const r = await shellCapture(p.stopCommand, p.path, 120_000)
       if (r.code !== 0) notes.push(`o comando de parar falhou: ${(r.err || r.out).trim().split('\n').slice(-1)[0] ?? ''}`)
-      if (s && s.state === 'external') {
+      if (s && (s.state === 'external' || (s.state === 'stopping' && !s.runId))) {
         s.state = 'stopped'
         this.changed()
       }
@@ -190,6 +202,12 @@ export class ProjectProcesses {
         const r = await this.stop(lid, true, seen)
         if (!r.ok) notes.push(r.message)
       }
+    }
+    // Quem ficou em "parando" sem processo nosso (externo, ou o processo já tinha saído): parado
+    if (s && s.state === 'stopping' && !(s.runId && this.runs.isRunning(s.runId))) {
+      s.state = 'stopped'
+      s.runId = undefined
+      this.changed()
     }
     return notes.length ? { ok: false, message: `Parado, mas ${notes.join('; ')}` } : { ok: true, message: 'Parado.' }
   }
@@ -238,7 +256,7 @@ export class ProjectProcesses {
     if (e.type !== 'exit' || !e.tab.startsWith('project:')) return
     const s = this.states.get(e.tab.slice('project:'.length))
     if (!s || s.runId !== e.runId) return
-    s.state = e.killed || e.code === 0 ? 'stopped' : 'crashed'
+    s.state = e.killed || e.code === 0 || s.state === 'stopping' ? 'stopped' : 'crashed'
     s.exitCode = e.code
     s.runId = undefined
     this.startedWith.delete(s.projectId)
@@ -264,7 +282,7 @@ export class ProjectProcesses {
         let next = s.state
         if (ours && open && s.state === 'starting') next = 'running'
         if (!ours && open && (s.state === 'stopped' || s.state === 'crashed')) next = 'external'
-        if (!ours && !open && s.state === 'external') next = 'stopped'
+        if (!ours && !open && (s.state === 'external' || s.state === 'stopping')) next = 'stopped'
         const healthy = p.healthUrl && (open || ours) ? await checkHealth(p.healthUrl) : undefined
         if (open !== s.portOpen || next !== s.state || healthy !== s.healthy) {
           s.portOpen = open

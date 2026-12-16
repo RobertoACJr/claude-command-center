@@ -305,9 +305,10 @@ function RunChip({ p, run }: { p: Project; run: ProjectRunState | undefined }) {
   const look = {
     stopped: { cls: 'border-line text-zinc-500', dot: 'bg-zinc-600', label: 'Parado' },
     starting: { cls: 'border-violet/40 text-purple', dot: 'bg-violet animate-pulse', label: 'Subindo…' },
+    stopping: { cls: 'border-rose-400/40 text-rose-300', dot: 'bg-rose-400 animate-pulse', label: 'Parando…' },
     running: {
-      cls: 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300',
-      dot: 'bg-emerald-400',
+      cls: 'border-violet/40 bg-violet/10 text-purple',
+      dot: 'bg-violet',
       label: `Rodando${run?.startedAt ? ' há ' + fmtDuration(Date.now() - run.startedAt) : ''}${port ? ' · ' + port : ''}`
     },
     crashed: {
@@ -322,7 +323,7 @@ function RunChip({ p, run }: { p: Project; run: ProjectRunState | undefined }) {
     }
   }[state]
   return (
-    <span className={cn('inline-flex items-center gap-1.5 rounded-md border px-1.5 py-0.5 text-[11px]', look.cls)}>
+    <span className={cn('inline-flex h-7 shrink-0 items-center gap-1.5 rounded-lg border px-2.5 text-xs', look.cls)} data-testid="run-chip">
       <span className={cn('h-1.5 w-1.5 rounded-full', look.dot)} />
       {look.label}
       {run?.healthy !== undefined && (
@@ -447,21 +448,22 @@ function ProjectCard({
 
   const links = (p.linkedProjectIds ?? []).map((id) => projects.find((o) => o.id === id)?.name).filter(Boolean) as string[]
   const external = state === 'external'
-  const canStop = alive || (external && !!p.stopCommand)
+  const stopping = state === 'stopping'
+  const canStop = alive || stopping || (external && !!p.stopCommand)
   const runButton = p.runCommand || (external && p.stopCommand) ? (
     canStop ? (
       <>
         <Button
           size="sm"
           variant="danger"
-          disabled={!!busy && busy !== 'remote'}
+          disabled={stopping || (!!busy && busy !== 'remote')}
           title={p.stopCommand ? `Para o processo e roda: ${p.stopCommand}` : 'Para este projeto'}
           onClick={() => act('stop', () => window.api.projectStop(p.id))}
         >
-          {busy === 'stop' ? <Loader2 size={11} className="animate-spin" /> : <Square size={10} fill="currentColor" />}
-          {busy === 'stop' ? 'Parando…' : 'Parar'}
+          {busy === 'stop' || stopping ? <Loader2 size={11} className="animate-spin" /> : <Square size={10} fill="currentColor" />}
+          {busy === 'stop' || stopping ? 'Parando…' : 'Parar'}
         </Button>
-        {links.length > 0 && !collapsed && (
+        {links.length > 0 && !stopping && (
           <Button
             size="sm"
             disabled={!!busy && busy !== 'remote'}
@@ -469,7 +471,7 @@ function ProjectCard({
             title={`Para ${p.name} e ${links.join(', ')}`}
             onClick={() => act('stop', () => window.api.projectStop(p.id, { group: true }))}
           >
-            <Square size={10} fill="currentColor" /> Parar os {links.length + 1}
+            <Square size={10} fill="currentColor" /> {collapsed ? `+${links.length}` : `Parar os ${links.length + 1}`}
           </Button>
         )}
       </>

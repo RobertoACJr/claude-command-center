@@ -362,7 +362,7 @@ export class TelegramControl {
       const st = states.get(p.id)?.state ?? 'stopped'
       const rc = remotes.get(p.id)
       const running = st === 'running' || st === 'starting'
-      const label = { running: '🟢 rodando', starting: '🟡 iniciando', crashed: '🔴 caiu', external: '🟠 rodando fora do app', stopped: '⚪ parado' }[st]
+      const label = { running: '🟢 rodando', starting: '🟡 iniciando', stopping: '⏳ parando', crashed: '🔴 caiu', external: '🟠 rodando fora do app', stopped: '⚪ parado' }[st]
       lines.push(
         `\n<b>${escapeHtml(p.name)}</b> · ${label}` +
           (rc ? ` · 📡 ${rc.state === 'active' ? 'Remote ativo' : rc.state === 'needs-setup' ? 'Remote precisa de configuração no PC' : 'Remote ' + rc.state}` : '')
