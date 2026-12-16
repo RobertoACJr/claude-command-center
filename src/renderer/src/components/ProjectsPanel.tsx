@@ -9,6 +9,7 @@ import { FavoriteScripts, ScriptRow, type ScriptActions } from './ScriptsPanel'
 import { cn, fmtDuration, shortPath } from '../lib/utils'
 
 export function ProjectsPanel({
+  wide,
   projects,
   scripts,
   branches,
@@ -34,6 +35,8 @@ export function ProjectsPanel({
   onGitResult,
   onOpenShots
 }: {
+  /** Ações globais contraídas: sobra largura, listas em duas colunas */
+  wide?: boolean
   onOpenShots: (p: Project) => void
   demands: Demand[]
   demandsBusy: DemandBusy[]
@@ -181,6 +184,7 @@ export function ProjectsPanel({
           <ProjectCard
             key={p.id}
             p={p}
+            wide={wide}
             accountName={accounts.find((a) => a.id === accOf(p))?.name}
             suggestions={suggestions.filter((x) => x.projectId === p.id)}
             unassigned={suggestions.filter((x) => !x.projectId)}
@@ -358,9 +362,11 @@ function ProjectCard({
   onOpenLog,
   onToolResult,
   accountName,
+  wide,
   suggestions = [],
   unassigned = []
 }: {
+  wide?: boolean
   /** Cards do Jira atribuídos a você, sem demanda, que parecem deste projeto */
   suggestions?: JiraSuggestion[]
   /** Cards do Jira que não casaram com nenhum projeto (aparecem recolhidos em todos) */
@@ -797,7 +803,7 @@ function ProjectCard({
           </details>
         )}
         {showDemands && (
-          <div className="mt-1.5 space-y-1">
+          <div className={cn('mt-1.5', wide ? 'grid grid-cols-1 gap-1 xl:grid-cols-2' : 'space-y-1')}>
             {(showDone ? demands : openDemands).map((d) => {
               const st = statusInfo(d.status)
               const b = demandsBusy.find((x) => x.demandId === d.id)
@@ -826,7 +832,7 @@ function ProjectCard({
               <button
                 type="button"
                 onClick={() => setShowDone(!showDone)}
-                className="cursor-pointer text-[11px] text-zinc-500 hover:text-zinc-300"
+                className="col-span-full cursor-pointer text-left text-[11px] text-zinc-500 hover:text-zinc-300"
               >
                 {showDone ? 'esconder feitas' : `mostrar ${doneCount} feita(s)`}
               </button>
@@ -856,7 +862,7 @@ function ProjectCard({
           </IconButton>
         </div>
         {showScripts && scripts.length > 0 && (
-          <div className="mt-1.5 space-y-1.5">
+          <div className={cn('mt-1.5', wide ? 'grid grid-cols-1 gap-1.5 xl:grid-cols-2' : 'space-y-1.5')}>
             {scripts.map((s) => (
               <ScriptRow
                 key={s.id}

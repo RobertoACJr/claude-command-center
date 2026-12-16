@@ -74,6 +74,7 @@ import {
   Settings,
   Sparkles,
   Globe2,
+  PanelRightOpen,
   Search,
   Square,
   SquareTerminal,
@@ -810,6 +811,7 @@ export default function App() {
       <main className="relative flex min-h-0 min-w-0 flex-1 gap-3 overflow-x-hidden p-4">
         <div className="min-h-0 min-w-0 flex-1">
         <ProjectsPanel
+          wide={!actionsPinned}
           projects={config.projects}
           accounts={config.accounts}
           scripts={config.scripts}
@@ -875,6 +877,15 @@ export default function App() {
                   <FavoriteScripts scripts={globalScripts} runningTabs={runningTabs} actions={scriptActions} vertical />
                 </div>
               )}
+              <button
+                type="button"
+                onClick={() => pinActions(true)}
+                title="Expandir as ações globais (coluna ao lado dos projetos)"
+                data-testid="actions-expand"
+                className="mt-auto flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg text-zinc-500 hover:bg-white/5 hover:text-zinc-200"
+              >
+                <PanelRightOpen size={14} />
+              </button>
             </div>
             {actionsOpen && (
               <div className="fixed inset-0 z-40 bg-black/70 backdrop-blur-sm" onMouseDown={(e) => e.target === e.currentTarget && setActionsOpen(false)}>

@@ -1,4 +1,4 @@
-import { Bot, Copy, FileCode2, FolderTree, Gem, Globe2, Loader2, Pencil, Pin, PinOff, Play, Plus, Sparkles, SquareTerminal, Star, Trash2, X } from 'lucide-react'
+import { Bot, Copy, FileCode2, FolderTree, Gem, Globe2, Loader2, PanelRightClose, PanelRightOpen, Pencil, Play, Plus, Sparkles, SquareTerminal, Star, Trash2, X } from 'lucide-react'
 import type { Project, Script } from '@shared/types'
 import { Button, EmptyState, IconButton } from './ui'
 import { cn, extractProjectKeys, extractUserVariables, targetLabel } from '../lib/utils'
@@ -141,8 +141,8 @@ export function ScriptsPanel({
             <Plus size={14} /> Ação
           </Button>
           {onTogglePin && (
-            <IconButton title={pinned ? 'Soltar (vira gaveta na lateral)' : 'Fixar como coluna ao lado dos projetos'} onClick={onTogglePin} data-testid="actions-pin">
-              {pinned ? <PinOff size={15} /> : <Pin size={15} />}
+            <IconButton title={pinned ? 'Contrair (vira a barrinha lateral)' : 'Expandir (fica como coluna ao lado dos projetos)'} onClick={onTogglePin} data-testid="actions-pin">
+              {pinned ? <PanelRightClose size={15} /> : <PanelRightOpen size={15} />}
             </IconButton>
           )}
           {onClose && (
