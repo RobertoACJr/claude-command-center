@@ -479,7 +479,7 @@ export function TestChecklistBox({ d, change }: { d: Demand; change: (p: Partial
         <label key={i} className="group flex cursor-pointer items-start gap-2 text-xs text-zinc-300">
           <input
             type="checkbox"
-            className="mt-0.5 accent-[#8b5cf6]"
+            className="mt-0.5"
             checked={x.done}
             onChange={(e) => set(list.map((y, j) => (j === i ? { ...y, done: e.target.checked } : y)))}
           />

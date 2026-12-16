@@ -101,7 +101,7 @@ export function DevTab(props: DemandTabProps) {
                 </div>
                 {linkedProjects.length > 0 && (
                   <label className="flex cursor-pointer items-center gap-1.5 text-[11px] text-zinc-400">
-                    <input type="checkbox" checked={syncLinked} onChange={(e) => setSyncLinked(e.target.checked)} className="accent-violet-500" />
+                    <input type="checkbox" checked={syncLinked} onChange={(e) => setSyncLinked(e.target.checked)} />
                     Levar também {linkedProjects.map((o) => o.name).join(', ')} para {d.key} (só se a branch existir lá; nada é criado)
                   </label>
                 )}

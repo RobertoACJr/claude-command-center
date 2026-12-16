@@ -157,3 +157,52 @@ body {
 .animate-drawer {
   animation: drawer-in 0.18s ease-out;
 }
+
+/* Checkbox no visual do app (o padrão do sistema destoava): caixinha escura, borda da linha, marcado em violeta */
+input[type='checkbox'] {
+  appearance: none;
+  -webkit-appearance: none;
+  flex-shrink: 0;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  border: 1px solid #3f3f46;
+  border-radius: 5px;
+  background: var(--color-bg);
+  cursor: pointer;
+  display: inline-grid;
+  place-content: center;
+  vertical-align: middle;
+  transition:
+    background-color 0.12s,
+    border-color 0.12s,
+    box-shadow 0.12s;
+}
+input[type='checkbox']::before {
+  content: '';
+  width: 9px;
+  height: 9px;
+  transform: scale(0);
+  transition: transform 0.12s ease-out;
+  background: #fff;
+  /* Visto (✓) desenhado com clip-path, sem imagem */
+  clip-path: polygon(14% 44%, 0 65%, 50% 100%, 100% 16%, 80% 0%, 43% 62%);
+}
+input[type='checkbox']:hover {
+  border-color: color-mix(in srgb, var(--color-violet) 70%, transparent);
+}
+input[type='checkbox']:checked {
+  background: var(--color-violet);
+  border-color: var(--color-violet);
+}
+input[type='checkbox']:checked::before {
+  transform: scale(1);
+}
+input[type='checkbox']:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-violet) 30%, transparent);
+}
+input[type='checkbox']:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
