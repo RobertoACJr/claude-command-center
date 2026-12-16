@@ -146,6 +146,15 @@ export default function App() {
   const [demandOpen, setDemandOpen] = useState<{ id: string } | { draft: Demand } | null>(null)
   const [boardOpen, setBoardOpen] = useState(false)
   useEffect(() => {
+    const h = (e: Event) => {
+      const { id, tab } = (e as CustomEvent).detail as { id: string; tab?: string }
+      setDemandOpen({ id })
+      if (tab) setTimeout(() => window.dispatchEvent(new CustomEvent('helice:demand-tab', { detail: tab })), 80)
+    }
+    window.addEventListener('helice:open-demand', h)
+    return () => window.removeEventListener('helice:open-demand', h)
+  }, [])
+  useEffect(() => {
     const open = () => setBoardOpen(true)
     window.addEventListener('helice:open-board', open)
     return () => window.removeEventListener('helice:open-board', open)

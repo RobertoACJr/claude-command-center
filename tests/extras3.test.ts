@@ -298,3 +298,30 @@ test('pedir ajuste: refaz a partir da versão atual com o pedido do dev', () => 
   assert.match(c, /## Ajuste pedido pelo dev[\s\S]*a rota já existe no back/)
   assert.match(m.get('a')!.timeline.at(-1)!.text, /Ajuste pedido na análise/)
 })
+
+test('trazer conversa do VS Code: cria estudo, falas na Conversa, fim no contexto, implementação continua a sessão', () => {
+  const runs = fakeRuns()
+  const path = tempDir()
+  store.saveProject({ id: 'pv', name: 'pv', path, vars: [], guides: [] } as any)
+  const m = new DemandManager(tempDir(), runs as any, () => {})
+  const msgs = [
+    { role: 'user' as const, text: 'como funciona o checkout?', tools: [], at: 1000 },
+    { role: 'assistant' as const, text: 'Passa pelo CheckoutService.', tools: ['Read: src/checkout.ts'], at: 2000 }
+  ]
+  const sid = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee'
+  const r = m.importSession({ projectId: 'pv' }, { id: sid, cwd: path, title: 'como funciona o checkout?', sameAccount: true }, msgs)
+  assert.equal(r.ok, true, r.message)
+  const d = m.get(r.id!)!
+  assert.equal(d.noCard, true)
+  assert.match(d.key, /^ESTUDO-\d+$/)
+  assert.equal(d.title, 'como funciona o checkout?')
+  assert.deepEqual(d.chat!.map((x) => x.role), ['user', 'ai'])
+  assert.match(d.chat![1].text, /Ações: Read: src\/checkout\.ts/)
+  assert.match(d.context, /Conversa trazida do Claude Code[\s\S]*Claude: Passa pelo CheckoutService/)
+  assert.equal(d.sessionId, sid)
+  // Outra pasta: só contexto, sem continuar a sessão
+  m.save(normDemand({ id: 'z', projectId: 'pv', key: 'Z-1' }))
+  m.importSession({ projectId: 'pv', demandId: 'z' }, { id: sid, cwd: '/outra', title: '', sameAccount: true }, msgs)
+  assert.equal(m.get('z')!.sessionId, null)
+  assert.match(m.get('z')!.timeline.at(-1)!.text, /entra como contexto/)
+})

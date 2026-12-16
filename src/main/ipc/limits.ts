@@ -6,7 +6,7 @@ import type { AppConfig, DemandPlan, OpResult } from '../../shared/types'
 import { accountEnv, accountOf, allAccounts, expandHome, projectAccounts } from '../accounts'
 import { openSystemTerminal } from '../systerm'
 import { mergeIntoTestBranch } from '../testbranch'
-import { configDirs, listSessions, readSession } from '../claudesessions'
+import { configDirs, listSessions, readSession, sessionInfo } from '../claudesessions'
 import type { DemandManager } from '../demands'
 import type { LimitsTracker } from '../limits'
 import type { PlanRunner } from '../plan'
@@ -73,6 +73,24 @@ export function registerLimitsIpc(d: {
     // Só arquivos de sessão dentro das pastas do Claude (nada de ler arquivo qualquer)
     const ok = /\.jsonl$/.test(f) && sessionDirs().some((dir) => f.startsWith(join(dir, 'projects')) && !f.includes('..'))
     return ok ? readSession(f) : []
+  })
+  ipcMain.handle('claude:sessionImport', (_e, projectId: string, demandId: string | null, file: string) => {
+    const f = String(file)
+    const dirs = sessionDirs()
+    const dir = dirs.find((x) => f.startsWith(join(x, 'projects')) && !f.includes('..'))
+    if (!/\.jsonl$/.test(f) || !dir) return { ok: false, message: 'Conversa não encontrada.' }
+    const p = d.config().projects.find((x) => x.id === String(projectId))
+    if (!p) return { ok: false, message: 'Projeto não encontrado.' }
+    const info = sessionInfo(f, dir)
+    if (!info) return { ok: false, message: 'Conversa não encontrada.' }
+    // Conta do projeto: a padrão (~/.claude) ou a pasta da conta ligada a ele
+    const env = accountEnv(accountOf(d.config(), p.id)) as Record<string, string | undefined>
+    const projDir = env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude')
+    return demands.importSession(
+      { projectId: p.id, demandId: demandId ? String(demandId) : undefined },
+      { id: info.id, cwd: info.cwd, title: info.summary || info.firstPrompt, sameAccount: projDir === dir },
+      readSession(f)
+    )
   })
   ipcMain.handle('claude:sessionResume', (_e, projectId: string, id: string, configDir: string, cwd?: string): OpResult => {
     const p = d.config().projects.find((x) => x.id === String(projectId))

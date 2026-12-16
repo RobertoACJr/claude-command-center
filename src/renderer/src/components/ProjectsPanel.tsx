@@ -217,6 +217,7 @@ export function ProjectsPanel({
           onClose={() => setSessionsFor(null)}
           projectId={sessionsFor ?? ''}
           projectName={projects.find((x) => x.id === sessionsFor)?.name ?? ''}
+          demands={demands}
         />
       </div>
     </section>

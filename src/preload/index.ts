@@ -48,6 +48,7 @@ const api: CommandCenterApi = {
   updateViaTerminal: () => ipcRenderer.invoke('update:terminal'),
   claudeSessions: (projectId, demandId) => ipcRenderer.invoke('claude:sessions', projectId, demandId),
   claudeSessionRead: (file) => ipcRenderer.invoke('claude:sessionRead', file),
+  claudeSessionImport: (projectId, demandId, file) => ipcRenderer.invoke('claude:sessionImport', projectId, demandId, file),
   claudeSessionResume: (projectId, id, configDir, cwd) => ipcRenderer.invoke('claude:sessionResume', projectId, id, configDir, cwd),
   restartApp: () => ipcRenderer.invoke('app:restart'),
   appBusy: () => ipcRenderer.invoke('app:busy'),

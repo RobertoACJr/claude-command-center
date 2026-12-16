@@ -1,4 +1,4 @@
-import { randomUUID } from 'crypto'
+import { randomBytes, randomUUID } from 'crypto'
 import { mergeChecklist } from '../shared/checklist'
 import { contractForContext, normContract, parseContractJson } from '../shared/contract'
 import { checkoutRelated, relatedSnapshot, relatedStatus, removeSnapshot } from './refsnap'
@@ -7,7 +7,7 @@ export { mergeChecklist, testItems } from '../shared/checklist'
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'fs'
 import { writeFileAtomic } from './fsutil'
 import { join } from 'path'
-import type { ChatMsg, Demand, DemandAi, DemandPlan, DemandBusy, DemandJira, DemandQueueCopy, DemandReview, DemandStatus, DemandTiming, DemandType, OpResult, PrComment, PrDraft, Project, RelatedBranch, ReviewAi, RunEvent, TaskTier, TestResult } from '../shared/types'
+import type { ChatMsg, ClaudeSessionMsg, Demand, DemandAi, DemandPlan, DemandBusy, DemandJira, DemandQueueCopy, DemandReview, DemandStatus, DemandTiming, DemandType, OpResult, PrComment, PrDraft, Project, RelatedBranch, ReviewAi, RunEvent, TaskTier, TestResult } from '../shared/types'
 import { spawn } from 'child_process'
 import { baseBranch, bringQueueToBranch, dirSize, fetchRemoteBranch, git, gitInfo, githubRepoOf, goToDemandBranch, linkedProjectsOf, queueAhead, remotesOf, remoteUrl, removeWorktree, updateWithBase, type DemandBranchResult } from './git'
 import { readGuides } from './guides'
@@ -1224,6 +1224,63 @@ export class DemandManager {
     d.qa = []
     this.persist(d)
     return { ok: true, message: 'Conversa apagada.' }
+  }
+
+  /**
+   * Traz uma conversa do Claude Code (VS Code, terminal) para a demanda — ou cria um estudo com ela.
+   * As falas aparecem na aba Conversa; o resumo entra no contexto; e, se a conversa foi na pasta do projeto,
+   * a implementação continua exatamente aquela sessão.
+   */
+  importSession(
+    target: { demandId?: string; projectId: string },
+    s: { id: string; cwd: string; title: string; sameAccount: boolean },
+    msgs: ClaudeSessionMsg[]
+  ): OpResult & { id?: string } {
+    const p = store.get().projects.find((x) => x.id === target.projectId)
+    if (!p) return { ok: false, message: 'Projeto não encontrado.' }
+    if (!msgs.length) return { ok: false, message: 'Não consegui ler essa conversa.' }
+    let d = target.demandId ? this.get(target.demandId) : undefined
+    if (target.demandId && !d) return { ok: false, message: 'Demanda não encontrada.' }
+    if (d && this.busy.has(d.id)) return { ok: false, message: 'Espere a tarefa da demanda terminar.' }
+    if (!d) {
+      const nid = randomBytes(8).toString('hex')
+      const list = this.save({
+        ...normDemand({ projectId: p.id, key: '', noCard: true, type: 'tarefa', title: s.title.slice(0, 120) || 'Estudo trazido do Claude Code' }),
+        id: nid
+      } as Demand)
+      d = list.find((x) => x.id === nid)
+      if (!d) return { ok: false, message: 'Não consegui criar o estudo.' }
+    }
+    const when = (t: number) => (t ? new Date(t).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : '')
+    // Conversa: falas do dev e do Claude (as ações viram uma linha no fim da fala)
+    const imported: ChatMsg[] = msgs
+      .filter((m) => m.text.trim() || m.tools.length)
+      .slice(-120)
+      .map((m) => ({
+        role: m.role === 'user' ? ('user' as const) : ('ai' as const),
+        ai: 'claude' as const,
+        text: (m.text.trim() || '') + (m.role === 'assistant' && m.tools.length ? `${m.text.trim() ? '\n\n' : ''}_Ações: ${m.tools.slice(0, 8).join(' · ')}${m.tools.length > 8 ? '…' : ''}_` : ''),
+        at: m.at || Date.now()
+      }))
+    d.chat = [...(d.chat ?? []), ...imported].slice(-200)
+    // Contexto: o fim da conversa em texto (o que mais importa costuma estar no fim), com teto de tamanho
+    let transcript = ''
+    for (let i = msgs.length - 1; i >= 0 && transcript.length < 14_000; i--) {
+      const m = msgs[i]
+      if (!m.text.trim()) continue
+      transcript = `${m.role === 'user' ? 'Dev' : 'Claude'}: ${m.text.trim().slice(0, 3000)}\n\n` + transcript
+    }
+    const head = `---\nConversa trazida do Claude Code (${when(msgs[0].at)} a ${when(msgs[msgs.length - 1].at)}, sessão ${s.id.slice(0, 8)}):`
+    d.context = [(d.context || '').trimEnd(), `${head}\n${transcript.trim()}`].filter(Boolean).join('\n\n').slice(0, 60_000)
+    // Mesma pasta e mesma conta: a implementação continua a sessão (o Claude lembra de tudo, inclusive do que leu)
+    const resumable = s.sameAccount && s.cwd === p.path
+    if (resumable && !d.sessionId) d.sessionId = s.id
+    this.note(
+      d,
+      `Conversa do Claude Code trazida (${msgs.length} falas)${resumable ? (d.sessionId === s.id ? '; a implementação continua essa sessão' : '') : '; foi em outra pasta ou conta, então entra como contexto'}`
+    )
+    this.persist(d)
+    return { ok: true, message: target.demandId ? 'Conversa trazida para a demanda.' : `Estudo ${d.key} criado com a conversa.`, id: d.id }
   }
 
   /** Perguntar (implementação e Telegram): vai para a conversa, com o Claude */

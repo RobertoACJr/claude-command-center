@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
-import { ChevronLeft, History, Loader2, SquareTerminal, Wrench } from 'lucide-react'
-import type { ClaudeSession, ClaudeSessionMsg } from '@shared/types'
+import { ArrowDownToLine, ChevronLeft, History, Loader2, SquareTerminal, Wrench } from 'lucide-react'
+import type { ClaudeSession, ClaudeSessionMsg, Demand } from '@shared/types'
 import { Button, Modal } from './ui'
 import { Md } from './demand/shared'
 import { cn } from '../lib/utils'
@@ -12,7 +12,23 @@ const kb = (n: number) => (n > 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB
  * Histórico local do Claude Code (o que fica em ~/.claude/projects): lista as conversas da pasta do projeto
  * (ou só as da demanda), abre para ler e continua no terminal.
  */
-export function ClaudeSessionsList({ projectId, demandId, compact }: { projectId: string; demandId?: string; compact?: boolean }) {
+export function ClaudeSessionsList({
+  projectId,
+  demandId,
+  compact,
+  importTo,
+  demands,
+  onImported
+}: {
+  projectId: string
+  demandId?: string
+  compact?: boolean
+  /** Dentro de uma demanda: o botão traz a conversa direto para ela */
+  importTo?: string
+  /** No projeto: demandas abertas dele, para escolher para onde levar */
+  demands?: Demand[]
+  onImported?: (demandId: string, message: string) => void
+}) {
   const [list, setList] = useState<ClaudeSession[] | null>(null)
   const [q, setQ] = useState('')
   const [open, setOpen] = useState<ClaudeSession | null>(null)
@@ -29,6 +45,19 @@ export function ClaudeSessionsList({ projectId, demandId, compact }: { projectId
     if (open) void window.api.claudeSessionRead(open.file).then(setMsgs)
   }, [open?.file])
 
+  const [target, setTarget] = useState('')
+  const [importing, setImporting] = useState(false)
+  const doImport = async (s: ClaudeSession) => {
+    const to = importTo ?? (target || null)
+    const label = to ? (importTo ? 'esta demanda' : demands?.find((x) => x.id === to)?.key ?? 'a demanda') : 'um estudo novo'
+    if (!window.confirm(`Trazer esta conversa (${msgs?.length ?? '?'} falas) para ${label}?\n\nAs falas vão para a aba Conversa e o fim dela entra no contexto da demanda.`)) return
+    setImporting(true)
+    const r = await window.api.claudeSessionImport(projectId, to, s.file)
+    setImporting(false)
+    setMsg(r.message)
+    if (r.ok && r.id) onImported?.(r.id, r.message)
+  }
+
   const resume = async (s: ClaudeSession) => {
     const r = await window.api.claudeSessionResume(projectId, s.id, s.configDir, s.cwd)
     setMsg(r.message)
@@ -44,6 +73,29 @@ export function ClaudeSessionsList({ projectId, demandId, compact }: { projectId
           <span className="min-w-0 flex-1 truncate text-xs text-zinc-300">{open.summary || open.firstPrompt || open.id}</span>
           <Button size="sm" onClick={() => void resume(open)} title="Abre o terminal do sistema com claude --resume">
             <SquareTerminal size={12} /> Continuar no terminal
+          </Button>
+        </div>
+        <div className="flex flex-wrap items-center justify-end gap-2 rounded-lg border border-violet/30 bg-violet/[0.04] px-3 py-2">
+          <span className="mr-auto text-[11px] text-zinc-400">Continuar essa conversa dentro do Hélice, numa demanda:</span>
+          {!importTo && (
+            <select
+              value={target}
+              onChange={(e) => setTarget(e.target.value)}
+              className="h-7 max-w-[260px] rounded-lg border border-line bg-bg px-2 text-xs text-zinc-200"
+              data-testid="session-import-target"
+            >
+              <option value="">Novo estudo (sem card)</option>
+              {(demands ?? [])
+                .filter((x) => x.projectId === projectId && x.status !== 'feita')
+                .map((x) => (
+                  <option key={x.id} value={x.id}>
+                    {x.key} · {x.title || x.jira?.summary || ''}
+                  </option>
+                ))}
+            </select>
+          )}
+          <Button size="sm" variant="primary" disabled={importing || !msgs?.length} onClick={() => void doImport(open)} data-testid="session-import">
+            {importing ? <Loader2 size={12} className="animate-spin" /> : <ArrowDownToLine size={12} />} {importTo ? 'Trazer para esta demanda' : 'Levar para a demanda'}
           </Button>
         </div>
         {msg && <p className="text-[11px] text-zinc-500">{msg}</p>}
@@ -124,13 +176,35 @@ export function ClaudeSessionsList({ projectId, demandId, compact }: { projectId
 }
 
 /** Janela com o histórico do Claude de um projeto */
-export function ClaudeSessionsModal({ open, onClose, projectId, projectName }: { open: boolean; onClose: () => void; projectId: string; projectName: string }) {
+export function ClaudeSessionsModal({
+  open,
+  onClose,
+  projectId,
+  projectName,
+  demands
+}: {
+  open: boolean
+  onClose: () => void
+  projectId: string
+  projectName: string
+  demands?: Demand[]
+}) {
   return (
     <Modal open={open} onClose={onClose} title={`Conversas do Claude · ${projectName}`} icon={<History size={16} />} width="max-w-4xl" maxKey="sessoes">
       <p className="text-[11px] text-zinc-500">
-        O que o Claude Code guardou neste PC para a pasta do projeto (terminal, demandas, fila). As sessões da nuvem (claude.ai/code) não ficam aqui.
+        O que o Claude Code guardou neste PC para a pasta do projeto: terminal, extensão do VS Code, demandas e fila. Abra uma para ler, continuar no terminal ou
+        levar para uma demanda (ou criar um estudo com ela). As sessões da nuvem (claude.ai/code) não ficam aqui.
       </p>
-      {open && <ClaudeSessionsList projectId={projectId} />}
+      {open && (
+        <ClaudeSessionsList
+          projectId={projectId}
+          demands={demands}
+          onImported={(id) => {
+            onClose()
+            window.dispatchEvent(new CustomEvent('helice:open-demand', { detail: { id, tab: 'conversa' } }))
+          }}
+        />
+      )}
     </Modal>
   )
 }

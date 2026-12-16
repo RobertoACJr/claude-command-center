@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
-import { ClipboardPlus, Copy, Loader2, MessageSquareReply, Send, Square, Trash2 } from 'lucide-react'
+import { ArrowDownToLine, ClipboardPlus, Copy, Loader2, MessageSquareReply, Send, Square, Trash2 } from 'lucide-react'
 import type { ChatMsg, DemandAi } from '@shared/types'
 import { Button } from '../ui'
 import { cn } from '../../lib/utils'
 import { onlyEnabled, useAis } from '../../lib/ais'
 import { AI_LABEL, FullText, Md, areaCls } from './shared'
 import type { DemandTabProps } from './tabProps'
+import { ClaudeSessionsList } from '../ClaudeSessions'
 
 const PREF = 'helice.chatAi'
 
@@ -33,6 +34,7 @@ export function ChatTab({ d, change, setResult }: Pick<DemandTabProps, 'd' | 'ch
   })
   const [text, setText] = useState('')
   const [sending, setSending] = useState(false)
+  const [importing, setImporting] = useState(false)
   const end = useRef<HTMLDivElement>(null)
   const chat: ChatMsg[] = d.chat ?? []
   const pending = d.chatPending
@@ -76,6 +78,15 @@ export function ChatTab({ d, change, setResult }: Pick<DemandTabProps, 'd' | 'ch
           Dúvidas pontuais sobre a demanda e o código. Só leitura: ninguém mexe em arquivo daqui. Cada agente continua a própria conversa e vê o que os outros
           responderam.
         </p>
+        <button
+          type="button"
+          className="flex cursor-pointer items-center gap-1 text-[11px] text-purple hover:underline"
+          onClick={() => setImporting(!importing)}
+          data-testid="chat-import"
+          title="Uma conversa que você teve com o Claude no VS Code ou no terminal, nesta pasta"
+        >
+          <ArrowDownToLine size={11} /> trazer conversa do VS Code / terminal
+        </button>
         {chat.length > 0 && (
           <button
             type="button"
@@ -91,6 +102,22 @@ export function ChatTab({ d, change, setResult }: Pick<DemandTabProps, 'd' | 'ch
           </button>
         )}
       </div>
+
+      {importing && (
+        <div className="space-y-2 rounded-xl border border-violet/30 bg-violet/[0.03] p-3">
+          <p className="text-[11px] text-zinc-400">
+            Conversas do Claude Code nesta pasta (extensão do VS Code, terminal). Abra uma e clique em Trazer: as falas entram aqui e o fim dela vai para o contexto.
+          </p>
+          <ClaudeSessionsList
+            projectId={d.projectId}
+            importTo={d.id}
+            onImported={(_id, message) => {
+              setImporting(false)
+              setResult({ ok: true, message })
+            }}
+          />
+        </div>
+      )}
 
       <div className="min-h-[200px] space-y-3 overflow-y-auto rounded-xl border border-line bg-bg/40 p-3 max-h-[52vh]">
         {!chat.length && !pending && (

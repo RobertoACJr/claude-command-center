@@ -88,6 +88,12 @@ export function DemandModal({
   const [lastSent, setLastSent] = useState('')
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const lastId = useRef<string | null>(null)
+  /** Abrir já numa aba (ex: depois de trazer uma conversa → Conversa) */
+  useEffect(() => {
+    const h = (e: Event) => setTab((e as CustomEvent).detail as Tab)
+    window.addEventListener('helice:demand-tab', h)
+    return () => window.removeEventListener('helice:demand-tab', h)
+  }, [])
 
   // Troca de demanda: recomeça; atualização vinda do app (IA terminou): aceita se não houver edição pendente
   useEffect(() => {

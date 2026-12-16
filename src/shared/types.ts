@@ -1301,6 +1301,8 @@ export interface CommandCenterApi {
   claudeSessionRead(file: string): Promise<ClaudeSessionMsg[]>
   /** Continua a sessão no terminal do sistema (claude --resume) */
   claudeSessionResume(projectId: string, id: string, configDir: string, cwd?: string): Promise<OpResult>
+  /** Traz a conversa para a demanda (ou cria um estudo com ela se demandId for null) */
+  claudeSessionImport(projectId: string, demandId: string | null, file: string): Promise<OpResult & { id?: string }>
   restartApp(): Promise<void>
   /** O que está rodando e seria interrompido ao fechar/reiniciar (vazio = nada) */
   appBusy(): Promise<string[]>
