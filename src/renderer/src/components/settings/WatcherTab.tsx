@@ -11,6 +11,8 @@ import { useAis } from '../../lib/ais'
 import { HelpTip, Section, SecretInput, Result, useBusy, Spin, CHECK_STYLE, fmtWhen, CheckList, CheckBadge, Switch, IconBtn, type SaveFn } from './shared'
 
 export function WatcherTab({ config, watcher, save }: { config: AppConfig; watcher: WatcherState; save: SaveFn }) {
+  const [latestBusy, setLatestBusy] = useState(false)
+  const [latestMsg, setLatestMsg] = useState('')
   const [w, setW] = useState(config.watcher)
   const [saved, setSaved] = useState(false)
   const ais = useAis()
@@ -125,6 +127,21 @@ export function WatcherTab({ config, watcher, save }: { config: AppConfig; watch
           <Button size="sm" disabled={watcher.phase !== 'idle'} onClick={() => window.api.watcherRunNow()}>
             Verificar agora
           </Button>
+          <Button
+            size="sm"
+            variant="primary"
+            disabled={watcher.phase !== 'idle' || latestBusy}
+            title="Lê as últimas mensagens agora e trata o pedido mais recente como novo (Telegram, regras, Aprovar e rodar), mesmo que ele já tenha sido visto"
+            data-testid="watcher-latest"
+            onClick={async () => {
+              setLatestBusy(true)
+              const r = await window.api.watcherLatest()
+              setLatestBusy(false)
+              setLatestMsg(r.message)
+            }}
+          >
+            {latestBusy ? 'Procurando…' : 'Pegar o último pedido'}
+          </Button>
           <select
             className="h-7 cursor-pointer rounded-lg border border-line bg-bg px-2 text-xs text-zinc-300"
             disabled={watcher.phase !== 'idle'}
@@ -147,6 +164,7 @@ export function WatcherTab({ config, watcher, save }: { config: AppConfig; watch
             {watcher.lastResult ? ` · último: ${watcher.lastResult}` : ''}
           </span>
         </div>
+        {latestMsg && <p className="text-[11px] text-zinc-400">{latestMsg}</p>}
         <WatcherCycles phase={watcher.phase} />
       </Section>
 

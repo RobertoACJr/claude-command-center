@@ -205,6 +205,7 @@ export class TelegramControl {
     '/historico · últimas execuções',
     '/status · como está o PC',
     '/pendentes · pedidos aguardando você',
+    '/ultimo · pega o pedido mais recente do Chat agora (sem esperar o Vigia) e manda com os botões',
     '/limite · uso do Claude (janela de 5h e semana) e fases esperando liberação',
     '/vigia · liga o Vigia (ou mostra o estado, com Olhar agora / Desligar); /vigia off desliga',
     '/ausente · /online'

@@ -578,4 +578,7 @@ test('Vigia: lista o que leu (e por que ignorou) e "olhar de novo" não manda ig
   assert.match(normal, /"scanned":\[/)
   const again = buildPrompt(cfg as any, Date.now(), Date.now() - 24 * 3600_000, true)
   assert.doesNotMatch(again, /Ignore mensagens com estes IDs/)
+  assert.doesNotMatch(again, /SÓ O PEDIDO MAIS RECENTE/)
+  const last = buildPrompt(cfg as any, Date.now(), Date.now() - 24 * 3600_000, true, true)
+  assert.match(last, /SÓ O PEDIDO MAIS RECENTE[\s\S]*no máximo 1 item/)
 })

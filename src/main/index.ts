@@ -740,6 +740,14 @@ const bot = new TelegramBot({
           await say('🟣 Modo <b>Online</b>.')
         }
         break
+      case 'ultimo':
+      case 'último': {
+        await say('🔎 Lendo as últimas mensagens do Chat atrás do pedido mais recente… (leva um minutinho)')
+        const r = await watcher.latest()
+        // Achou: o aviso com os botões (Aprovar / Aprovar e rodar) já veio pelo caminho normal do Vigia
+        if (!r.ok) await say('⚠️ ' + escapeHtml(r.message))
+        break
+      }
       case 'pendentes': {
         const pending = cfg.alerts.filter((a) => a.status === 'pending')
         if (!pending.length) {
@@ -1138,6 +1146,10 @@ function registerIpc(): void {
   ipcMain.handle('watcher:runNow', () => watcher.runNow())
   ipcMain.handle('watcher:cycles', () => watcher.cycles())
   ipcMain.handle('watcher:rescan', (_e, hours: number) => watcher.rescan(Number(hours)))
+  ipcMain.handle('watcher:latest', async () => {
+    const r = await watcher.latest()
+    return { ok: r.ok, message: r.message }
+  })
   ipcMain.handle('watcher:setEnabled', (_e, enabled: boolean) => store.setWatcherEnabled(Boolean(enabled)))
   ipcMain.handle('alerts:setStatus', async (_e, id: string, status: AlertStatus) => {
     // Pelo app: aprovar/descartar atualiza também a mensagem do Telegram e manda a resposta da regra

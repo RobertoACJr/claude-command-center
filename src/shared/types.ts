@@ -1645,6 +1645,8 @@ export interface CommandCenterApi {
   watcherCycles(): Promise<WatcherCycle[]>
   /** Verifica de novo olhando as últimas N horas (pega mensagem que tenha passado batido) */
   watcherRescan(hours: number): Promise<OpResult>
+  /** Pega o pedido mais recente agora (sem esperar o intervalo; mesmo que já visto) e trata como novo */
+  watcherLatest(): Promise<OpResult>
   setWatcherEnabled(enabled: boolean): Promise<AppConfig>
   setAlertStatus(id: string, status: AlertStatus): Promise<AppConfig>
   clearResolvedAlerts(): Promise<AppConfig>

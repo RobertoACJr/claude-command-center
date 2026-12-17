@@ -102,6 +102,7 @@ export class Watcher {
     if (!this.active || this.running) return
     // Limite diário de gastos: pula este ciclo (volta sozinho amanhã ou se você liberar)
     if (!costs.allowsAutomation()) {
+      this.latestDone?.(null)
       const g = costs.guard()
       this.set({ lastResult: `${new Date().toLocaleTimeString()} · pausado: limite diário de US$ ${g.limitUsd.toFixed(2)} atingido` })
       this.schedule(cfg.watcher.intervalMin * 60_000)
@@ -116,9 +117,11 @@ export class Watcher {
     try {
       const since = this.forceSince ?? (cfg.watcher.lastCheckAt ? cfg.watcher.lastCheckAt - OVERLAP_MS : startedAt - FIRST_LOOKBACK_MS)
       const rescan = this.forceSince !== null
+      const latest = this.latestMode
       this.forceSince = null
+      this.latestMode = false
       cycleSince = since
-      const prompt = buildPrompt(cfg, startedAt, since, rescan)
+      const prompt = buildPrompt(cfg, startedAt, since, rescan, latest)
       const provider = cfg.watcher.provider
       let resultText: string
       let costLabel = ''
@@ -183,11 +186,23 @@ export class Watcher {
 
       const seen = new Set(cfg.watcher.seen)
       const fresh: DeployAlert[] = []
+      const relisted: DeployAlert[] = []
       const seenIds: string[] = []
       for (const raw of payload.requests) {
         const a = toAlert(raw, cfg)
         if (!a) continue
         seenIds.push(a.messageId)
+        // "Pegar o último pedido": vale mesmo que ele já tenha visto (você pediu explicitamente);
+        // se já existe aviso pendente da mesma mensagem, não duplica: reavisa esse
+        if (latest) {
+          const prev = cfg.alerts.find((x) => x.messageId === a.messageId && x.status === 'pending')
+          if (prev) {
+            relisted.push(prev)
+            continue
+          }
+          fresh.push(a)
+          continue
+        }
         if (seen.has(a.messageId)) continue
         seen.add(a.messageId)
         fresh.push(a)
@@ -200,6 +215,14 @@ export class Watcher {
       this.log({ kind: fresh.length ? 'success' : 'info', text: `[Vigia] verificado: ${summary}${cost}` })
       this.set({ lastResult: `${new Date().toLocaleTimeString()} · ${summary}` })
 
+      if (latest) this.latestDone?.(fresh[0] ?? relisted[0] ?? null)
+      for (const a of relisted) {
+        try {
+          await this.onNewAlert(a)
+        } catch (err) {
+          this.log({ kind: 'error', text: `[Vigia] erro ao tratar pedido: ${(err as Error).message}` })
+        }
+      }
       for (const a of fresh) {
         try {
           await this.onNewAlert(a)
@@ -211,6 +234,7 @@ export class Watcher {
       const msg = (err as Error).message
       this.log({ kind: 'error', text: `[Vigia] falha: ${msg}` })
       this.pushCycle({ at: startedAt, since: cycleSince, ok: false, error: msg.slice(0, 300), found: 0, scanned })
+      this.latestDone?.(null)
       this.set({ lastResult: `${new Date().toLocaleTimeString()} · falha: ${msg.slice(0, 120)}` })
     } finally {
       this.running = false
@@ -228,6 +252,34 @@ export class Watcher {
 
   /** Próxima verificação olha a partir daqui (null = desde a última) */
   private forceSince: number | null = null
+  /** Próxima verificação: só o pedido mais recente (você pediu "pegar o último") */
+  private latestMode = false
+  private latestDone: ((a: DeployAlert | null) => void) | null = null
+
+  /**
+   * Pega o pedido mais recente agora, sem esperar o intervalo e mesmo que ele já tenha sido visto:
+   * lê as últimas mensagens (24h) e trata o último pedido como novo (Telegram, regras, "aprovar e rodar").
+   */
+  async latest(): Promise<OpResult & { alert?: DeployAlert | null }> {
+    if (this.running) return { ok: false, message: 'O Vigia está verificando agora; espere terminar e tente de novo.' }
+    if (!this.active) return { ok: false, message: 'O Vigia está desligado ou bloqueado (veja Configurações → Vigia).' }
+    this.forceSince = Date.now() - 24 * 3600_000
+    this.latestMode = true
+    const found = await new Promise<DeployAlert | null>((resolve) => {
+      const t = setTimeout(() => {
+        this.latestDone = null
+        resolve(null)
+      }, 5 * 60_000)
+      this.latestDone = (a) => {
+        clearTimeout(t)
+        this.latestDone = null
+        resolve(a)
+      }
+      this.runNow()
+    })
+    if (!found) return { ok: false, message: 'Não achei pedido nas últimas 24h (veja "O que ele leu" em Configurações → Vigia).' }
+    return { ok: true, message: `Último pedido: ${found.requester || '?'} · ${found.summary}`, alert: found }
+  }
   private cyclesList: WatcherCycle[] = []
 
   private pushCycle(c: WatcherCycle): void {
@@ -277,7 +329,7 @@ function toolList(cfg: AppConfig): { allowed: string[]; disallowed: string[] } {
   return { allowed, disallowed: [] }
 }
 
-export function buildPrompt(cfg: AppConfig, now: number, sinceArg?: number, rescan = false): string {
+export function buildPrompt(cfg: AppConfig, now: number, sinceArg?: number, rescan = false, latest = false): string {
   const since = sinceArg ?? (cfg.watcher.lastCheckAt ? cfg.watcher.lastCheckAt - OVERLAP_MS : now - FIRST_LOOKBACK_MS)
   const sinceIso = new Date(since).toISOString()
   // Olhar de novo: não manda ignorar as já vistas (o app filtra o que já virou aviso)
@@ -305,6 +357,9 @@ export function buildPrompt(cfg: AppConfig, now: number, sinceArg?: number, resc
         ].join('\n')
       : '',
     '',
+    latest
+      ? 'ATENÇÃO: o dev pediu SÓ O PEDIDO MAIS RECENTE. Leia as mensagens mais novas primeiro e devolva em "requests" no máximo 1 item: o pedido de deploy (ou pergunta) mais recente, mesmo que já tenha sido visto antes.'
+      : '',
     'Em "scanned" liste TODAS as mensagens que você leu nesse período (até 40, as mais recentes), inclusive as que ignorou, com o veredito curto',
     '(ex: "pedido", "pergunta", "ignorada: conversa sem pedido", "ignorada: já respondida", "ignorada: fora do foco"). Isso serve para o dev conferir o que você viu.',
     'Responda SOMENTE com um JSON neste formato, sem texto antes ou depois e sem bloco de código:',
