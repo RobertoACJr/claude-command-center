@@ -1,4 +1,4 @@
-import type { AutomationRule, DeployAlert, Project } from './types'
+import type { AutomationRule, DeployAlert, Project, WatcherShortcut } from './types'
 
 /** Funções de variáveis usadas tanto pela interface quanto pelo main process */
 
@@ -106,4 +106,46 @@ export function envMatches(rule: AutomationRule, env: string): boolean {
 /** Primeira regra ativa que casa com o pedido */
 export function findRule(a: DeployAlert, rules: AutomationRule[]): AutomationRule | undefined {
   return rules.find((r) => r.enabled && envMatches(r, a.environment) && (!r.projectId || r.projectId === a.projectId))
+}
+
+const words = (s: string): string[] =>
+  s
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter(Boolean)
+
+type ShortcutAlert = Pick<DeployAlert, 'environment' | 'projectHint' | 'summary' | 'projectId' | 'card' | 'branch' | 'missing'>
+
+/**
+ * Aplica os atalhos do time ("beta hub" = projeto X, ambiente beta) e deduz a branch pelo card.
+ * O atalho casa quando todas as palavras dele aparecem no ambiente, projeto ou resumo do pedido;
+ * o mais específico (mais palavras) ganha. Tira de "faltou" o que o atalho resolveu.
+ */
+export function applyShortcuts<A extends ShortcutAlert>(a: A, shortcuts: WatcherShortcut[], projects: Project[], cardBranch: string): A {
+  const out = { ...a, missing: [...a.missing] }
+  const have = new Set(words(`${a.environment} ${a.projectHint} ${a.summary}`))
+  const hit = shortcuts
+    .map((s) => ({ s, w: words(s.phrase) }))
+    .filter((x) => x.w.length && x.w.every((t) => have.has(t)))
+    .sort((x, y) => y.w.length - x.w.length)[0]?.s
+  if (hit) {
+    const p = projects.find((x) => x.id === hit.projectId)
+    if (p) {
+      out.projectId = p.id
+      if (!out.projectHint) out.projectHint = p.name
+      out.missing = out.missing.filter((m) => !/projet|repo/i.test(m))
+    }
+    if (hit.environment) {
+      out.environment = hit.environment
+      out.missing = out.missing.filter((m) => !/ambiente|environment/i.test(m))
+    }
+  }
+  const tpl = cardBranch.trim()
+  if (!out.branch && out.card && tpl) {
+    out.branch = tpl.replace(/\{\{\s*card\s*\}\}/g, out.card)
+    out.missing = out.missing.filter((m) => !/branch/i.test(m))
+  }
+  return out
 }

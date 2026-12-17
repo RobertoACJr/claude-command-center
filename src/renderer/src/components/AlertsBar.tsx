@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import { AlertTriangle, BellRing, Check, ChevronDown, ChevronUp, ExternalLink, FolderGit2, History, Loader2, MessageSquareReply, Play, Send, X } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { AlertTriangle, BellRing, Check, ChevronDown, ChevronUp, ExternalLink, FolderGit2, History, Loader2, Pencil, MessageSquareReply, Play, Send, X } from 'lucide-react'
 import type { AutomationRule, DeployAlert, Project, ReplyTemplate, Script } from '@shared/types'
 import { Button, IconButton } from './ui'
 import { cn } from '../lib/utils'
@@ -13,6 +13,7 @@ export function AlertsBar({
   onApprove,
   onDismiss,
   onApproveAndRun,
+  onEdit,
   onClearResolved
 }: {
   alerts: DeployAlert[]
@@ -23,12 +24,31 @@ export function AlertsBar({
   onApprove: (a: DeployAlert) => void
   onDismiss: (a: DeployAlert) => void
   onApproveAndRun: (a: DeployAlert, s: Script) => void
+  onEdit: (id: string, patch: AlertPatch, remember?: string) => Promise<void>
   onClearResolved: () => void
 }) {
   const [open, setOpen] = useState(true)
+  // "Ocultar": some com a barra até chegar um pedido mais novo que o último visto
+  const [hiddenAt, setHiddenAt] = useState<number>(() => {
+    try {
+      return Number(localStorage.getItem('helice.alertsHiddenAt')) || 0
+    } catch {
+      return 0
+    }
+  })
   const pending = alerts.filter((a) => a.status === 'pending')
   const resolved = alerts.length - pending.length
-  if (alerts.length === 0) return null
+  const newest = Math.max(0, ...alerts.map((a) => a.createdAt))
+  // Sem nada pendente a barra some sozinha (os resolvidos continuam no histórico do Vigia)
+  if (alerts.length === 0 || pending.length === 0 || newest <= hiddenAt) return null
+  const hide = () => {
+    setHiddenAt(newest)
+    try {
+      localStorage.setItem('helice.alertsHiddenAt', String(newest))
+    } catch {
+      /* sem armazenamento: só nesta sessão */
+    }
+  }
 
   return (
     <div data-testid="alerts-bar" className="mx-4 mb-3 shrink-0 rounded-xl border border-amber-400/30 bg-amber-400/[0.04]">
@@ -61,6 +81,19 @@ export function AlertsBar({
             </span>
           )}
           {open ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+          <span
+            role="button"
+            tabIndex={0}
+            title="Ocultar (volta quando chegar um pedido novo). Os pedidos continuam pendentes."
+            data-testid="alerts-hide"
+            onClick={(e) => {
+              e.stopPropagation()
+              hide()
+            }}
+            className="rounded p-0.5 hover:bg-white/5 hover:text-zinc-300"
+          >
+            <X size={14} />
+          </span>
         </span>
       </button>
 
@@ -80,11 +113,78 @@ export function AlertsBar({
               onApprove={onApprove}
               onDismiss={onDismiss}
               onApproveAndRun={onApproveAndRun}
+              onEdit={onEdit}
             />
             )
           )}
         </div>
       )}
+    </div>
+  )
+}
+
+type AlertPatch = { projectId?: string; environment?: string; card?: string; branch?: string }
+
+/** Corrigir o que o Vigia entendeu (e, se quiser, lembrar a frase do time como atalho) */
+function AlertEditor({ a, projects, onSave, onClose }: { a: DeployAlert; projects: Project[]; onSave: (p: AlertPatch, remember?: string) => Promise<void>; onClose: () => void }) {
+  const [f, setF] = useState({ projectId: a.projectId, environment: a.environment, card: a.card, branch: a.branch })
+  // A frase original que o time usou (ex: "beta hub") vira atalho se marcar
+  const original = [a.environment, a.projectHint].filter(Boolean).join(' ').trim()
+  const [remember, setRemember] = useState(false)
+  const [phrase, setPhrase] = useState(original)
+  const [busy, setBusy] = useState(false)
+  const inp = 'h-7 w-full rounded-md border border-line bg-bg px-2 text-xs text-zinc-200 outline-none focus:border-violet/60'
+  return (
+    <div className="mt-2.5 space-y-2 border-t border-line pt-2.5" data-testid="alert-editor">
+      <div className="grid grid-cols-2 gap-2">
+        <label className="text-[11px] text-zinc-500">
+          Projeto
+          <select className={inp + ' mt-0.5 cursor-pointer'} value={f.projectId} onChange={(e) => setF({ ...f, projectId: e.target.value })}>
+            <option value="">— nenhum —</option>
+            {projects.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="text-[11px] text-zinc-500">
+          Ambiente (branch de destino)
+          <input className={inp + ' mt-0.5 font-mono'} value={f.environment} onChange={(e) => setF({ ...f, environment: e.target.value })} placeholder="ex: beta" />
+        </label>
+        <label className="text-[11px] text-zinc-500">
+          Card
+          <input className={inp + ' mt-0.5 font-mono'} value={f.card} onChange={(e) => setF({ ...f, card: e.target.value })} placeholder="ex: MAS-7692" />
+        </label>
+        <label className="text-[11px] text-zinc-500">
+          Branch do card
+          <input className={inp + ' mt-0.5 font-mono'} value={f.branch} onChange={(e) => setF({ ...f, branch: e.target.value })} placeholder="ex: MAS-7692" />
+        </label>
+      </div>
+      <label className="flex flex-wrap items-center gap-2 text-[11px] text-zinc-400">
+        <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
+        Lembrar: quando falarem
+        <input className={inp + ' w-40'} value={phrase} onChange={(e) => setPhrase(e.target.value)} disabled={!remember} />
+        é este projeto e ambiente
+      </label>
+      <div className="flex items-center gap-2">
+        <Button
+          size="sm"
+          variant="primary"
+          disabled={busy}
+          onClick={async () => {
+            setBusy(true)
+            await onSave(f, remember ? phrase : undefined)
+            setBusy(false)
+            onClose()
+          }}
+        >
+          {busy ? <Loader2 size={12} className="animate-spin" /> : <Check size={12} />} Salvar ajuste
+        </Button>
+        <Button size="sm" variant="ghost" onClick={onClose}>
+          Cancelar
+        </Button>
+      </div>
     </div>
   )
 }
@@ -97,7 +197,8 @@ function AlertCard({
   rule,
   onApprove,
   onDismiss,
-  onApproveAndRun
+  onApproveAndRun,
+  onEdit
 }: {
   a: DeployAlert
   scripts: Script[]
@@ -107,9 +208,14 @@ function AlertCard({
   onApprove: (a: DeployAlert) => void
   onDismiss: (a: DeployAlert) => void
   onApproveAndRun: (a: DeployAlert, s: Script) => void
+  onEdit: (id: string, patch: AlertPatch, remember?: string) => Promise<void>
 }) {
-  // A regra que casou já deixa o script escolhido
+  // A regra que casou já deixa o script escolhido (e troca se o ajuste fizer outra regra casar)
   const [scriptId, setScriptId] = useState(rule?.scriptId ?? '')
+  useEffect(() => {
+    if (rule?.scriptId) setScriptId(rule.scriptId)
+  }, [rule?.scriptId])
+  const [editing, setEditing] = useState(false)
   const [replyId, setReplyId] = useState(replies[0]?.id ?? '')
   const [sending, setSending] = useState(false)
   const [replyMsg, setReplyMsg] = useState<string | null>(null)
@@ -196,6 +302,11 @@ function AlertCard({
               <ExternalLink size={13} />
             </IconButton>
           )}
+          {pending && (
+            <IconButton title="Ajustar projeto, ambiente, card ou branch" onClick={() => setEditing(!editing)}>
+              <Pencil size={13} />
+            </IconButton>
+          )}
           {a.history.length > 0 && (
             <IconButton title="Histórico do pedido" onClick={() => setShowHistory(!showHistory)}>
               <History size={13} />
@@ -208,6 +319,8 @@ function AlertCard({
           )}
         </div>
       </div>
+
+      {editing && pending && <AlertEditor a={a} projects={projects} onSave={(p, r) => onEdit(a.id, p, r)} onClose={() => setEditing(false)} />}
 
       {showHistory && (
         <ul className="selectable mt-2 space-y-0.5 border-t border-line pt-2 font-mono text-[11px] text-zinc-500">

@@ -476,6 +476,20 @@ export interface WatcherConfig {
   important: string
   /** Ferramentas de LEITURA a mais do MCP do Chat que você liberou (nomes que o servidor usa) */
   extraReadTools: string[]
+  /** Atalhos do jeito que o time fala (ex: "beta hub" = projeto hubvendas-web, ambiente beta) */
+  shortcuts: WatcherShortcut[]
+  /** Nome da branch quando o pedido só cita o card ('{{card}}' = o próprio código; vazio = não deduz) */
+  cardBranch: string
+}
+
+export interface WatcherShortcut {
+  id: string
+  /** Como falam no chat (ex: "beta hub") */
+  phrase: string
+  /** Projeto cadastrado ('' = não muda) */
+  projectId: string
+  /** Ambiente que isso significa (ex: "beta"; '' = não muda) */
+  environment: string
 }
 
 export type AlertStatus = 'pending' | 'approved' | 'dismissed'
@@ -1657,6 +1671,8 @@ export interface CommandCenterApi {
   watcherAllowTools(names: string[]): Promise<OpResult>
   setWatcherEnabled(enabled: boolean): Promise<AppConfig>
   setAlertStatus(id: string, status: AlertStatus): Promise<AppConfig>
+  /** Corrige projeto/ambiente/card/branch do pedido; `remember` grava a frase como atalho do Vigia */
+  editAlert(id: string, patch: { projectId?: string; environment?: string; card?: string; branch?: string }, remember?: string): Promise<AppConfig>
   clearResolvedAlerts(): Promise<AppConfig>
 
   getConfig(): Promise<AppConfig>

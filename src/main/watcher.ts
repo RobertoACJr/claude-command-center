@@ -2,7 +2,7 @@ import { homedir } from 'os'
 import { claudeTierArgs } from './limits'
 import { createHash, randomUUID } from 'crypto'
 import { MCP_NAMES, type AppConfig, type AppLog, type DeployAlert, type OpResult, type WatcherCycle, type WatcherScanItem, type WatcherState } from '../shared/types'
-import { findRule, matchProject } from '../shared/vars'
+import { applyShortcuts, findRule, matchProject } from '../shared/vars'
 import { GCHAT_OFFICIAL_READ_TOOLS, GCHAT_OFFICIAL_WRITE_TOOLS } from './mcp'
 import { runClaudeCapture, runGeminiCapture } from './proc'
 import { costs } from './costs'
@@ -355,6 +355,25 @@ function toolList(cfg: AppConfig): { allowed: string[]; disallowed: string[] } {
   return { allowed: [...new Set([...allowed, ...extra])], disallowed: [] }
 }
 
+function projectAliases(cfg: AppConfig): string {
+  return cfg.projects
+    .map((p) => [p.name, p.vars.find((v) => v.key === 'apelidos')?.value.trim()] as const)
+    .filter(([, a]) => a)
+    .map(([n, a]) => `${n} = ${a}`)
+    .join('; ')
+}
+
+function shortcutLines(cfg: AppConfig): string {
+  return (cfg.watcher.shortcuts ?? [])
+    .map((s) => {
+      const p = cfg.projects.find((x) => x.id === s.projectId)
+      const parts = [p ? `projeto ${p.name}` : '', s.environment ? `ambiente ${s.environment}` : ''].filter(Boolean)
+      return parts.length ? `"${s.phrase}" = ${parts.join(', ')}` : ''
+    })
+    .filter(Boolean)
+    .join('; ')
+}
+
 export function buildPrompt(cfg: AppConfig, now: number, sinceArg?: number, rescan = false, latest = false): string {
   const since = sinceArg ?? (cfg.watcher.lastCheckAt ? cfg.watcher.lastCheckAt - OVERLAP_MS : now - FIRST_LOOKBACK_MS)
   const sinceIso = new Date(since).toISOString()
@@ -370,6 +389,11 @@ export function buildPrompt(cfg: AppConfig, now: number, sinceArg?: number, resc
     recentSeen.length ? `Ignore mensagens com estes IDs (já tratadas): ${recentSeen.join(', ')}` : '',
     '',
     projectNames ? `Projetos/repos que eu conheço (use o nome exato se o pedido citar um deles): ${projectNames}` : '',
+    projectAliases(cfg) ? `Apelidos dos projetos: ${projectAliases(cfg)}` : '',
+    shortcutLines(cfg) ? `Atalhos que o time usa (quando aparecerem, preencha projeto e ambiente assim e não liste como faltando): ${shortcutLines(cfg)}` : '',
+    cfg.watcher.cardBranch?.trim()
+      ? 'Se o pedido citar só o card (ex: MAS-123), a branch sai do card: não liste "branch" como faltando.'
+      : '',
     '',
     'Para cada pedido, faça um resumo de uma frase (o que, onde, para quando) e liste o que ficou faltando para executar',
     '(ex: "ambiente não informado", "não diz qual card", "não diz qual projeto"). Urgência: "alta" se pedirem pressa/urgente/agora, "baixa" se disserem sem pressa, senão "normal".',
@@ -476,6 +500,8 @@ export function toAlert(raw: unknown, cfg: AppConfig): DeployAlert | null {
     status: 'pending',
     telegram: 'off'
   }
+  // Atalhos do time ("beta hub" = projeto + ambiente) e branch deduzida do card
+  if (kind === 'deploy') Object.assign(alert, applyShortcuts(alert, cfg.watcher.shortcuts ?? [], cfg.projects, cfg.watcher.cardBranch ?? '{{card}}'))
   // Perguntas não passam pelas regras de deploy
   alert.ruleId = kind === 'deploy' ? findRule(alert, cfg.rules)?.id ?? '' : ''
   return alert

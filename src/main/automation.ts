@@ -320,11 +320,21 @@ export class Automation {
     ].join('\n')
 
     const r = await runClaudeCapture(args, { cwd: homedir(), stdin: prompt, timeoutMs: 120_000, env: { ENABLE_TOOL_SEARCH: 'false', MCP_TIMEOUT: '60000' } })
-    const env = parseLastJson(r.stdout) as { result?: string; is_error?: boolean; total_cost_usd?: number } | null
+    const env = parseLastJson(r.stdout) as { result?: string; is_error?: boolean; total_cost_usd?: number; permission_denials?: Array<{ tool_name?: unknown }> } | null
     if (env) costs.record({ source: 'resposta', ai: 'claude', title: label, usd: env.total_cost_usd ?? null, tokens: null })
     const ok = !r.spawnError && !r.timedOut && !!env && !env.is_error && /^\s*OK\b/i.test(String(env.result ?? ''))
-    const why = r.spawnError ?? (r.timedOut ? 'tempo esgotado' : String(env?.result ?? r.stderr).trim().slice(0, 200))
-    store.patchAlert(alertId, {}, ok ? `${label} enviado (${via})` : `${label} falhou`)
+    const denied = (env?.permission_denials ?? []).map((x) => String(x?.tool_name ?? '')).filter(Boolean)
+    let why =
+      r.spawnError ??
+      (r.timedOut
+        ? 'tempo esgotado (2 min)'
+        : denied.length
+          ? `o Claude não teve permissão para ${[...new Set(denied)].join(', ')}`
+          : String(env?.result || r.stderr || r.stdout || `saiu com código ${r.code ?? '?'}`).replace(/\s+/g, ' ').trim().slice(0, 300))
+    // Sem a ferramenta de envio: quase sempre é o login do Google Chat no Claude que expirou
+    if (!ok && /(não (est[áa]|há) dispon|not available|no tools|nenhuma ferramenta|auth)/i.test(why))
+      why += ` · confira o login: Configurações → Integrações → Google Chat → Testar (ou rode no terminal: claude mcp login ${MCP_NAMES.gchat})`
+    store.patchAlert(alertId, {}, ok ? `${label} enviado (${via})` : `${label} falhou: ${why.slice(0, 160)}`)
     this.log({ kind: ok ? 'success' : 'error', text: `[Chat] ${label} ${ok ? 'enviado' : `falhou: ${why}`}` })
     return { ok, message: ok ? 'Resposta enviada.' : why || 'Falhou.' }
   }

@@ -1,3 +1,4 @@
+import { findRule } from '../shared/vars'
 import { app } from 'electron'
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync, copyFileSync } from 'fs'
 import { join } from 'path'
@@ -68,7 +69,9 @@ function defaults(): AppConfig {
       questions: false,
       myName: '',
       important: '',
-      extraReadTools: []
+      extraReadTools: [],
+      shortcuts: [],
+      cardBranch: '{{card}}'
     },
     alerts: [],
     ai: {
@@ -231,7 +234,20 @@ function normalize(raw: unknown): AppConfig {
       questions: bool(w?.questions, false),
       myName: str(w?.myName).trim().slice(0, 120),
       important: str(w?.important).trim().slice(0, 500),
-      extraReadTools: Array.isArray(w?.extraReadTools) ? w.extraReadTools.filter((x: unknown) => typeof x === 'string' && isReadToolName(x)).slice(0, 30) : []
+      extraReadTools: Array.isArray(w?.extraReadTools) ? w.extraReadTools.filter((x: unknown) => typeof x === 'string' && isReadToolName(x)).slice(0, 30) : [],
+      shortcuts: Array.isArray(w?.shortcuts)
+        ? (w.shortcuts as unknown[])
+            .filter((x): x is Record<string, unknown> => !!x && typeof x === 'object')
+            .map((x) => ({
+              id: str(x.id) || Math.random().toString(36).slice(2, 10),
+              phrase: str(x.phrase).trim().slice(0, 80),
+              projectId: str(x.projectId).trim(),
+              environment: str(x.environment).trim().slice(0, 80)
+            }))
+            .filter((x) => x.phrase)
+            .slice(0, 50)
+        : [],
+      cardBranch: typeof w?.cardBranch === 'string' ? w.cardBranch.trim().slice(0, 120) : '{{card}}'
     },
     alerts: Array.isArray(r.alerts) ? (r.alerts as DeployAlert[]).filter((a) => a && a.id).map(normAlert).slice(-200) : [],
     ai: {
@@ -619,6 +635,55 @@ class ConfigStore {
           ? { ...a, ...patch, history: historyLine ? [...a.history, `${stamp} ${historyLine}`].slice(-30) : a.history }
           : a
       )
+    })
+  }
+
+  /**
+   * Corrige o que o Vigia entendeu do pedido (projeto, ambiente, card, branch) antes de aprovar.
+   * Tira de "faltou" o que foi preenchido e recalcula a regra. `remember` grava um atalho
+   * com a frase que o time usou (ex: "beta hub") apontando para o projeto/ambiente escolhidos.
+   */
+  editAlert(
+    id: string,
+    patch: { projectId?: string; environment?: string; card?: string; branch?: string },
+    remember?: string
+  ): AppConfig {
+    const stamp = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    return this.update((d) => {
+      d.alerts = d.alerts.map((a) => {
+        if (a.id !== id) return a
+        const n = { ...a }
+        const cut = (re: RegExp) => (n.missing = n.missing.filter((m) => !re.test(m)))
+        if (typeof patch.projectId === 'string' && (!patch.projectId || d.projects.some((p) => p.id === patch.projectId))) {
+          n.projectId = patch.projectId
+          if (n.projectId) cut(/projet|repo/i)
+        }
+        if (typeof patch.environment === 'string') {
+          n.environment = patch.environment.trim().slice(0, 80)
+          if (n.environment) cut(/ambiente|environment/i)
+        }
+        if (typeof patch.card === 'string') {
+          n.card = patch.card.trim().slice(0, 120)
+          if (n.card) cut(/\bcard\b|ticket/i)
+        }
+        if (typeof patch.branch === 'string') {
+          n.branch = patch.branch.trim().slice(0, 200)
+          if (n.branch) cut(/branch/i)
+        }
+        n.ruleId = findRule(n, d.rules)?.id ?? ''
+        const what = [n.card || n.branch, n.environment && `→ ${n.environment}`, d.projects.find((p) => p.id === n.projectId)?.name].filter(Boolean).join(' ')
+        n.history = [...a.history, `${stamp} ajustado no app: ${what}`].slice(-30)
+        return n
+      })
+      const phrase = (remember ?? '').trim().slice(0, 80)
+      const edited = d.alerts.find((a) => a.id === id)
+      if (phrase && edited && (edited.projectId || edited.environment)) {
+        const others = d.watcher.shortcuts.filter((s) => s.phrase.toLowerCase() !== phrase.toLowerCase())
+        d.watcher.shortcuts = [
+          ...others,
+          { id: Math.random().toString(36).slice(2, 10), phrase, projectId: edited.projectId, environment: edited.environment }
+        ].slice(-50)
+      }
     })
   }
 

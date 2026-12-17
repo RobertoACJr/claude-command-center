@@ -113,7 +113,7 @@ export default function App() {
     open: false,
     item: null
   })
-  const [runPrompt, setRunPrompt] = useState<{ script: Script; initial?: Record<string, string> } | null>(null)
+  const [runPrompt, setRunPrompt] = useState<{ script: Script; initial?: Record<string, string>; projectId?: string } | null>(null)
   const [confirm, setConfirm] = useState<Confirm>(null)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [settingsAt, setSettingsAt] = useState<{ tab?: SettingsTab; focus?: string }>({})
@@ -642,7 +642,8 @@ export default function App() {
   const approveAndRun = async (a: DeployAlert, s: Script) => {
     await approveAlert(a)
     // Com alerta, sempre confirma (mostra a prévia com os valores sugeridos)
-    setRunPrompt({ script: s, initial: alertValues(a) })
+    // O projeto do pedido (ajustado ou do atalho) já vem escolhido
+    setRunPrompt({ script: s, initial: alertValues(a), projectId: a.projectId || undefined })
   }
 
   // ---------- console ----------
@@ -932,6 +933,7 @@ export default function App() {
         onApprove={approveAlert}
         onDismiss={dismissAlert}
         onApproveAndRun={approveAndRun}
+        onEdit={async (id, patch, remember) => setConfig(await window.api.editAlert(id, patch, remember))}
         onClearResolved={async () => setConfig(await window.api.clearResolvedAlerts())}
       />
 
@@ -1107,7 +1109,7 @@ export default function App() {
         script={runPrompt?.script ?? null}
         projects={config.projects}
         initialValues={runPrompt?.initial}
-        initialProjectId={consoleTarget !== 'global' ? consoleTarget : undefined}
+        initialProjectId={runPrompt?.projectId ?? (consoleTarget !== 'global' ? consoleTarget : undefined)}
         onClose={() => setRunPrompt(null)}
         onRun={(values, projectId) => runPrompt && doRun(runPrompt.script, values, projectId)}
       />

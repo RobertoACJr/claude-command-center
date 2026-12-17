@@ -55,3 +55,31 @@ test('regras: ambiente, curinga e projeto', () => {
   assert.equal(findRule(alert, [{ ...r, enabled: false }, { ...r, id: 'ok', projectId: 'p1' }])?.id, 'ok')
   assert.equal(findRule(alert, [{ ...r, projectId: 'p2' }]), undefined)
 })
+
+test('atalhos do Vigia: "beta hub" vira projeto + ambiente, e a branch sai do card', async () => {
+  const { applyShortcuts } = await import('../src/shared/vars')
+  const projects = [proj('hubvendas-web'), proj('hubvendas-api')]
+  const sc = [
+    { id: '1', phrase: 'beta', projectId: '', environment: 'beta' },
+    { id: '2', phrase: 'beta hub', projectId: 'hubvendas-web', environment: 'beta' }
+  ]
+  const a = {
+    environment: 'beta hub',
+    projectHint: '',
+    summary: 'Atualizar o ambiente beta do hub com o card MAS-7692',
+    projectId: '',
+    card: 'MAS-7692',
+    branch: '',
+    missing: ['não diz qual projeto/repo', 'não diz a branch']
+  }
+  const r = applyShortcuts(a, sc, projects, '{{card}}')
+  assert.equal(r.projectId, 'hubvendas-web')
+  assert.equal(r.environment, 'beta')
+  assert.equal(r.branch, 'MAS-7692')
+  assert.deepEqual(r.missing, [])
+  // sem atalho que case e sem modelo de branch: nada muda
+  const n = applyShortcuts({ ...a, environment: 'qa', summary: 'subir no qa' }, sc, projects, '')
+  assert.equal(n.projectId, '')
+  assert.equal(n.branch, '')
+  assert.equal(n.missing.length, 2)
+})

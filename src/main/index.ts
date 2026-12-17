@@ -1179,6 +1179,12 @@ function registerIpc(): void {
     else store.setAlertStatus(id, status)
     return store.get()
   })
+  ipcMain.handle('alerts:edit', (_e, id: string, patch: { projectId?: string; environment?: string; card?: string; branch?: string }, remember?: string) => {
+    const p = patch && typeof patch === 'object' ? patch : {}
+    const clean: typeof p = {}
+    for (const k of ['projectId', 'environment', 'card', 'branch'] as const) if (typeof p[k] === 'string') clean[k] = p[k]
+    return store.editAlert(String(id), clean, typeof remember === 'string' ? remember : undefined)
+  })
   ipcMain.handle('alert:sendReply', (_e, alertId: string, replyId: string) => automation.sendReply(alertId, replyId, 'manual'))
   ipcMain.handle('gemini:check', () => geminiCheck())
   ipcMain.handle('approval:respond', (_e, id: string, decision: ApprovalDecision) => {

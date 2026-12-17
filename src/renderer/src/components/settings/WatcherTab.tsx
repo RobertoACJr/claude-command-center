@@ -29,7 +29,9 @@ export function WatcherTab({ config, watcher, save }: { config: AppConfig; watch
         provider: w.provider,
         questions: w.questions,
         myName: w.myName,
-        important: w.important
+        important: w.important,
+        shortcuts: w.shortcuts.filter((s) => s.phrase.trim()),
+        cardBranch: w.cardBranch
       }
     })
     setSaved(true)
@@ -119,6 +121,53 @@ export function WatcherTab({ config, watcher, save }: { config: AppConfig; watch
           hint="Separados por vírgula. O que vier deles aparece com ⭐, avisa sempre e pode ligar para você (aba Telegram → Ligação)."
         >
           <input className={inputCls + ' text-xs'} value={w.important} onChange={(e) => setW({ ...w, important: e.target.value })} placeholder="ex: Fulano da Silva, Gerência, Deploys Produção" />
+        </Field>
+        <Field
+          label="Atalhos do time"
+          hint='Do jeito que falam no chat. Ex: "beta hub" = projeto hubvendas-web, ambiente beta. O Vigia já preenche o pedido assim (e você também cria atalhos pelo lápis ✎ de um pedido).'
+        >
+          <div className="space-y-1.5" data-testid="watcher-shortcuts">
+            {w.shortcuts.map((s, i) => (
+              <div key={s.id} className="grid grid-cols-[1fr_1fr_110px_auto] items-center gap-1.5">
+                <input
+                  className={inputCls + ' text-xs'}
+                  value={s.phrase}
+                  placeholder='quando falarem… (ex: beta hub)'
+                  onChange={(e) => setW({ ...w, shortcuts: w.shortcuts.map((x, j) => (j === i ? { ...x, phrase: e.target.value } : x)) })}
+                />
+                <select
+                  className={inputCls + ' cursor-pointer text-xs'}
+                  value={s.projectId}
+                  onChange={(e) => setW({ ...w, shortcuts: w.shortcuts.map((x, j) => (j === i ? { ...x, projectId: e.target.value } : x)) })}
+                >
+                  <option value="">projeto: não muda</option>
+                  {config.projects.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  className={inputCls + ' font-mono text-xs'}
+                  value={s.environment}
+                  placeholder="ambiente"
+                  onChange={(e) => setW({ ...w, shortcuts: w.shortcuts.map((x, j) => (j === i ? { ...x, environment: e.target.value } : x)) })}
+                />
+                <IconButton title="Remover atalho" onClick={() => setW({ ...w, shortcuts: w.shortcuts.filter((_, j) => j !== i) })}>
+                  <Trash2 size={13} />
+                </IconButton>
+              </div>
+            ))}
+            <Button size="sm" variant="ghost" onClick={() => setW({ ...w, shortcuts: [...w.shortcuts, { id: uid(), phrase: '', projectId: '', environment: '' }] })}>
+              <Plus size={12} /> Atalho
+            </Button>
+          </div>
+        </Field>
+        <Field
+          label="Branch quando o pedido só cita o card"
+          hint="{{card}} = o próprio código (MAS-7692). O remoto (ex: remoto-empresa/) fica no script, com {{projeto.remoto}}. Vazio = não deduz."
+        >
+          <input className={inputCls + ' font-mono text-xs'} value={w.cardBranch} onChange={(e) => setW({ ...w, cardBranch: e.target.value })} placeholder="{{card}}" />
         </Field>
         <div className="flex items-center gap-2">
           <Button variant="primary" size="sm" onClick={persist}>
