@@ -54,6 +54,7 @@ import { isUp, ShotManager } from './shots'
 import { captureWithElectron, makeThumb } from './capture'
 import { learn } from './guides'
 import type { JiraSuggestion, AlertStatus, AppNotification, Demand, PrComment, QueueTask, ShotSet, RunEvent, NotificationKind, NotificationTarget, ApprovalDecision, AppConfig, AppLog, IntegrationId, PresenceStatus, Project, RunRequest, Script, SecretKey, SettingsPatch, TerminalPreset, UiState, LogSource, OpResult, WorkProfile, DemandBusy } from '../shared/types'
+import { MCP_NAMES } from '../shared/types'
 
 let mainWindow: BrowserWindow | null = null
 /** true quando o usuário pediu para sair de verdade (não só fechar a janela) */
@@ -1133,9 +1134,21 @@ function registerIpc(): void {
   )
   ipcMain.handle('mcp:login', async (_e, id: IntegrationId) => {
     if (!INTEGRATIONS.includes(id)) return { ok: false, message: 'Integração desconhecida' }
-    appLog({ kind: 'info', text: `[MCP] login ${id}: siga no navegador que vai abrir…` })
+    // O Claude Code só faz o login OAuth num terminal interativo: abre o terminal do sistema com o comando pronto
+    const t = openSystemTerminal(homedir(), undefined, `claude mcp login ${MCP_NAMES[id]}`)
+    if (t.ok) {
+      appLog({ kind: 'info', text: `[MCP] login ${id}: terminal aberto; siga o login no navegador` })
+      return {
+        ok: true,
+        message:
+          'Abri o terminal com o login. Faça o login no navegador que abrir; se o terminal pedir, cole a URL para onde o Google redirecionou. Depois clique em "Testar".'
+      }
+    }
+    appLog({ kind: 'info', text: `[MCP] login ${id}: sem terminal do sistema, tentando direto…` })
     const r = await integrationLogin(id, (line) => appLog({ kind: 'info', text: `[MCP] ${line}` }))
     appLog({ kind: r.ok ? 'success' : 'error', text: `[MCP] login ${id}: ${r.ok ? 'ok' : r.message}` })
+    if (!r.ok && /interactive terminal/i.test(r.message))
+      r.message = `Rode no terminal do sistema: claude mcp login ${MCP_NAMES[id]}`
     return r
   })
   ipcMain.handle('telegram:test', () =>
