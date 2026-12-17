@@ -27,6 +27,9 @@ export function debUpdateScript(version?: string): string {
     `curl -fL --progress-bar -o "$f" "https://github.com/${REPO}/releases/download/v$v/claude-command-center_\${v}_amd64.deb"`,
     // O apt lê o .deb como o usuário _apt: sem permissão de leitura ele avisa "Download is performed unsandboxed…"
     'chmod 644 "$f"',
+    // O Ubuntu pode estar instalando as atualizações automáticas dele (unattended-upgrades): o apt espera e repete
+    // "Waiting for cache lock…". Não é erro: avisa em português o que está acontecendo.
+    'if pgrep -x unattended-upgr >/dev/null 2>&1 || pgrep -f unattended-upgrade >/dev/null 2>&1; then echo "O Ubuntu está instalando as atualizações automáticas dele agora. O apt vai esperar terminar (pode levar alguns minutos) e depois instala o Hélice sozinho: é só deixar esta janela aberta."; fi',
     'echo "Instalando (o apt pede a sua senha)…"',
     'sudo apt install -y "$f"',
     'rm -f "$f"',
