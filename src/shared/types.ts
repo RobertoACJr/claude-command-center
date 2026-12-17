@@ -498,6 +498,8 @@ export type Urgency = 'baixa' | 'normal' | 'alta'
 
 export interface DeployAlert {
   id: string
+  /** Quando foi aprovado/descartado (a barra continua aberta um tempo para responder no chat) */
+  resolvedAt?: number
   /** deploy = pedido de deploy/ambiente · pergunta = pergunta ou menção a você */
   kind?: 'deploy' | 'pergunta'
   /** Rascunho de resposta que a IA escreveu (perguntas); só sai com a sua aprovação */

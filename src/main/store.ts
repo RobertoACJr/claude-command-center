@@ -632,7 +632,7 @@ class ConfigStore {
     return this.update((d) => {
       d.alerts = d.alerts.map((a) =>
         a.id === id
-          ? { ...a, ...patch, history: historyLine ? [...a.history, `${stamp} ${historyLine}`].slice(-30) : a.history }
+          ? { ...a, ...patch, ...(patch.status && patch.status !== 'pending' && patch.status !== a.status ? { resolvedAt: Date.now() } : {}), history: historyLine ? [...a.history, `${stamp} ${historyLine}`].slice(-30) : a.history }
           : a
       )
     })

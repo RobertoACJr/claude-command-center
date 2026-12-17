@@ -1,4 +1,4 @@
-import type { AutomationRule, DeployAlert, Project, WatcherShortcut } from './types'
+import type { AutomationRule, DeployAlert, Project, Script, WatcherShortcut } from './types'
 
 /** Funções de variáveis usadas tanto pela interface quanto pelo main process */
 
@@ -148,4 +148,23 @@ export function applyShortcuts<A extends ShortcutAlert>(a: A, shortcuts: Watcher
     out.missing = out.missing.filter((m) => !/branch/i.test(m))
   }
   return out
+}
+
+/**
+ * Sem regra para o pedido: tenta achar sozinho o script certo. Só scripts do projeto do pedido
+ * (ou os que perguntam o projeto) cujo nome cita o ambiente (ex: "Atualizar beta"). Se ficar
+ * em dúvida (nenhum ou mais de um), não escolhe.
+ */
+export function guessScript(a: Pick<DeployAlert, 'projectId' | 'environment'>, scripts: Script[]): Script | undefined {
+  const env = words(a.environment)
+  if (!env.length) return undefined
+  const pool = scripts.filter((s) => (s.target.kind === 'project' && s.target.projectId === a.projectId && !!a.projectId) || s.target.kind === 'ask')
+  const hits = pool.filter((s) => {
+    const n = new Set(words(s.name))
+    return env.every((w) => n.has(w))
+  })
+  // Prefere o do próprio projeto
+  const own = hits.filter((s) => s.target.kind === 'project')
+  if (own.length === 1) return own[0]
+  return hits.length === 1 ? hits[0] : undefined
 }

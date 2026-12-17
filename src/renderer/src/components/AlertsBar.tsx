@@ -3,6 +3,7 @@ import { AlertTriangle, BellRing, Check, ChevronDown, ChevronUp, ExternalLink, F
 import type { AutomationRule, DeployAlert, Project, ReplyTemplate, Script } from '@shared/types'
 import { Button, IconButton } from './ui'
 import { cn } from '../lib/utils'
+import { guessScript } from '@shared/vars'
 
 export function AlertsBar({
   alerts,
@@ -39,8 +40,10 @@ export function AlertsBar({
   const pending = alerts.filter((a) => a.status === 'pending')
   const resolved = alerts.length - pending.length
   const newest = Math.max(0, ...alerts.map((a) => a.createdAt))
-  // Sem nada pendente a barra some sozinha (os resolvidos continuam no histórico do Vigia)
-  if (alerts.length === 0 || pending.length === 0 || newest <= hiddenAt) return null
+  // Aprovado há pouco continua à vista (para responder no chat depois de executar); o resto some sozinho
+  const RECENT_MS = 2 * 60 * 60_000
+  const recent = alerts.filter((a) => a.status === 'approved' && a.kind !== 'pergunta' && (a.resolvedAt ?? 0) > Date.now() - RECENT_MS)
+  if (alerts.length === 0 || (pending.length === 0 && recent.length === 0) || newest <= hiddenAt) return null
   const hide = () => {
     setHiddenAt(newest)
     try {
@@ -99,7 +102,7 @@ export function AlertsBar({
 
       {open && (
         <div className="max-h-56 space-y-2 overflow-y-auto px-3 pb-3">
-          {[...alerts].reverse().map((a) =>
+          {[...alerts].filter((a) => a.status === 'pending' || recent.includes(a)).reverse().map((a) =>
             a.kind === 'pergunta' ? (
               <QuestionCard key={a.id} a={a} onDismiss={onDismiss} />
             ) : (
@@ -211,10 +214,12 @@ function AlertCard({
   onEdit: (id: string, patch: AlertPatch, remember?: string) => Promise<void>
 }) {
   // A regra que casou já deixa o script escolhido (e troca se o ajuste fizer outra regra casar)
-  const [scriptId, setScriptId] = useState(rule?.scriptId ?? '')
+  // Sem regra: o script do projeto cujo nome cita o ambiente (ex: "Atualizar beta" do hubvendas-web)
+  const auto = rule?.scriptId || guessScript(a, scripts)?.id || ''
+  const [scriptId, setScriptId] = useState(auto)
   useEffect(() => {
-    if (rule?.scriptId) setScriptId(rule.scriptId)
-  }, [rule?.scriptId])
+    if (auto) setScriptId(auto)
+  }, [auto])
   const [editing, setEditing] = useState(false)
   const [replyId, setReplyId] = useState(replies[0]?.id ?? '')
   const [sending, setSending] = useState(false)

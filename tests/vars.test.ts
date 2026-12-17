@@ -83,3 +83,18 @@ test('atalhos do Vigia: "beta hub" vira projeto + ambiente, e a branch sai do ca
   assert.equal(n.branch, '')
   assert.equal(n.missing.length, 2)
 })
+
+test('pedido sem regra: escolhe o script do projeto que cita o ambiente, só se não houver dúvida', async () => {
+  const { guessScript } = await import('../src/shared/vars')
+  const sc = (id: string, name: string, target: any) => ({ id, name, target }) as any
+  const scripts = [
+    sc('1', 'Atualizar beta', { kind: 'project', projectId: 'web' }),
+    sc('2', 'Atualizar beta', { kind: 'project', projectId: 'api' }),
+    sc('3', 'Atualizar QA', { kind: 'project', projectId: 'web' }),
+    sc('4', 'Subir beta (qualquer projeto)', { kind: 'ask' })
+  ]
+  assert.equal(guessScript({ projectId: 'web', environment: 'beta' }, scripts)?.id, '1')
+  assert.equal(guessScript({ projectId: 'web', environment: 'qa' }, scripts)?.id, '3')
+  assert.equal(guessScript({ projectId: '', environment: 'beta' }, scripts)?.id, '4')
+  assert.equal(guessScript({ projectId: 'web', environment: 'prod' }, scripts), undefined)
+})
