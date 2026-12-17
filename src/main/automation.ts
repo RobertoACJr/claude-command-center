@@ -20,7 +20,7 @@ import {
   missingProjectKeys,
   projectValues
 } from '../shared/vars'
-import { GCHAT_OFFICIAL_WRITE_TOOLS } from './mcp'
+import { GCHAT_OFFICIAL_WRITE_TOOLS, gchatSecretEnv } from './mcp'
 import { runClaudeCapture } from './proc'
 import { costs } from './costs'
 import type { RunManager } from './runner'
@@ -306,9 +306,9 @@ export class Automation {
       '--disallowedTools',
       [...BUILTIN_DENY, ...deny.map((t) => `mcp__${MCP_NAMES.gchat}__${t}`)].join(','),
       '--max-budget-usd',
-      '0.3'
+      '1'
     ]
-    args.push(...claudeTierArgs(cfg.ai, 'light'))
+    args.push(...claudeTierArgs(cfg.ai, 'light', 'reply'))
     const prompt = [
       `Use a ferramenta ${full} UMA vez para enviar a mensagem abaixo, sem alterar nada no texto.`,
       `Espaço: ${a.spaceId}`,
@@ -319,8 +319,8 @@ export class Automation {
       '--- FIM ---'
     ].join('\n')
 
-    const r = await runClaudeCapture(args, { cwd: homedir(), stdin: prompt, timeoutMs: 120_000, env: { ENABLE_TOOL_SEARCH: 'false', MCP_TIMEOUT: '60000' } })
-    const env = parseLastJson(r.stdout) as { result?: string; is_error?: boolean; total_cost_usd?: number; permission_denials?: Array<{ tool_name?: unknown }> } | null
+    const r = await runClaudeCapture(args, { cwd: homedir(), stdin: prompt, timeoutMs: 120_000, env: { ENABLE_TOOL_SEARCH: 'false', MCP_TIMEOUT: '60000', ...gchatSecretEnv() } })
+    const env = parseLastJson(r.stdout) as { result?: string; is_error?: boolean; total_cost_usd?: number; permission_denials?: Array<{ tool_name?: unknown }>; subtype?: string } | null
     if (env) costs.record({ source: 'resposta', ai: 'claude', title: label, usd: env.total_cost_usd ?? null, tokens: null })
     const ok = !r.spawnError && !r.timedOut && !!env && !env.is_error && /^\s*OK\b/i.test(String(env.result ?? ''))
     const denied = (env?.permission_denials ?? []).map((x) => String(x?.tool_name ?? '')).filter(Boolean)
@@ -328,9 +328,11 @@ export class Automation {
       r.spawnError ??
       (r.timedOut
         ? 'tempo esgotado (2 min)'
-        : denied.length
+        : /budget/i.test(String(env?.subtype ?? ''))
+          ? `passou do teto de US$ 1 por envio (gastou US$ ${(env?.total_cost_usd ?? 0).toFixed(2)}) antes de mandar: escolha um modelo mais leve para "Responder no chat" em Configurações → IAs → Modelo por ação`
+          : denied.length
           ? `o Claude não teve permissão para ${[...new Set(denied)].join(', ')}`
-          : String(env?.result || r.stderr || r.stdout || `saiu com código ${r.code ?? '?'}`).replace(/\s+/g, ' ').trim().slice(0, 300))
+          : String(env?.result || (env ? `o Claude parou sem enviar (${env.subtype || 'sem motivo'})` : r.stderr || r.stdout || `saiu com código ${r.code ?? '?'}`)).replace(/\s+/g, ' ').trim().slice(0, 300))
     // Sem a ferramenta de envio: quase sempre é o login do Google Chat no Claude que expirou
     if (!ok && /(não (est[áa]|há) dispon|not available|no tools|nenhuma ferramenta|auth)/i.test(why))
       why += ` · confira o login: Configurações → Integrações → Google Chat → Testar (ou rode no terminal: claude mcp login ${MCP_NAMES.gchat})`

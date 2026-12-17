@@ -173,13 +173,18 @@ export function WatcherTab({ config, watcher, save }: { config: AppConfig; watch
           <Button variant="primary" size="sm" onClick={persist}>
             {saved ? 'Salvo ✓' : 'Salvar'}
           </Button>
-          <Button size="sm" disabled={watcher.phase !== 'idle'} onClick={() => window.api.watcherRunNow()}>
-            Verificar agora
+          <Button
+            size="sm"
+            disabled={watcher.phase === 'checking' || watcher.phase === 'blocked'}
+            title={watcher.phase === 'off' ? 'Olha o chat uma vez, sem ligar o Vigia' : 'Verifica agora, sem esperar o intervalo'}
+            onClick={async () => setLatestMsg((await window.api.watcherRunNow()).message)}
+          >
+            {watcher.phase === 'off' ? 'Verificar uma vez' : 'Verificar agora'}
           </Button>
           <Button
             size="sm"
             variant="primary"
-            disabled={watcher.phase !== 'idle' || latestBusy}
+            disabled={watcher.phase === 'checking' || watcher.phase === 'blocked' || latestBusy}
             title="Lê as últimas mensagens agora e trata o pedido mais recente como novo (Telegram, regras, Aprovar e rodar), mesmo que ele já tenha sido visto"
             data-testid="watcher-latest"
             onClick={async () => {
@@ -193,12 +198,12 @@ export function WatcherTab({ config, watcher, save }: { config: AppConfig; watch
           </Button>
           <select
             className="h-7 cursor-pointer rounded-lg border border-line bg-bg px-2 text-xs text-zinc-300"
-            disabled={watcher.phase !== 'idle'}
+            disabled={watcher.phase === 'checking' || watcher.phase === 'blocked'}
             value=""
             title="Verifica de novo um período maior (para pegar mensagem que passou batido); o que já virou aviso não repete"
             onChange={async (e) => {
               const h = Number(e.target.value)
-              if (h) await window.api.watcherRescan(h)
+              if (h) setLatestMsg((await window.api.watcherRescan(h)).message)
             }}
             data-testid="watcher-rescan"
           >

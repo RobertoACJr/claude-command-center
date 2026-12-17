@@ -3,7 +3,7 @@ import { claudeTierArgs } from './limits'
 import { createHash, randomUUID } from 'crypto'
 import { MCP_NAMES, type AppConfig, type AppLog, type DeployAlert, type OpResult, type WatcherCycle, type WatcherScanItem, type WatcherState } from '../shared/types'
 import { applyShortcuts, findRule, matchProject } from '../shared/vars'
-import { GCHAT_OFFICIAL_READ_TOOLS, GCHAT_OFFICIAL_WRITE_TOOLS } from './mcp'
+import { GCHAT_OFFICIAL_READ_TOOLS, GCHAT_OFFICIAL_WRITE_TOOLS, gchatSecretEnv } from './mcp'
 import { runClaudeCapture, runGeminiCapture } from './proc'
 import { costs } from './costs'
 import { store } from './store'
@@ -56,12 +56,7 @@ export class Watcher {
     const wants = w.enabled || (w.autoWhenOff && cfg.status === 'off')
     const why = w.enabled ? 'Ligado manualmente' : 'Ligado automaticamente (status OFF)'
 
-    let blocked: string | null = null
-    if (wants && !cfg.integrations.gchat.enabled) blocked = 'Configure o Google Chat em Configurações → Integrações.'
-    else if (wants && cfg.integrations.gchat.mode === 'custom' && toolList(cfg).allowed.length === 0)
-      blocked = 'Modo personalizado: informe as ferramentas de leitura permitidas.'
-    else if (wants && cfg.watcher.provider === 'gemini' && geminiReadTools(cfg).length === 0)
-      blocked = 'Gemini: informe as ferramentas de leitura do Google Chat.'
+    const blocked = wants ? blockedReason(cfg) : null
 
     if (!wants || blocked) {
       if (this.active) this.log({ kind: 'info', text: '[Vigia] desligado' })
@@ -83,9 +78,22 @@ export class Watcher {
     if (!this.running) this.set({ phase: 'idle', reason: why })
   }
 
-  runNow(): void {
-    if (this.running) return
+  /** Uma verificação avulsa com o Vigia desligado (você pediu): roda uma vez e não agenda a próxima */
+  private oneShot = false
+
+  /** Verifica agora. Desligado: roda uma vez só (não liga o Vigia). */
+  runNow(): OpResult {
+    if (this.running) return { ok: false, message: 'Já está verificando; espere terminar.' }
+    if (!this.active) {
+      const why = blockedReason(store.get())
+      if (why) return { ok: false, message: why }
+      this.oneShot = true
+      this.clearTimer()
+      this.timer = setTimeout(() => void this.cycle(), 0)
+      return { ok: true, message: 'Verificando o chat uma vez (o Vigia continua desligado).' }
+    }
     this.schedule(0)
+    return { ok: true, message: 'Verificando agora.' }
   }
 
   private clearTimer() {
@@ -101,13 +109,15 @@ export class Watcher {
 
   private async cycle(): Promise<void> {
     const cfg = store.get()
-    if (!this.active || this.running) return
+    if (this.running || (!this.active && !this.oneShot)) return
+    const manual = !this.active
+    this.oneShot = false
     // Limite diário de gastos: pula este ciclo (volta sozinho amanhã ou se você liberar)
     if (!costs.allowsAutomation()) {
       this.latestDone?.(null)
       const g = costs.guard()
       this.set({ lastResult: `${new Date().toLocaleTimeString()} · pausado: limite diário de US$ ${g.limitUsd.toFixed(2)} atingido` })
-      this.schedule(cfg.watcher.intervalMin * 60_000)
+      if (!manual) this.schedule(cfg.watcher.intervalMin * 60_000)
       return
     }
     this.running = true
@@ -119,7 +129,9 @@ export class Watcher {
     let notes = ''
 
     try {
-      const since = this.forceSince ?? (cfg.watcher.lastCheckAt ? cfg.watcher.lastCheckAt - OVERLAP_MS : startedAt - FIRST_LOOKBACK_MS)
+      let since = this.forceSince ?? (cfg.watcher.lastCheckAt ? cfg.watcher.lastCheckAt - OVERLAP_MS : startedAt - FIRST_LOOKBACK_MS)
+      // Avulsa com o Vigia parado há dias: olha no máximo as últimas 24h
+      if (manual && this.forceSince === null) since = Math.max(since, startedAt - 24 * 3600_000)
       const rescan = this.forceSince !== null
       const latest = this.latestMode
       this.forceSince = null
@@ -163,7 +175,7 @@ export class Watcher {
           '1'
         ]
         // Economia automática: o Vigia é tarefa leve
-        args.push(...claudeTierArgs(cfg.ai, 'light'))
+        args.push(...claudeTierArgs(cfg.ai, 'light', 'watcher'))
         if (cfg.watcher.model && /^[\w.-]+$/.test(cfg.watcher.model)) args.push('--model', cfg.watcher.model)
 
         // Ferramentas do MCP carregadas de cara (sem busca de ferramentas) e mais tempo para o servidor do Chat conectar
@@ -171,7 +183,7 @@ export class Watcher {
           cwd: homedir(),
           stdin: prompt,
           timeoutMs: CYCLE_TIMEOUT_MS,
-          env: { ENABLE_TOOL_SEARCH: 'false', MCP_TIMEOUT: '60000' }
+          env: { ENABLE_TOOL_SEARCH: 'false', MCP_TIMEOUT: '60000', ...gchatSecretEnv() }
         })
         if (r.spawnError || r.timedOut) throw new Error(r.spawnError ?? 'Tempo esgotado (4 min).')
 
@@ -265,6 +277,9 @@ export class Watcher {
       if (this.active) {
         this.set({ phase: 'idle' })
         this.schedule(store.get().watcher.intervalMin * 60_000)
+      } else if (manual) {
+        // Verificação avulsa: volta ao estado de desligado, sem próxima agendada
+        this.set({ phase: 'off', nextAt: null })
       }
     }
   }
@@ -286,7 +301,10 @@ export class Watcher {
    */
   async latest(): Promise<OpResult & { alert?: DeployAlert | null }> {
     if (this.running) return { ok: false, message: 'O Vigia está verificando agora; espere terminar e tente de novo.' }
-    if (!this.active) return { ok: false, message: 'O Vigia está desligado ou bloqueado (veja Configurações → Vigia).' }
+    if (!this.active) {
+      const why = blockedReason(store.get())
+      if (why) return { ok: false, message: why }
+    }
     this.forceSince = Date.now() - 24 * 3600_000
     this.latestMode = true
     const found = await new Promise<DeployAlert | null>((resolve) => {
@@ -319,7 +337,11 @@ export class Watcher {
     if (this.running) return { ok: false, message: 'O Vigia já está verificando; espere terminar.' }
     const h = Math.max(1, Math.min(72, Math.round(hours) || 6))
     this.forceSince = Date.now() - h * 3600_000
-    void this.runNow()
+    const r = this.runNow()
+    if (!r.ok) {
+      this.forceSince = null
+      return r
+    }
     return { ok: true, message: `Verificando de novo as últimas ${h}h…` }
   }
 }
@@ -372,6 +394,14 @@ function shortcutLines(cfg: AppConfig): string {
     })
     .filter(Boolean)
     .join('; ')
+}
+
+/** Por que não dá para ler o chat agora (null = pode) */
+export function blockedReason(cfg: AppConfig): string | null {
+  if (!cfg.integrations.gchat.enabled) return 'Configure o Google Chat em Configurações → Integrações.'
+  if (cfg.integrations.gchat.mode === 'custom' && toolList(cfg).allowed.length === 0) return 'Modo personalizado: informe as ferramentas de leitura permitidas.'
+  if (cfg.watcher.provider === 'gemini' && geminiReadTools(cfg).length === 0) return 'Gemini: informe as ferramentas de leitura do Google Chat.'
+  return null
 }
 
 export function buildPrompt(cfg: AppConfig, now: number, sinceArg?: number, rescan = false, latest = false): string {

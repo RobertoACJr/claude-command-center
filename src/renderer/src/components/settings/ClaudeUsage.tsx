@@ -1,7 +1,7 @@
 // Configurações → IAs → Claude: modelo, esforço, economia automática, teto da janela, aviso de ritmo e linha de status
 import { useState } from 'react'
 import { Gauge } from 'lucide-react'
-import type { AppConfig, ClaudeEffort, ClaudeModel, OpResult } from '@shared/types'
+import { AI_ACTIONS, type AiAction, type AppConfig, type ClaudeEffort, type ClaudeModel, type OpResult } from '@shared/types'
 import { Field, inputCls } from '../ui'
 import { HelpTip, Result, Section, Switch, type SaveFn } from './shared'
 
@@ -89,6 +89,8 @@ export function ClaudeUsage({ config, save }: { config: AppConfig; save: SaveFn 
         )}
       </div>
 
+      <ActionModels config={config} save={save} />
+
       <div className="grid gap-3 sm:grid-cols-2">
         <Field label="Teto da janela de 5h (%)" hint="A fila e as fases param ao chegar aqui e voltam sozinhas depois do reset. 100 = até estourar.">
           <input
@@ -146,3 +148,44 @@ const STATUSLINE_CONFIRM = [
   '• O script só grava o uso da janela, o modelo e a pasta em ~/.claude/helice-limits.json. Nada de senha ou token.',
   '• Afeta só a barra de baixo das sessões interativas do Claude Code. Desligar aqui restaura como estava.'
 ].join('\n')
+
+/** Modelo e esforço por ação: o que ficar em "Geral" segue o modelo de cima (e a economia, se ligada) */
+function ActionModels({ config, save }: { config: AppConfig; save: SaveFn }) {
+  const per = config.ai.actionModels ?? {}
+  const custom = AI_ACTIONS.filter(([k]) => per[k]?.model || per[k]?.effort).length
+  const [open, setOpen] = useState(custom > 0)
+  const set = (k: AiAction, patch: { model?: ClaudeModel; effort?: ClaudeEffort }) => {
+    const cur = per[k] ?? { model: '' as ClaudeModel, effort: '' as ClaudeEffort }
+    void save({ ai: { actionModels: { ...per, [k]: { ...cur, ...patch } } } })
+  }
+  const general = [['', 'Geral'] as [ClaudeModel, string], ...MODELS.slice(1)]
+  const generalEff = [['', 'Geral'] as [ClaudeEffort, string], ...EFFORTS.slice(1)]
+  return (
+    <div className="rounded-lg border border-line bg-bg/50 p-3" data-testid="action-models">
+      <button type="button" className="flex w-full cursor-pointer items-center justify-between gap-3 text-left" onClick={() => setOpen(!open)}>
+        <div>
+          <div className="flex items-center gap-1.5 text-sm text-zinc-100">
+            Modelo por ação
+            <HelpTip>
+              Escolha o modelo e o esforço de cada coisa que o app manda o Claude fazer. "Geral" segue o modelo de cima (ou o
+              econômico, nas tarefas leves, se a economia estiver ligada). Ex: Vigia e mensagem de commit no Haiku, implementação no Opus.
+            </HelpTip>
+          </div>
+          <div className="text-[11px] text-zinc-500">{custom ? `${custom} ação(ões) com modelo próprio` : 'Todas seguem o geral'}</div>
+        </div>
+        <span className="text-[11px] text-zinc-500">{open ? 'Fechar' : 'Ajustar'}</span>
+      </button>
+      {open && (
+        <div className="mt-3 space-y-1.5">
+          {AI_ACTIONS.map(([k, label]) => (
+            <div key={k} className="grid grid-cols-[1fr_170px_130px] items-center gap-2">
+              <span className="text-xs text-zinc-300">{label}</span>
+              <Pick testId={`action-model-${k}`} value={per[k]?.model ?? ''} options={general} onChange={(v) => set(k, { model: v })} />
+              <Pick value={per[k]?.effort ?? ''} options={generalEff} onChange={(v) => set(k, { effort: v })} />
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}

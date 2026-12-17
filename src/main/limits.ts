@@ -9,7 +9,7 @@
 import { existsSync, readFileSync, unwatchFile, watchFile } from 'fs'
 import { join } from 'path'
 import { homedir } from 'os'
-import type { AiConfig, ClaudeEffort, ClaudeModel, LimitWindow, LimitsState, PlanPhase, PlanSlot, TaskTier } from '../shared/types'
+import type { AiAction, AiConfig, ClaudeEffort, ClaudeModel, LimitWindow, LimitsState, PlanPhase, PlanSlot, TaskTier } from '../shared/types'
 import { writeFileAtomic } from './fsutil'
 
 export type WindowId = 'five_hour' | 'seven_day'
@@ -98,10 +98,16 @@ export function isLimitError(msg: Record<string, any>): boolean {
 }
 
 /** Argumentos de modelo/esforço do Claude conforme o peso da tarefa */
-export function claudeTierArgs(ai: Pick<AiConfig, 'claudeModel' | 'claudeEffort' | 'economy' | 'lightModel' | 'lightEffort'>, tier: TaskTier): string[] {
+export function claudeTierArgs(
+  ai: Pick<AiConfig, 'claudeModel' | 'claudeEffort' | 'economy' | 'lightModel' | 'lightEffort'> & Partial<Pick<AiConfig, 'actionModels'>>,
+  tier: TaskTier,
+  action?: AiAction
+): string[] {
   const light = tier === 'light' && ai.economy
-  const model: ClaudeModel = (light && ai.lightModel) || ai.claudeModel
-  const effort: ClaudeEffort = (light && ai.lightEffort) || ai.claudeEffort
+  // O que você escolheu para a ação vem primeiro; depois a economia; depois o geral
+  const per = action ? ai.actionModels?.[action] : undefined
+  const model: ClaudeModel = per?.model || (light && ai.lightModel) || ai.claudeModel
+  const effort: ClaudeEffort = per?.effort || (light && ai.lightEffort) || ai.claudeEffort
   const args: string[] = []
   if (model) args.push('--model', model)
   if (effort) args.push('--effort', effort)

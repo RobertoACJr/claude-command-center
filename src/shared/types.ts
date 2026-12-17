@@ -584,7 +584,29 @@ export interface AiConfig {
   paceWarnPct: number
   /** Linha de status do Claude ligada pelo Hélice (lê os limites também das sessões interativas) */
   statusLine: boolean
+  /** Modelo/esforço por ação (vazio = segue o geral/economia) */
+  actionModels: Partial<Record<AiAction, ActionModel>>
 }
+
+/** Ações do app que chamam o Claude, cada uma pode ter o seu modelo */
+export type AiAction = 'analysis' | 'design' | 'plan' | 'implement' | 'chat' | 'review' | 'contract' | 'watcher' | 'reply' | 'commit' | 'console'
+export interface ActionModel {
+  model: ClaudeModel
+  effort: ClaudeEffort
+}
+export const AI_ACTIONS: Array<[AiAction, string]> = [
+  ['analysis', 'Análise e estimativa'],
+  ['design', 'Desenho'],
+  ['plan', 'Plano por fases'],
+  ['implement', 'Implementação (demanda e fila)'],
+  ['chat', 'Conversa da demanda'],
+  ['review', 'Revisão de código'],
+  ['contract', 'Contrato de API'],
+  ['watcher', 'Vigia (ler o Google Chat)'],
+  ['reply', 'Responder no chat'],
+  ['commit', 'Mensagem de commit'],
+  ['console', 'Console, Telegram e scripts']
+]
 
 export type ClaudeModel = '' | 'opus' | 'sonnet' | 'haiku' | 'fable'
 export type ClaudeEffort = '' | 'low' | 'medium' | 'high' | 'xhigh' | 'max'
@@ -883,6 +905,8 @@ export interface RunRequest {
   addDirs?: string[]
   /** Peso da tarefa (economia automática). Padrão: leve se readOnly, senão normal */
   tier?: TaskTier
+  /** Que ação é (para o modelo por ação). Ausente = console */
+  action?: AiAction
 }
 
 /** Estado do git de um projeto (card) */
@@ -1663,7 +1687,8 @@ export interface CommandCenterApi {
   telegramDetectChat(): Promise<OpResult>
   watcherState(): Promise<WatcherState>
   onWatcherState(cb: (s: WatcherState) => void): () => void
-  watcherRunNow(): Promise<void>
+  /** Verifica agora; com o Vigia desligado roda uma vez só (não liga) */
+  watcherRunNow(): Promise<OpResult>
   /** Últimas verificações do Vigia: o que leu e por que ignorou */
   watcherCycles(): Promise<WatcherCycle[]>
   /** Verifica de novo olhando as últimas N horas (pega mensagem que tenha passado batido) */

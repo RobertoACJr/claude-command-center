@@ -77,7 +77,7 @@ export async function suggestMessage(cfg: AppConfig, p: Project, files: string[]
   const body = [stat.out, novos.length ? `Arquivos novos: ${novos.join(', ')}` : '', diff.out.slice(0, 24_000)].filter(Boolean).join('\n\n')
   if (!body.trim()) return { ok: false, message: 'Nada mudou nesses arquivos.' }
   const prompt = suggestPrompt(body, log.ok ? log.out.split('\n').filter(Boolean) : [], demandKey, title)
-  const args = ['-p', '--output-format', 'json', '--disallowedTools', 'Edit,Write,MultiEdit,NotebookEdit,Bash', ...claudeTierArgs(cfg.ai, 'light')]
+  const args = ['-p', '--output-format', 'json', '--disallowedTools', 'Edit,Write,MultiEdit,NotebookEdit,Bash', ...claudeTierArgs(cfg.ai, 'light', 'commit')]
   return new Promise((resolve) => {
     let out = ''
     let done = false

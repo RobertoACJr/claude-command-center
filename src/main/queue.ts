@@ -291,6 +291,7 @@ export class QueueManager {
         kind: 'claude',
         tab: 'fila',
         title: `Fila · ${p.name}`,
+        action: 'implement',
         content: t.prompt + QUEUE_SUFFIX,
         cwd: p.path,
         projectId: p.id,

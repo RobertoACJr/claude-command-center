@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Columns3, Command, Eye, EyeOff, History, ListTodo, Loader2, Settings, TerminalSquare } from 'lucide-react'
+import { Columns3, Command, Eye, EyeOff, History, ListTodo, Loader2, Settings, TerminalSquare, RefreshCw } from 'lucide-react'
 import type { CostGuard, NotificationTarget, PresenceStatus, WatcherState } from '@shared/types'
 import { NotificationBell } from './NotificationBell'
 import { HelixLogo } from './HelixLogo'
@@ -70,7 +70,21 @@ export function Header({
         </button>
         <WorkTimer />
         <LimitsPill />
-        <WatcherPill state={watcher} enabled={watcherEnabled} onClick={onToggleWatcher} />
+        <div className="flex items-center">
+          <WatcherPill state={watcher} enabled={watcherEnabled} onClick={onToggleWatcher} />
+          {/* Olhar o chat uma vez sem ligar o Vigia */}
+          {watcher.phase === 'off' && (
+            <button
+              type="button"
+              data-testid="watcher-check-once"
+              title="Verificar o Google Chat agora, uma vez (não liga o Vigia)"
+              onClick={() => void window.api.watcherRunNow()}
+              className="ml-1 inline-flex h-9 w-8 cursor-pointer items-center justify-center rounded-lg border border-line bg-card text-zinc-500 transition-colors hover:text-zinc-200"
+            >
+              <RefreshCw size={13} />
+            </button>
+          )}
+        </div>
         <button
           type="button"
           data-testid="costs-button"

@@ -234,3 +234,12 @@ test('limites separados por conta: uma estourada não segura a outra', () => {
   assert.equal(wait.limitWait, true)
   assert.equal(wait.wakeAt, now + 1000)
 })
+
+test('modelo por ação vem antes da economia e do geral', async () => {
+  const { claudeTierArgs } = await import('../src/main/limits')
+  const ai = { claudeModel: 'opus', claudeEffort: '', economy: true, lightModel: 'sonnet', lightEffort: 'low', actionModels: { watcher: { model: 'haiku', effort: '' } } } as any
+  assert.deepEqual(claudeTierArgs(ai, 'light', 'watcher'), ['--model', 'haiku', '--effort', 'low'])
+  assert.deepEqual(claudeTierArgs(ai, 'light', 'commit'), ['--model', 'sonnet', '--effort', 'low'])
+  assert.deepEqual(claudeTierArgs(ai, 'heavy', 'implement'), ['--model', 'opus'])
+  assert.deepEqual(claudeTierArgs({ ...ai, actionModels: { implement: { model: '', effort: 'max' } } }, 'heavy', 'implement'), ['--model', 'opus', '--effort', 'max'])
+})

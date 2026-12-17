@@ -2,6 +2,7 @@ import { homedir } from 'os'
 import { spawnSync } from 'child_process'
 import { MCP_NAMES, type AppConfig, type IntegrationCheck, type IntegrationId, type OpResult } from '../shared/types'
 import { secrets } from './secrets'
+import { store } from './store'
 import { envWithPath, IS_WIN, runClaudeCapture } from './proc'
 
 /**
@@ -141,8 +142,23 @@ export async function integrationStatus(id: IntegrationId): Promise<OpResult> {
 }
 
 /** Login OAuth (abre o navegador). Fica esperando o callback por até 5 min. */
+/**
+ * O Claude Code às vezes perde o Client Secret guardado do ccc-gchat (bug conhecido: o login
+ * "expira" e volta "client_secret is missing"). Ele sempre aceita o secret pela variável
+ * MCP_CLIENT_SECRET, então todo Claude que usa o Chat recebe a variável (vem do safeStorage,
+ * nunca vai para a linha de comando nem para arquivo).
+ */
+export function gchatSecretEnv(): Record<string, string> {
+  const cfg = store.get()
+  const g = cfg.integrations.gchat
+  if (!g.enabled || g.mode !== 'official') return {}
+  const s = secrets.get('gchat.clientSecret')
+  return s ? { MCP_CLIENT_SECRET: s } : {}
+}
+
 export async function integrationLogin(id: IntegrationId, onLine: (l: string) => void): Promise<OpResult> {
   const r = await runClaudeCapture(['mcp', 'login', MCP_NAMES[id]], {
+    env: id === 'gchat' ? gchatSecretEnv() : undefined,
     cwd: cwd(),
     timeoutMs: 5 * 60_000,
     onLine
@@ -164,6 +180,8 @@ export function parseMcpGet(out: string, label: string, enabled: boolean): Line 
   const status = out.match(/Status:\s*(.+)/)?.[1]?.trim() ?? ''
   const issue = out.match(/Issue:\s*(.+)/)?.[1]?.trim() ?? ''
   if (/connected|✓|✔/i.test(status) && !/fail|✘|✗/i.test(status)) return { state: 'ok', label, detail: 'Conectado: o Claude consegue usar.' }
+  if (/client_secret is missing/i.test(out))
+    return { state: 'warn', label, detail: 'O Claude perdeu o Client Secret: clique em "Salvar e aplicar" (com o Client Secret preenchido) e depois em "Autenticar".' }
   if (/auth/i.test(status)) return { state: 'warn', label, detail: 'Registrado, mas falta fazer login (botão "Autenticar").' }
   let detail = issue || status || out.trim().split('\n').slice(-1)[0] || 'sem detalhes'
   if (/uvx/i.test(detail)) detail = 'O comando uvx não foi encontrado: instale o uv (Configurações → Começar).'
@@ -176,7 +194,7 @@ export function parseConnectors(out: string): string[] {
 }
 
 async function mcpLine(name: string, label: string, enabled: boolean): Promise<Line> {
-  const r = await runClaudeCapture(['mcp', 'get', name], { cwd: cwd(), timeoutMs: 60_000 })
+  const r = await runClaudeCapture(['mcp', 'get', name], { cwd: cwd(), timeoutMs: 60_000, env: name === MCP_NAMES.gchat ? gchatSecretEnv() : undefined })
   if (r.spawnError) return { state: 'fail', label, detail: 'Claude Code não encontrado neste PC.' }
   return parseMcpGet(`${r.stdout}\n${r.stderr}`, label, enabled)
 }

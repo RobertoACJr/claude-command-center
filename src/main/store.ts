@@ -2,8 +2,11 @@ import { findRule } from '../shared/vars'
 import { app } from 'electron'
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync, copyFileSync } from 'fs'
 import { join } from 'path'
+import { AI_ACTIONS } from '../shared/types'
 import type {
   AccountProfile,
+  ActionModel,
+  AiAction,
   NotificationKind,
   NotifyPref,
   ClaudeEffort,
@@ -84,7 +87,8 @@ function defaults(): AppConfig {
       lightEffort: 'low',
       sessionCapPct: 90,
       paceWarnPct: 80,
-      statusLine: false
+      statusLine: false,
+      actionModels: {}
     },
     claudeGlobal: { claudeMode: 'ask', allowedTools: [] },
     replies: [
@@ -142,6 +146,18 @@ function normNotify(raw: unknown): Record<NotificationKind, NotifyPref> {
 }
 const MODELS: ClaudeModel[] = ['', 'opus', 'sonnet', 'haiku', 'fable']
 const EFFORTS: ClaudeEffort[] = ['', 'low', 'medium', 'high', 'xhigh', 'max']
+
+function normActionModels(v: unknown): Partial<Record<AiAction, ActionModel>> {
+  const out: Partial<Record<AiAction, ActionModel>> = {}
+  if (!v || typeof v !== 'object') return out
+  for (const [k] of AI_ACTIONS) {
+    const x = (v as Record<string, { model?: unknown; effort?: unknown }>)[k]
+    if (!x || typeof x !== 'object') continue
+    const m = { model: oneOf(x.model, MODELS, ''), effort: oneOf(x.effort, EFFORTS, '') }
+    if (m.model || m.effort) out[k] = m
+  }
+  return out
+}
 function oneOf<T extends string>(v: unknown, list: T[], d: T): T {
   return list.includes(v as T) ? (v as T) : d
 }
@@ -260,7 +276,8 @@ function normalize(raw: unknown): AppConfig {
       lightEffort: oneOf(r.ai?.lightEffort, EFFORTS, 'low'),
       sessionCapPct: pctOr(r.ai?.sessionCapPct, 90, 10),
       paceWarnPct: pctOr(r.ai?.paceWarnPct, 80, 0),
-      statusLine: r.ai?.statusLine === true
+      statusLine: r.ai?.statusLine === true,
+      actionModels: normActionModels(r.ai?.actionModels)
     },
     claudeGlobal: normPerms(r.claudeGlobal),
     replies: Array.isArray(r.replies) ? (r.replies as ReplyTemplate[]).filter((x) => x && x.id).map(normReply) : d.replies,
@@ -590,7 +607,7 @@ class ConfigStore {
       if (patch.integrations?.gchat) d.integrations.gchat = { ...d.integrations.gchat, ...patch.integrations.gchat }
       if (patch.telegram) d.telegram = { ...d.telegram, ...patch.telegram, call: { ...d.telegram.call, ...(patch.telegram.call ?? {}) } }
       if (patch.watcher) d.watcher = { ...d.watcher, ...patch.watcher }
-      if (patch.ai) d.ai = { ...d.ai, ...patch.ai }
+      if (patch.ai) d.ai = { ...d.ai, ...patch.ai, actionModels: patch.ai.actionModels ? normActionModels(patch.ai.actionModels) : d.ai.actionModels }
       if (patch.claudeGlobal) d.claudeGlobal = { ...d.claudeGlobal, ...patch.claudeGlobal }
       if (patch.replies) d.replies = patch.replies
       if (patch.rules) d.rules = patch.rules

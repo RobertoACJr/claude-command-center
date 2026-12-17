@@ -29,7 +29,7 @@ import { checkGuides, guidesInstruction } from './guides'
 import { RunManager } from './runner'
 import { RemoteManager } from './remote'
 import { secrets } from './secrets'
-import { applyIntegration, integrationCheck, integrationLogin, integrationStatus } from './mcp'
+import { applyIntegration, gchatSecretEnv, integrationCheck, integrationLogin, integrationStatus } from './mcp'
 import { detectChatId, editTelegramMessage, escapeHtml, formatAlert, registerBot, sendTelegram, sendTelegramMessage, sendTelegramPhoto, TelegramBot } from './telegram'
 import { Automation } from './automation'
 import { geminiCheck, geminiSetup } from './gemini'
@@ -561,7 +561,7 @@ runs.setClaudeArgsProvider((runId, req) => {
   const g = guidesInstruction(cfg.projects.find((p) => p.id === req.projectId))
   if (g) args.push('--append-system-prompt', g)
   // Modelo e esforço (Configurações → IAs); tarefas leves usam os econômicos se ligado
-  args.push(...claudeTierArgs(cfg.ai, req.tier ?? (req.readOnly ? 'light' : 'heavy')))
+  args.push(...claudeTierArgs(cfg.ai, req.tier ?? (req.readOnly ? 'light' : 'heavy'), req.action ?? 'console'))
   return args
 })
 
@@ -683,10 +683,11 @@ async function vigiaSet(on: boolean): Promise<string> {
 
 async function vigiaNow(): Promise<string> {
   const st = watcher.getState()
-  if (st.phase === 'off') return 'O Vigia está desligado. Mande /vigia para ligar.'
   if (st.phase === 'blocked') return `⚠️ Vigia bloqueado: ${escapeHtml(st.reason)}`
-  watcher.runNow()
-  return '👁 Olhando o Google Chat agora…'
+  // Desligado: olha uma vez só, sem ligar
+  const r = watcher.runNow()
+  if (!r.ok) return `⚠️ ${escapeHtml(r.message)}`
+  return st.phase === 'off' ? '👁 Olhando o Google Chat uma vez (o Vigia continua desligado)…' : '👁 Olhando o Google Chat agora…'
 }
 
 const bot = new TelegramBot({
@@ -1135,7 +1136,7 @@ function registerIpc(): void {
   ipcMain.handle('mcp:login', async (_e, id: IntegrationId) => {
     if (!INTEGRATIONS.includes(id)) return { ok: false, message: 'Integração desconhecida' }
     // O Claude Code só faz o login OAuth num terminal interativo: abre o terminal do sistema com o comando pronto
-    const t = openSystemTerminal(homedir(), undefined, `claude mcp login ${MCP_NAMES[id]}`)
+    const t = openSystemTerminal(homedir(), undefined, `claude mcp login ${MCP_NAMES[id]}`, id === 'gchat' ? gchatSecretEnv() : undefined)
     if (t.ok) {
       appLog({ kind: 'info', text: `[MCP] login ${id}: terminal aberto; siga o login no navegador` })
       return {
