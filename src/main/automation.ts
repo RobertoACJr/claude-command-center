@@ -28,7 +28,7 @@ import { secrets } from './secrets'
 import { store } from './store'
 import { editTelegramMessage, escapeHtml, formatAlert, formatQuestion, sendTelegramMessage, type InlineButton } from './telegram'
 import { callMe } from './callmebot'
-import { parseLastJson } from './watcher'
+import { BUILTIN_DENY, parseLastJson } from './watcher'
 
 /**
  * O que acontece com um pedido depois que o Vigia o encontra:
@@ -294,8 +294,20 @@ export class Automation {
 
     const full = `mcp__${MCP_NAMES.gchat}__${sendTool}`
     const deny = cfg.integrations.gchat.mode === 'official' ? GCHAT_OFFICIAL_WRITE_TOOLS.filter((t) => t !== sendTool) : []
-    const args = ['-p', '--output-format', 'json', '--tools', '', '--permission-mode', 'default', '--allowedTools', full, '--max-budget-usd', '0.3']
-    if (deny.length) args.push('--disallowedTools', deny.map((t) => `mcp__${MCP_NAMES.gchat}__${t}`).join(','))
+    // Mesma configuração do Vigia: sem "--tools ''" (pode esconder o MCP), embutidas negadas uma a uma
+    const args = [
+      '-p',
+      '--output-format',
+      'json',
+      '--permission-mode',
+      'default',
+      '--allowedTools',
+      full,
+      '--disallowedTools',
+      [...BUILTIN_DENY, ...deny.map((t) => `mcp__${MCP_NAMES.gchat}__${t}`)].join(','),
+      '--max-budget-usd',
+      '0.3'
+    ]
     args.push(...claudeTierArgs(cfg.ai, 'light'))
     const prompt = [
       `Use a ferramenta ${full} UMA vez para enviar a mensagem abaixo, sem alterar nada no texto.`,
@@ -307,7 +319,7 @@ export class Automation {
       '--- FIM ---'
     ].join('\n')
 
-    const r = await runClaudeCapture(args, { cwd: homedir(), stdin: prompt, timeoutMs: 120_000 })
+    const r = await runClaudeCapture(args, { cwd: homedir(), stdin: prompt, timeoutMs: 120_000, env: { ENABLE_TOOL_SEARCH: 'false', MCP_TIMEOUT: '60000' } })
     const env = parseLastJson(r.stdout) as { result?: string; is_error?: boolean; total_cost_usd?: number } | null
     if (env) costs.record({ source: 'resposta', ai: 'claude', title: label, usd: env.total_cost_usd ?? null, tokens: null })
     const ok = !r.spawnError && !r.timedOut && !!env && !env.is_error && /^\s*OK\b/i.test(String(env.result ?? ''))

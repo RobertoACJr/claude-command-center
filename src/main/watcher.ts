@@ -10,6 +10,8 @@ import { store } from './store'
 import { ensureWatcherPolicy, geminiReadTools, geminiWatcherArgs } from './gemini'
 
 const CYCLE_TIMEOUT_MS = 4 * 60_000
+/** Ferramentas embutidas do Claude Code que o Vigia nunca usa (ele só lê o Chat pelo MCP) */
+export const BUILTIN_DENY = ['Bash', 'BashOutput', 'KillShell', 'Edit', 'MultiEdit', 'Write', 'NotebookEdit', 'Read', 'Glob', 'Grep', 'LS', 'WebFetch', 'WebSearch', 'Task', 'Agent', 'TodoWrite', 'PowerShell']
 const FIRST_LOOKBACK_MS = 6 * 60 * 60_000
 const OVERLAP_MS = 2 * 60_000
 
@@ -145,25 +147,32 @@ export class Watcher {
         costs.record({ source: 'vigia', ai: 'gemini', title: 'Vigia', usd: null, tokens: typeof tk === 'number' ? tk : null })
       } else {
         const { allowed, disallowed } = toolList(cfg)
+        // Sem "--tools ''": em versões novas do Claude Code isso pode deixar as ferramentas do MCP de fora.
+        // As embutidas (arquivos, terminal, web) ficam negadas uma a uma; do Chat, só as de leitura liberadas.
         const args = [
           '-p',
           '--output-format',
           'json',
-          '--tools',
-          '',
           '--permission-mode',
           'default',
           '--allowedTools',
           allowed.join(','),
+          '--disallowedTools',
+          [...BUILTIN_DENY, ...disallowed].join(','),
           '--max-budget-usd',
           '1'
         ]
-        if (disallowed.length) args.push('--disallowedTools', disallowed.join(','))
         // Economia automática: o Vigia é tarefa leve
         args.push(...claudeTierArgs(cfg.ai, 'light'))
         if (cfg.watcher.model && /^[\w.-]+$/.test(cfg.watcher.model)) args.push('--model', cfg.watcher.model)
 
-        const r = await runClaudeCapture(args, { cwd: homedir(), stdin: prompt, timeoutMs: CYCLE_TIMEOUT_MS })
+        // Ferramentas do MCP carregadas de cara (sem busca de ferramentas) e mais tempo para o servidor do Chat conectar
+        const r = await runClaudeCapture(args, {
+          cwd: homedir(),
+          stdin: prompt,
+          timeoutMs: CYCLE_TIMEOUT_MS,
+          env: { ENABLE_TOOL_SEARCH: 'false', MCP_TIMEOUT: '60000' }
+        })
         if (r.spawnError || r.timedOut) throw new Error(r.spawnError ?? 'Tempo esgotado (4 min).')
 
         const envelope = parseLastJson(r.stdout) as
@@ -191,6 +200,13 @@ export class Watcher {
       if (!payload || !Array.isArray(payload.requests)) throw new Error('Resposta da IA sem o JSON esperado.')
       scanned = normScanned(payload.scanned)
       notes = typeof payload.notes === 'string' ? payload.notes.replace(/\s+/g, ' ').trim().slice(0, 400) : ''
+      // A IA não viu o servidor do Chat: confere o estado dele no Claude e anexa (para saber se é login, servidor fora…)
+      if (!scanned.length && /(nenhuma ferramenta|não (est[áa]|há) dispon|not available|no tools|sem acesso)/i.test(notes) && provider !== 'gemini') {
+        const st = await runClaudeCapture(['mcp', 'get', MCP_NAMES.gchat], { cwd: homedir(), timeoutMs: 30_000 }).catch(() => null)
+        const out = st ? (st.stdout + ' ' + st.stderr).replace(/\s+/g, ' ').trim() : ''
+        const status = out.match(/Status:\s*([^·]+?)(?:\s{2,}|Type:|Command:|URL:|$)/i)?.[1]?.trim() || out.slice(0, 200)
+        if (status) notes += ` · Estado do ${MCP_NAMES.gchat} no Claude: ${status}`
+      }
 
       const seen = new Set(cfg.watcher.seen)
       const fresh: DeployAlert[] = []
