@@ -95,6 +95,8 @@ test('pedido sem regra: escolhe o script do projeto que cita o ambiente, só se 
   ]
   assert.equal(guessScript({ projectId: 'web', environment: 'beta' }, scripts)?.id, '1')
   assert.equal(guessScript({ projectId: 'web', environment: 'qa' }, scripts)?.id, '3')
-  assert.equal(guessScript({ projectId: '', environment: 'beta' }, scripts)?.id, '4')
+  // sem projeto: dois "Atualizar beta" de projetos diferentes = dúvida
+  assert.equal(guessScript({ projectId: '', environment: 'beta' }, scripts), undefined)
+  assert.equal(guessScript({ projectId: '', environment: 'beta' }, [sc('9', 'att beta', { kind: 'project', projectId: 'hub' })])?.id, '9')
   assert.equal(guessScript({ projectId: 'web', environment: 'prod' }, scripts), undefined)
 })

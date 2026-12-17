@@ -79,7 +79,7 @@ export function Header({
               data-testid="watcher-check-once"
               title="Verificar o Google Chat agora, uma vez (não liga o Vigia)"
               onClick={() => void window.api.watcherRunNow()}
-              className="ml-1 inline-flex h-9 w-8 cursor-pointer items-center justify-center rounded-lg border border-line bg-card text-zinc-500 transition-colors hover:text-zinc-200"
+              className="ml-1 hidden h-9 w-8 cursor-pointer xl:inline-flex items-center justify-center rounded-lg border border-line bg-card text-zinc-500 transition-colors hover:text-zinc-200"
             >
               <RefreshCw size={13} />
             </button>

@@ -158,7 +158,8 @@ export function applyShortcuts<A extends ShortcutAlert>(a: A, shortcuts: Watcher
 export function guessScript(a: Pick<DeployAlert, 'projectId' | 'environment'>, scripts: Script[]): Script | undefined {
   const env = words(a.environment)
   if (!env.length) return undefined
-  const pool = scripts.filter((s) => (s.target.kind === 'project' && s.target.projectId === a.projectId && !!a.projectId) || s.target.kind === 'ask')
+  // Sem projeto identificado: qualquer script de projeto vale (se só um citar o ambiente, é ele)
+  const pool = scripts.filter((s) => (s.target.kind === 'project' && (!a.projectId || s.target.projectId === a.projectId)) || s.target.kind === 'ask')
   const hits = pool.filter((s) => {
     const n = new Set(words(s.name))
     return env.every((w) => n.has(w))
