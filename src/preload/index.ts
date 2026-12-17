@@ -277,6 +277,7 @@ const api: CommandCenterApi = {
   watcherCycles: () => ipcRenderer.invoke('watcher:cycles'),
   watcherRescan: (hours) => ipcRenderer.invoke('watcher:rescan', hours),
   watcherLatest: () => ipcRenderer.invoke('watcher:latest'),
+  watcherAllowTools: (names) => ipcRenderer.invoke('watcher:allowTools', names),
   setWatcherEnabled: (enabled) => ipcRenderer.invoke('watcher:setEnabled', enabled),
   setAlertStatus: (id, status) => ipcRenderer.invoke('alerts:setStatus', id, status),
   clearResolvedAlerts: () => ipcRenderer.invoke('alerts:clearResolved')

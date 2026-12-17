@@ -582,3 +582,9 @@ test('Vigia: lista o que leu (e por que ignorou) e "olhar de novo" não manda ig
   const last = buildPrompt(cfg as any, Date.now(), Date.now() - 24 * 3600_000, true, true)
   assert.match(last, /SÓ O PEDIDO MAIS RECENTE[\s\S]*no máximo 1 item/)
 })
+
+test('Vigia: só dá para liberar ferramenta do Chat que lê', () => {
+  const { isReadToolName } = require('../src/main/store') as typeof import('../src/main/store')
+  for (const t of ['mcp__ccc-gchat__list_direct_messages', 'get_message', 'search_spaces', 'mcp__ccc-gchat__read_thread']) assert.equal(isReadToolName(t), true, t)
+  for (const t of ['send_message', 'mcp__ccc-gchat__mark_as_read', 'list_and_delete', 'create_space', 'Bash', 'update_x']) assert.equal(isReadToolName(t), false, t)
+})

@@ -214,6 +214,23 @@ function WatcherCycles({ phase }: { phase: string }) {
               {c.ok ? `${c.scanned.length} mensagem(ns) lida(s) · ${c.found} pedido(s) novo(s)` : `falhou: ${c.error ?? ''}`}
             </span>
           </button>
+          {(c.denied?.length ?? 0) > 0 && (
+            <div className="flex flex-wrap items-center gap-2 border-t border-line px-2.5 py-1.5 text-[11px] text-rose-300">
+              Ferramentas do Chat bloqueadas: <span className="font-mono">{c.denied!.join(', ')}</span>
+              <button
+                type="button"
+                className="cursor-pointer rounded-md border border-violet/40 px-1.5 py-px text-purple hover:bg-violet/10"
+                title="Libera só as que são de leitura (list/get/search…); envio e alteração continuam bloqueados"
+                onClick={async () => {
+                  const r = await window.api.watcherAllowTools(c.denied!)
+                  window.alert(r.message)
+                }}
+              >
+                Liberar as de leitura
+              </button>
+            </div>
+          )}
+          {c.notes && <div className="border-t border-line px-2.5 py-1.5 text-[11px] text-zinc-400">A IA disse: {c.notes}</div>}
           {open === i && (
             <div className="space-y-1 border-t border-line px-2.5 py-2">
               {!c.scanned.length && <p className="text-[11px] text-zinc-500">{c.ok ? 'Ele não listou nenhuma mensagem nesse período (não achou nada, ou o Chat não devolveu nada).' : ''}</p>}

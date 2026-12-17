@@ -67,7 +67,8 @@ function defaults(): AppConfig {
       seen: [],
       questions: false,
       myName: '',
-      important: ''
+      important: '',
+      extraReadTools: []
     },
     alerts: [],
     ai: {
@@ -104,6 +105,12 @@ function defaults(): AppConfig {
     costs: { dailyLimitUsd: 0 },
     sync: { enabled: false, repoUrl: '' }
   }
+}
+
+/** Nome de ferramenta que só lê (list/get/search/read/find/fetch/describe…): o único tipo que dá para liberar no Vigia */
+export function isReadToolName(name: string): boolean {
+  const t = name.replace(/^mcp__[^_]+(?:_[^_]+)*__/, '').toLowerCase()
+  return /^[\w.-]{2,80}$/.test(t) && /^(list|get|search|read|find|fetch|describe|query|lookup|show)/.test(t) && !/(send|write|create|update|delete|remove|mark|set|post|edit|react|patch|add|modify|move)/.test(t)
 }
 
 export function configFilePath(): string {
@@ -223,7 +230,8 @@ function normalize(raw: unknown): AppConfig {
       seen: Array.isArray(w?.seen) ? w.seen.filter((x) => typeof x === 'string').slice(-500) : [],
       questions: bool(w?.questions, false),
       myName: str(w?.myName).trim().slice(0, 120),
-      important: str(w?.important).trim().slice(0, 500)
+      important: str(w?.important).trim().slice(0, 500),
+      extraReadTools: Array.isArray(w?.extraReadTools) ? w.extraReadTools.filter((x: unknown) => typeof x === 'string' && isReadToolName(x)).slice(0, 30) : []
     },
     alerts: Array.isArray(r.alerts) ? (r.alerts as DeployAlert[]).filter((a) => a && a.id).map(normAlert).slice(-200) : [],
     ai: {

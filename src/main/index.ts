@@ -23,7 +23,7 @@ import { randomUUID } from 'crypto'
 // Ícone da janela (Linux usa no dock/alt-tab; no Windows o .exe já carrega o build/icon.ico)
 import appIcon from '../../build/icons/512x512.png?asset'
 import trayIcon from '../../build/icons/64x64.png?asset'
-import { configFilePath, store } from './store'
+import { configFilePath, isReadToolName, store } from './store'
 import { getGitBranch, gitBranches, gitCheckout, gitInfo, gitPull, linkedProjectsOf, syncWithRemote } from './git'
 import { checkGuides, guidesInstruction } from './guides'
 import { RunManager } from './runner'
@@ -1146,6 +1146,14 @@ function registerIpc(): void {
   ipcMain.handle('watcher:runNow', () => watcher.runNow())
   ipcMain.handle('watcher:cycles', () => watcher.cycles())
   ipcMain.handle('watcher:rescan', (_e, hours: number) => watcher.rescan(Number(hours)))
+  ipcMain.handle('watcher:allowTools', (_e, names: string[]) => {
+    const ok = (Array.isArray(names) ? names : []).map(String).filter(isReadToolName)
+    if (!ok.length) return { ok: false, message: 'Nenhuma dessas parece só de leitura; não liberei.' }
+    store.update((c) => {
+      c.watcher.extraReadTools = [...new Set([...(c.watcher.extraReadTools ?? []), ...ok])].slice(0, 30)
+    })
+    return { ok: true, message: `Liberado só para leitura: ${ok.join(', ')}. Clique em Verificar agora.` }
+  })
   ipcMain.handle('watcher:latest', async () => {
     const r = await watcher.latest()
     return { ok: r.ok, message: r.message }

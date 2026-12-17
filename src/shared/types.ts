@@ -474,6 +474,8 @@ export interface WatcherConfig {
   myName: string
   /** Pessoas ou espaços importantes, separados por vírgula: sempre avisam (e podem ligar) */
   important: string
+  /** Ferramentas de LEITURA a mais do MCP do Chat que você liberou (nomes que o servidor usa) */
+  extraReadTools: string[]
 }
 
 export type AlertStatus = 'pending' | 'approved' | 'dismissed'
@@ -795,6 +797,10 @@ export interface WatcherCycle {
   error?: string
   found: number
   scanned: WatcherScanItem[]
+  /** Ferramentas que a IA tentou usar e foram bloqueadas (ex: nome de ferramenta de leitura que o app não conhecia) */
+  denied?: string[]
+  /** O que a IA disse que conseguiu ou não ler */
+  notes?: string
 }
 
 export interface AppLog {
@@ -1647,6 +1653,8 @@ export interface CommandCenterApi {
   watcherRescan(hours: number): Promise<OpResult>
   /** Pega o pedido mais recente agora (sem esperar o intervalo; mesmo que já visto) e trata como novo */
   watcherLatest(): Promise<OpResult>
+  /** Libera ferramentas de leitura do MCP do Chat que o Vigia tentou usar e foram bloqueadas */
+  watcherAllowTools(names: string[]): Promise<OpResult>
   setWatcherEnabled(enabled: boolean): Promise<AppConfig>
   setAlertStatus(id: string, status: AlertStatus): Promise<AppConfig>
   clearResolvedAlerts(): Promise<AppConfig>

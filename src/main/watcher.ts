@@ -113,6 +113,8 @@ export class Watcher {
     const startedAt = Date.now()
     let cycleSince = startedAt
     let scanned: WatcherScanItem[] = []
+    let denied: string[] = []
+    let notes = ''
 
     try {
       const since = this.forceSince ?? (cfg.watcher.lastCheckAt ? cfg.watcher.lastCheckAt - OVERLAP_MS : startedAt - FIRST_LOOKBACK_MS)
@@ -170,6 +172,11 @@ export class Watcher {
         if (!envelope) throw new Error((r.stderr || r.stdout).trim().split('\n').slice(-2).join(' ') || `código ${r.code}`)
         if (envelope.is_error) throw new Error(`Claude: ${String(envelope.result ?? 'erro').slice(0, 300)}`)
         if (Array.isArray(envelope.permission_denials) && envelope.permission_denials.length) {
+          denied = [
+            ...new Set(
+              (envelope.permission_denials as Array<{ tool_name?: unknown }>).map((x) => String(x?.tool_name ?? '')).filter(Boolean)
+            )
+          ].slice(0, 20)
           this.log({
             kind: 'tool',
             text: `[Vigia] ${envelope.permission_denials.length} tentativa(s) de ferramenta bloqueada(s) pela regra de só-leitura.`
@@ -180,9 +187,10 @@ export class Watcher {
         costs.record({ source: 'vigia', ai: 'claude', title: 'Vigia', usd: envelope.total_cost_usd ?? null, tokens: null })
       }
 
-      const payload = parseLastJson(resultText) as { requests?: unknown[]; scanned?: unknown[] } | null
+      const payload = parseLastJson(resultText) as { requests?: unknown[]; scanned?: unknown[]; notes?: unknown } | null
       if (!payload || !Array.isArray(payload.requests)) throw new Error('Resposta da IA sem o JSON esperado.')
       scanned = normScanned(payload.scanned)
+      notes = typeof payload.notes === 'string' ? payload.notes.replace(/\s+/g, ' ').trim().slice(0, 400) : ''
 
       const seen = new Set(cfg.watcher.seen)
       const fresh: DeployAlert[] = []
@@ -210,7 +218,7 @@ export class Watcher {
 
       const cost = costLabel
       store.recordWatcherCycle(startedAt, fresh, seenIds)
-      this.pushCycle({ at: startedAt, since: cycleSince, ok: true, found: fresh.length, scanned })
+      this.pushCycle({ at: startedAt, since: cycleSince, ok: true, found: fresh.length, scanned, denied, notes })
       const summary = fresh.length ? `${fresh.length} pedido(s) novo(s)` : 'nenhum pedido novo'
       this.log({ kind: fresh.length ? 'success' : 'info', text: `[Vigia] verificado: ${summary}${cost}` })
       this.set({ lastResult: `${new Date().toLocaleTimeString()} · ${summary}` })
@@ -233,7 +241,7 @@ export class Watcher {
     } catch (err) {
       const msg = (err as Error).message
       this.log({ kind: 'error', text: `[Vigia] falha: ${msg}` })
-      this.pushCycle({ at: startedAt, since: cycleSince, ok: false, error: msg.slice(0, 300), found: 0, scanned })
+      this.pushCycle({ at: startedAt, since: cycleSince, ok: false, error: msg.slice(0, 300), found: 0, scanned, denied, notes })
       this.latestDone?.(null)
       this.set({ lastResult: `${new Date().toLocaleTimeString()} · falha: ${msg.slice(0, 120)}` })
     } finally {
@@ -313,9 +321,11 @@ export function normScanned(v: unknown): WatcherScanItem[] {
 
 function toolList(cfg: AppConfig): { allowed: string[]; disallowed: string[] } {
   const prefix = `mcp__${MCP_NAMES.gchat}__`
+  // As de leitura que você liberou (nomes que o servidor usa e o app não conhecia)
+  const extra = (cfg.watcher.extraReadTools ?? []).map((t) => (t.startsWith('mcp__') ? t : prefix + t)).filter((t) => t.startsWith(prefix))
   if (cfg.integrations.gchat.mode === 'official') {
     return {
-      allowed: GCHAT_OFFICIAL_READ_TOOLS.map((t) => prefix + t),
+      allowed: [...new Set([...GCHAT_OFFICIAL_READ_TOOLS.map((t) => prefix + t), ...extra])],
       disallowed: GCHAT_OFFICIAL_WRITE_TOOLS.map((t) => prefix + t)
     }
   }
@@ -326,7 +336,7 @@ function toolList(cfg: AppConfig): { allowed: string[]; disallowed: string[] } {
     .map((t) => (t.startsWith('mcp__') ? t : prefix + t))
     // Nunca liberar o servidor inteiro nem ferramentas embutidas
     .filter((t) => t.startsWith(prefix) && t.length > prefix.length)
-  return { allowed, disallowed: [] }
+  return { allowed: [...new Set([...allowed, ...extra])], disallowed: [] }
 }
 
 export function buildPrompt(cfg: AppConfig, now: number, sinceArg?: number, rescan = false, latest = false): string {
@@ -360,10 +370,11 @@ export function buildPrompt(cfg: AppConfig, now: number, sinceArg?: number, resc
     latest
       ? 'ATENÇÃO: o dev pediu SÓ O PEDIDO MAIS RECENTE. Leia as mensagens mais novas primeiro e devolva em "requests" no máximo 1 item: o pedido de deploy (ou pergunta) mais recente, mesmo que já tenha sido visto antes.'
       : '',
+    'Leia também as conversas diretas (DMs), não só os espaços. Se não conseguir listar ou ler alguma conversa, diga em "notes".',
     'Em "scanned" liste TODAS as mensagens que você leu nesse período (até 40, as mais recentes), inclusive as que ignorou, com o veredito curto',
     '(ex: "pedido", "pergunta", "ignorada: conversa sem pedido", "ignorada: já respondida", "ignorada: fora do foco"). Isso serve para o dev conferir o que você viu.',
     'Responda SOMENTE com um JSON neste formato, sem texto antes ou depois e sem bloco de código:',
-    '{"scanned":[{"space":"nome do espaço","from":"quem","time":"data/hora","text":"começo da mensagem (até 150 caracteres)","verdict":"pedido|pergunta|ignorada: motivo"}],"requests":[{"kind":"deploy|pergunta","draft":"rascunho de resposta (só perguntas) ou vazio","messageId":"identificador único da mensagem","requester":"quem pediu","card":"card/ticket (ex: PROJ-123) ou vazio","branch":"branch ou vazio","environment":"ambiente ou vazio","project":"projeto/repo citado ou vazio","summary":"resumo de uma frase","missing":["o que faltou"],"urgency":"baixa|normal|alta","space":"nome do espaço/conversa","spaceId":"spaces/…","threadId":"spaces/…/threads/… ou vazio","link":"link da mensagem ou vazio","messageTime":"data/hora da mensagem"}]}',
+    '{"notes":"uma frase: o que você conseguiu ler e o que não conseguiu (ex: ferramenta negada, sem acesso às conversas diretas)","scanned":[{"space":"nome do espaço","from":"quem","time":"data/hora","text":"começo da mensagem (até 150 caracteres)","verdict":"pedido|pergunta|ignorada: motivo"}],"requests":[{"kind":"deploy|pergunta","draft":"rascunho de resposta (só perguntas) ou vazio","messageId":"identificador único da mensagem","requester":"quem pediu","card":"card/ticket (ex: PROJ-123) ou vazio","branch":"branch ou vazio","environment":"ambiente ou vazio","project":"projeto/repo citado ou vazio","summary":"resumo de uma frase","missing":["o que faltou"],"urgency":"baixa|normal|alta","space":"nome do espaço/conversa","spaceId":"spaces/…","threadId":"spaces/…/threads/… ou vazio","link":"link da mensagem ou vazio","messageTime":"data/hora da mensagem"}]}',
     'Se não houver pedidos, responda {"scanned":[…],"requests":[]}.'
   ]
     .filter((l) => l !== '')
