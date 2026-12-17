@@ -1,7 +1,7 @@
 import { homedir } from 'os'
 import { claudeTierArgs } from './limits'
 import { createHash, randomUUID } from 'crypto'
-import { MCP_NAMES, type AppConfig, type AppLog, type DeployAlert, type WatcherState } from '../shared/types'
+import { MCP_NAMES, type AppConfig, type AppLog, type DeployAlert, type OpResult, type WatcherCycle, type WatcherScanItem, type WatcherState } from '../shared/types'
 import { findRule, matchProject } from '../shared/vars'
 import { GCHAT_OFFICIAL_READ_TOOLS, GCHAT_OFFICIAL_WRITE_TOOLS } from './mcp'
 import { runClaudeCapture, runGeminiCapture } from './proc'
@@ -110,9 +110,15 @@ export class Watcher {
     this.running = true
     this.set({ phase: 'checking', nextAt: null })
     const startedAt = Date.now()
+    let cycleSince = startedAt
+    let scanned: WatcherScanItem[] = []
 
     try {
-      const prompt = buildPrompt(cfg, startedAt)
+      const since = this.forceSince ?? (cfg.watcher.lastCheckAt ? cfg.watcher.lastCheckAt - OVERLAP_MS : startedAt - FIRST_LOOKBACK_MS)
+      const rescan = this.forceSince !== null
+      this.forceSince = null
+      cycleSince = since
+      const prompt = buildPrompt(cfg, startedAt, since, rescan)
       const provider = cfg.watcher.provider
       let resultText: string
       let costLabel = ''
@@ -171,8 +177,9 @@ export class Watcher {
         costs.record({ source: 'vigia', ai: 'claude', title: 'Vigia', usd: envelope.total_cost_usd ?? null, tokens: null })
       }
 
-      const payload = parseLastJson(resultText) as { requests?: unknown[] } | null
+      const payload = parseLastJson(resultText) as { requests?: unknown[]; scanned?: unknown[] } | null
       if (!payload || !Array.isArray(payload.requests)) throw new Error('Resposta da IA sem o JSON esperado.')
+      scanned = normScanned(payload.scanned)
 
       const seen = new Set(cfg.watcher.seen)
       const fresh: DeployAlert[] = []
@@ -188,6 +195,7 @@ export class Watcher {
 
       const cost = costLabel
       store.recordWatcherCycle(startedAt, fresh, seenIds)
+      this.pushCycle({ at: startedAt, since: cycleSince, ok: true, found: fresh.length, scanned })
       const summary = fresh.length ? `${fresh.length} pedido(s) novo(s)` : 'nenhum pedido novo'
       this.log({ kind: fresh.length ? 'success' : 'info', text: `[Vigia] verificado: ${summary}${cost}` })
       this.set({ lastResult: `${new Date().toLocaleTimeString()} · ${summary}` })
@@ -202,6 +210,7 @@ export class Watcher {
     } catch (err) {
       const msg = (err as Error).message
       this.log({ kind: 'error', text: `[Vigia] falha: ${msg}` })
+      this.pushCycle({ at: startedAt, since: cycleSince, ok: false, error: msg.slice(0, 300), found: 0, scanned })
       this.set({ lastResult: `${new Date().toLocaleTimeString()} · falha: ${msg.slice(0, 120)}` })
     } finally {
       this.running = false
@@ -216,6 +225,38 @@ export class Watcher {
     this.active = false
     this.clearTimer()
   }
+
+  /** Próxima verificação olha a partir daqui (null = desde a última) */
+  private forceSince: number | null = null
+  private cyclesList: WatcherCycle[] = []
+
+  private pushCycle(c: WatcherCycle): void {
+    this.cyclesList = [c, ...this.cyclesList].slice(0, 15)
+  }
+
+  cycles(): WatcherCycle[] {
+    return this.cyclesList
+  }
+
+  /** Olha de novo as últimas N horas (mensagem que passou batido); o que já virou aviso não repete */
+  async rescan(hours: number): Promise<OpResult> {
+    if (this.running) return { ok: false, message: 'O Vigia já está verificando; espere terminar.' }
+    const h = Math.max(1, Math.min(72, Math.round(hours) || 6))
+    this.forceSince = Date.now() - h * 3600_000
+    void this.runNow()
+    return { ok: true, message: `Verificando de novo as últimas ${h}h…` }
+  }
+}
+
+/** "scanned" da resposta da IA → lista curta e segura */
+export function normScanned(v: unknown): WatcherScanItem[] {
+  if (!Array.isArray(v)) return []
+  const s = (x: unknown, n: number) => (typeof x === 'string' ? x : x == null ? '' : String(x)).replace(/\s+/g, ' ').trim().slice(0, n)
+  return v
+    .filter((x): x is Record<string, unknown> => !!x && typeof x === 'object')
+    .slice(0, 60)
+    .map((x) => ({ space: s(x.space, 80), from: s(x.from ?? x.requester, 60), time: s(x.time ?? x.messageTime, 40), text: s(x.text ?? x.summary, 200), verdict: s(x.verdict ?? x.reason, 120) }))
+    .filter((x) => x.text || x.from)
 }
 
 function toolList(cfg: AppConfig): { allowed: string[]; disallowed: string[] } {
@@ -236,10 +277,11 @@ function toolList(cfg: AppConfig): { allowed: string[]; disallowed: string[] } {
   return { allowed, disallowed: [] }
 }
 
-function buildPrompt(cfg: AppConfig, now: number): string {
-  const since = cfg.watcher.lastCheckAt ? cfg.watcher.lastCheckAt - OVERLAP_MS : now - FIRST_LOOKBACK_MS
+export function buildPrompt(cfg: AppConfig, now: number, sinceArg?: number, rescan = false): string {
+  const since = sinceArg ?? (cfg.watcher.lastCheckAt ? cfg.watcher.lastCheckAt - OVERLAP_MS : now - FIRST_LOOKBACK_MS)
   const sinceIso = new Date(since).toISOString()
-  const recentSeen = cfg.watcher.seen.slice(-80)
+  // Olhar de novo: não manda ignorar as já vistas (o app filtra o que já virou aviso)
+  const recentSeen = rescan ? [] : cfg.watcher.seen.slice(-80)
   const projectNames = cfg.projects.map((p) => p.name).join(', ')
   return [
     'Você é um vigia somente-leitura do Google Chat.',
@@ -263,9 +305,11 @@ function buildPrompt(cfg: AppConfig, now: number): string {
         ].join('\n')
       : '',
     '',
+    'Em "scanned" liste TODAS as mensagens que você leu nesse período (até 40, as mais recentes), inclusive as que ignorou, com o veredito curto',
+    '(ex: "pedido", "pergunta", "ignorada: conversa sem pedido", "ignorada: já respondida", "ignorada: fora do foco"). Isso serve para o dev conferir o que você viu.',
     'Responda SOMENTE com um JSON neste formato, sem texto antes ou depois e sem bloco de código:',
-    '{"requests":[{"kind":"deploy|pergunta","draft":"rascunho de resposta (só perguntas) ou vazio","messageId":"identificador único da mensagem","requester":"quem pediu","card":"card/ticket (ex: PROJ-123) ou vazio","branch":"branch ou vazio","environment":"ambiente ou vazio","project":"projeto/repo citado ou vazio","summary":"resumo de uma frase","missing":["o que faltou"],"urgency":"baixa|normal|alta","space":"nome do espaço/conversa","spaceId":"spaces/…","threadId":"spaces/…/threads/… ou vazio","link":"link da mensagem ou vazio","messageTime":"data/hora da mensagem"}]}',
-    'Se não houver pedidos, responda {"requests":[]}.'
+    '{"scanned":[{"space":"nome do espaço","from":"quem","time":"data/hora","text":"começo da mensagem (até 150 caracteres)","verdict":"pedido|pergunta|ignorada: motivo"}],"requests":[{"kind":"deploy|pergunta","draft":"rascunho de resposta (só perguntas) ou vazio","messageId":"identificador único da mensagem","requester":"quem pediu","card":"card/ticket (ex: PROJ-123) ou vazio","branch":"branch ou vazio","environment":"ambiente ou vazio","project":"projeto/repo citado ou vazio","summary":"resumo de uma frase","missing":["o que faltou"],"urgency":"baixa|normal|alta","space":"nome do espaço/conversa","spaceId":"spaces/…","threadId":"spaces/…/threads/… ou vazio","link":"link da mensagem ou vazio","messageTime":"data/hora da mensagem"}]}',
+    'Se não houver pedidos, responda {"scanned":[…],"requests":[]}.'
   ]
     .filter((l) => l !== '')
     .join('\n')

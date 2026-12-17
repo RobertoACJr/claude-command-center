@@ -776,6 +776,27 @@ export interface WatcherState {
   lastResult: string | null
 }
 
+/** Uma mensagem que o Vigia leu num ciclo e o que fez com ela */
+export interface WatcherScanItem {
+  space: string
+  from: string
+  time: string
+  text: string
+  /** pedido / pergunta / ignorada: … */
+  verdict: string
+}
+
+/** O que o Vigia leu em cada verificação (as últimas ficam guardadas neste PC) */
+export interface WatcherCycle {
+  at: number
+  /** Desde quando ele procurou */
+  since: number
+  ok: boolean
+  error?: string
+  found: number
+  scanned: WatcherScanItem[]
+}
+
 export interface AppLog {
   kind: 'info' | 'error' | 'success' | 'tool'
   text: string
@@ -1620,6 +1641,10 @@ export interface CommandCenterApi {
   watcherState(): Promise<WatcherState>
   onWatcherState(cb: (s: WatcherState) => void): () => void
   watcherRunNow(): Promise<void>
+  /** Últimas verificações do Vigia: o que leu e por que ignorou */
+  watcherCycles(): Promise<WatcherCycle[]>
+  /** Verifica de novo olhando as últimas N horas (pega mensagem que tenha passado batido) */
+  watcherRescan(hours: number): Promise<OpResult>
   setWatcherEnabled(enabled: boolean): Promise<AppConfig>
   setAlertStatus(id: string, status: AlertStatus): Promise<AppConfig>
   clearResolvedAlerts(): Promise<AppConfig>

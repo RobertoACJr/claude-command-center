@@ -1136,6 +1136,8 @@ function registerIpc(): void {
   ipcMain.handle('telegram:detectChat', () => detectChatId())
   ipcMain.handle('watcher:state', () => watcher.getState())
   ipcMain.handle('watcher:runNow', () => watcher.runNow())
+  ipcMain.handle('watcher:cycles', () => watcher.cycles())
+  ipcMain.handle('watcher:rescan', (_e, hours: number) => watcher.rescan(Number(hours)))
   ipcMain.handle('watcher:setEnabled', (_e, enabled: boolean) => store.setWatcherEnabled(Boolean(enabled)))
   ipcMain.handle('alerts:setStatus', async (_e, id: string, status: AlertStatus) => {
     // Pelo app: aprovar/descartar atualiza também a mensagem do Telegram e manda a resposta da regra

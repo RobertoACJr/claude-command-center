@@ -566,3 +566,16 @@ test('conversa: card citado é buscado pelo app e vai junto; só leitura libera 
     globalThis.fetch = orig
   }
 })
+
+test('Vigia: lista o que leu (e por que ignorou) e "olhar de novo" não manda ignorar as já vistas', () => {
+  const { normScanned, buildPrompt } = require('../src/main/watcher') as typeof import('../src/main/watcher')
+  const s = normScanned([{ space: 'Time', from: 'Ana', time: '10:00', text: 'sobe a WEB-1 em qa?', verdict: 'pedido' }, { from: 'Bia', text: 'bom dia', reason: 'ignorada: conversa' }, 'lixo', {}])
+  assert.equal(s.length, 2)
+  assert.equal(s[1].verdict, 'ignorada: conversa')
+  const cfg = { ...store.get(), watcher: { ...store.get().watcher, seen: ['m1', 'm2'], lastCheckAt: Date.now() } }
+  const normal = buildPrompt(cfg as any, Date.now())
+  assert.match(normal, /Ignore mensagens com estes IDs/)
+  assert.match(normal, /"scanned":\[/)
+  const again = buildPrompt(cfg as any, Date.now(), Date.now() - 24 * 3600_000, true)
+  assert.doesNotMatch(again, /Ignore mensagens com estes IDs/)
+})

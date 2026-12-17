@@ -1,24 +1,7 @@
 // Configurações → Vigia (Google Chat)
 import { useEffect, useState, type ReactNode } from 'react'
 import { AppWindow, ArrowLeftRight, CheckCircle2, CircleHelp, Clock, Bell, Bot, Eye, Gem, Github, KeyRound, Loader2, MessageSquare, MessageSquareReply, Pencil, Plug, Plus, RefreshCw, Rocket, Search, Send, Settings, ShieldCheck, SquareKanban, Trash2, Workflow, X, XCircle, Zap } from 'lucide-react'
-import type {
-  AiId,
-  AiProvider,
-  ToolCheck,
-  AppConfig,
-  AutomationRule,
-  ReplyTemplate,
-  RuleMode,
-  IntegrationCheck,
-  SyncStatus,
-  IntegrationId,
-  OpResult,
-  SecretKey,
-  SecretsStatus,
-  SettingsPatch,
-  UpdateState,
-  WatcherState
-} from '@shared/types'
+import type { AiId, AiProvider, ToolCheck, AppConfig, AutomationRule, ReplyTemplate, RuleMode, IntegrationCheck, SyncStatus, IntegrationId, OpResult, SecretKey, SecretsStatus, SettingsPatch, UpdateState, WatcherState, WatcherCycle } from '@shared/types'
 import { Button, Field, IconButton, Modal, Toggle, inputCls } from '../ui'
 import { cn, uid } from '../../lib/utils'
 import { isProdEnv } from '@shared/vars'
@@ -142,11 +125,29 @@ export function WatcherTab({ config, watcher, save }: { config: AppConfig; watch
           <Button size="sm" disabled={watcher.phase !== 'idle'} onClick={() => window.api.watcherRunNow()}>
             Verificar agora
           </Button>
+          <select
+            className="h-7 cursor-pointer rounded-lg border border-line bg-bg px-2 text-xs text-zinc-300"
+            disabled={watcher.phase !== 'idle'}
+            value=""
+            title="Verifica de novo um período maior (para pegar mensagem que passou batido); o que já virou aviso não repete"
+            onChange={async (e) => {
+              const h = Number(e.target.value)
+              if (h) await window.api.watcherRescan(h)
+            }}
+            data-testid="watcher-rescan"
+          >
+            <option value="">Olhar de novo…</option>
+            <option value="3">últimas 3h</option>
+            <option value="8">últimas 8h</option>
+            <option value="24">últimas 24h</option>
+            <option value="48">últimas 48h</option>
+          </select>
           <span className="text-xs text-zinc-500">
             {watcher.phase === 'checking' ? 'Verificando…' : watcher.reason}
             {watcher.lastResult ? ` · último: ${watcher.lastResult}` : ''}
           </span>
         </div>
+        <WatcherCycles phase={watcher.phase} />
       </Section>
 
       <div className="flex gap-2.5 rounded-xl border border-emerald-500/25 bg-emerald-500/[0.05] p-3 text-xs leading-relaxed text-zinc-400">
@@ -170,6 +171,51 @@ export function WatcherTab({ config, watcher, save }: { config: AppConfig; watch
           que você criar (e nunca em produção).
         </div>
       </div>
+    </div>
+  )
+}
+
+/** O que o Vigia leu nas últimas verificações e o que decidiu sobre cada mensagem */
+function WatcherCycles({ phase }: { phase: string }) {
+  const [list, setList] = useState<WatcherCycle[]>([])
+  const [open, setOpen] = useState(0)
+  useEffect(() => {
+    void window.api.watcherCycles().then(setList)
+  }, [phase])
+  if (!list.length) return <p className="text-[11px] text-zinc-600">Depois da próxima verificação, aparece aqui o que o Vigia leu e por que ignorou cada mensagem.</p>
+  const fmt = (t: number) => new Date(t).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })
+  return (
+    <div className="space-y-1.5" data-testid="watcher-cycles">
+      <div className="text-xs font-medium text-zinc-300">O que ele leu</div>
+      {list.map((c, i) => (
+        <div key={c.at} className="rounded-lg border border-line bg-bg/40">
+          <button type="button" className="flex w-full cursor-pointer items-center gap-2 px-2.5 py-1.5 text-left text-[11px]" onClick={() => setOpen(open === i ? -1 : i)}>
+            <span className="text-zinc-300">{fmt(c.at)}</span>
+            <span className="text-zinc-500">desde {fmt(c.since)}</span>
+            <span className={c.ok ? 'text-zinc-400' : 'text-rose-300'}>
+              {c.ok ? `${c.scanned.length} mensagem(ns) lida(s) · ${c.found} pedido(s) novo(s)` : `falhou: ${c.error ?? ''}`}
+            </span>
+          </button>
+          {open === i && (
+            <div className="space-y-1 border-t border-line px-2.5 py-2">
+              {!c.scanned.length && <p className="text-[11px] text-zinc-500">{c.ok ? 'Ele não listou nenhuma mensagem nesse período (não achou nada, ou o Chat não devolveu nada).' : ''}</p>}
+              {c.scanned.map((m, j) => (
+                <div key={j} className="flex gap-2 text-[11px]">
+                  <span className="w-32 shrink-0 truncate text-zinc-500" title={`${m.space} · ${m.time}`}>
+                    {m.time || m.space}
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="text-zinc-300">{m.from}</span>
+                    {m.space && <span className="text-zinc-600"> · {m.space}</span>}
+                    <span className="block text-zinc-400">{m.text}</span>
+                  </span>
+                  <span className={'w-36 shrink-0 text-right ' + (/^ignor/i.test(m.verdict) ? 'text-zinc-600' : 'text-purple')}>{m.verdict}</span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      ))}
     </div>
   )
 }
