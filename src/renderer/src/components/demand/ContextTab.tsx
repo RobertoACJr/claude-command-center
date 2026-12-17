@@ -62,6 +62,7 @@ export function ContextTab(props: DemandTabProps) {
                                 ✓ {fix.via === 'fila' ? 'na fila' : 'mandado'}
                               </span>
                             )}
+                            <RelatedJiraMove demandId={d.id} rkey={r.key} status={r.status} suggest={!!fix} setResult={setResult} />
                             <span className={cn('flex shrink-0 items-center gap-1', !fix && 'opacity-0 group-hover:opacity-100')}>
                               <button
                                 type="button"
@@ -248,5 +249,88 @@ function LinkCardBox({ d, act }: { d: DemandTabProps['d']; act: DemandTabProps['
         </Button>
       </div>
     </div>
+  )
+}
+
+const DEV_RE = /andamento|progress|desenvolv|doing|\bdev\b|fazendo/i
+
+/**
+ * Mover um card relacionado (filho/vinculado) no Jira daqui. Depois de mandar resolver, sugere
+ * "Em desenvolvimento" (você confirma); senão, um seletor com as transições que o Jira deixa.
+ */
+function RelatedJiraMove({ demandId, rkey, status, suggest, setResult }: { demandId: string; rkey: string; status: string; suggest: boolean; setResult: (r: OpResult) => void }) {
+  const [list, setList] = useState<Array<{ id: string; name: string; to: string }> | null>(null)
+  const [busy, setBusy] = useState(false)
+  const inDev = DEV_RE.test(status || '')
+  const load = async () => {
+    setBusy(true)
+    const r = await window.api.jiraTransitions(demandId, rkey)
+    setBusy(false)
+    if (!r.ok) {
+      setResult(r)
+      return null
+    }
+    setList(r.transitions ?? [])
+    return r.transitions ?? []
+  }
+  const move = async (t: { id: string; to: string }) => {
+    if (!window.confirm(`Mover o ${rkey} no Jira para "${t.to}"?`)) return
+    setBusy(true)
+    const r = await window.api.jiraTransition(demandId, t.id, rkey)
+    setBusy(false)
+    setList(null)
+    setResult(r.ok ? { ok: true, message: `${rkey} agora está em ${r.status || t.to} no Jira.` } : r)
+  }
+  if (list)
+    return (
+      <select
+        className="h-5 max-w-[140px] shrink-0 cursor-pointer rounded border border-line bg-bg px-1 text-[10px] text-zinc-300"
+        value=""
+        onChange={(e) => {
+          const t = list.find((x) => x.id === e.target.value)
+          if (t) void move(t)
+        }}
+        onBlur={() => setList(null)}
+        autoFocus
+      >
+        <option value="">mover para…</option>
+        {list.map((t) => (
+          <option key={t.id} value={t.id}>
+            {t.to}
+          </option>
+        ))}
+      </select>
+    )
+  // Mandou resolver e ainda não está em desenvolvimento: sugere mover
+  if (suggest && !inDev)
+    return (
+      <button
+        type="button"
+        disabled={busy}
+        data-testid="related-move-dev"
+        title={`Mover o ${rkey} para "em desenvolvimento" no Jira (pergunta antes)`}
+        className="flex shrink-0 cursor-pointer items-center gap-1 rounded-md border border-violet/40 px-1.5 py-px text-[10px] text-purple hover:bg-violet/10 disabled:opacity-40"
+        onClick={async () => {
+          const ts = await load()
+          const dev = ts?.find((t) => DEV_RE.test(t.to))
+          if (dev) {
+            setList(null)
+            await move(dev)
+          }
+        }}
+      >
+        {busy ? <Loader2 size={10} className="animate-spin" /> : null} → em desenvolvimento?
+      </button>
+    )
+  return (
+    <button
+      type="button"
+      disabled={busy}
+      title={`Mudar o status do ${rkey} no Jira`}
+      className="shrink-0 cursor-pointer rounded-md border border-line px-1.5 py-px text-[10px] text-zinc-500 opacity-0 hover:text-zinc-200 group-hover:opacity-100"
+      onClick={() => void load()}
+    >
+      {busy ? <Loader2 size={10} className="animate-spin" /> : 'status'}
+    </button>
   )
 }

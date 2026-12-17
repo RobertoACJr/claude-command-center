@@ -71,3 +71,11 @@ test('daily: ontem (ou sexta), hoje e impedimentos', () => {
   assert.match(text, /tarefa da fila falhou/)
   assert.match(text, /revisão pediu ajustes/)
 })
+
+test('filho é corrigido na branch da demanda: sameBranch aceita a branch com pasta na frente', async () => {
+  const { sameBranch } = await import('../src/main/demands')
+  assert.equal(sameBranch('MAS-7000', 'MAS-7000'), true)
+  assert.equal(sameBranch('feature/mas-7000', 'MAS-7000'), true)
+  assert.equal(sameBranch('MAS-7123', 'MAS-7000'), false)
+  assert.equal(sameBranch('main', 'MAS-7000'), false)
+})

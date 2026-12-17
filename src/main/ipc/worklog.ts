@@ -34,16 +34,28 @@ export function registerWorklogIpc(d: {
     if (r.ok) worklog.markLogged(list.map((s) => s.id))
     return r
   })
-  ipcMain.handle('jira:transitions', (_e, demandId: string) => {
+  // `key` opcional: um card relacionado da demanda (filho/vinculado); só os que estão na lista da demanda
+  const cardOf = (d: { key: string; jira?: { related?: Array<{ key: string }> } | null }, key?: unknown): string | null => {
+    if (typeof key !== 'string' || !key || key === d.key) return d.key
+    return d.jira?.related?.some((r) => r.key === key) ? key : null
+  }
+  ipcMain.handle('jira:transitions', (_e, demandId: string, key?: string) => {
     const d = demands.get(String(demandId))
     if (d?.noCard) return { ok: false, message: 'Estudo sem card no Jira.' }
-    return d ? jiraTransitions(d.key) : { ok: false, message: 'Demanda não encontrada.' }
+    if (!d) return { ok: false, message: 'Demanda não encontrada.' }
+    const k = cardOf(d, key)
+    return k ? jiraTransitions(k) : { ok: false, message: 'Esse card não é relacionado a esta demanda.' }
   })
-  ipcMain.handle('jira:transition', async (_e, demandId: string, transitionId: string) => {
+  ipcMain.handle('jira:transition', async (_e, demandId: string, transitionId: string, key?: string) => {
     const d = demands.get(String(demandId))
     if (!d) return { ok: false, message: 'Demanda não encontrada.' }
-    const r = await jiraTransition(d.key, String(transitionId))
-    if (r.ok && r.status) demands.setJiraStatus(d.id, r.status)
+    const k = cardOf(d, key)
+    if (!k) return { ok: false, message: 'Esse card não é relacionado a esta demanda.' }
+    const r = await jiraTransition(k, String(transitionId))
+    if (r.ok && r.status) {
+      if (k === d.key) demands.setJiraStatus(d.id, r.status)
+      else demands.setRelatedStatus(d.id, k, r.status)
+    }
     return r
   })
 }

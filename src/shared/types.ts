@@ -1576,8 +1576,9 @@ export interface CommandCenterApi {
   worklogPush(demandId: string, day: string): Promise<OpResult>
   onWorklog(cb: (s: WorkLogState) => void): () => void
   /** Status atual do card no Jira e para onde pode ir */
-  jiraTransitions(demandId: string): Promise<OpResult & { status?: string; transitions?: JiraTransition[] }>
-  jiraTransition(demandId: string, transitionId: string): Promise<OpResult & { status?: string }>
+  /** `key`: um card relacionado (filho/vinculado) da demanda; sem ele, o card da demanda */
+  jiraTransitions(demandId: string, key?: string): Promise<OpResult & { status?: string; transitions?: JiraTransition[] }>
+  jiraTransition(demandId: string, transitionId: string, key?: string): Promise<OpResult & { status?: string }>
   /** Resumo para a daily (texto pronto para colar) */
   daily(): Promise<string>
 

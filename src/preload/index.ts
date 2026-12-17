@@ -144,8 +144,8 @@ const api: CommandCenterApi = {
     ipcRenderer.on('worklog:update', h)
     return () => ipcRenderer.removeListener('worklog:update', h)
   },
-  jiraTransitions: (id) => ipcRenderer.invoke('jira:transitions', id),
-  jiraTransition: (id, t) => ipcRenderer.invoke('jira:transition', id, t),
+  jiraTransitions: (id, key) => ipcRenderer.invoke('jira:transitions', id, key),
+  jiraTransition: (id, t, key) => ipcRenderer.invoke('jira:transition', id, t, key),
   projectSuggest: (path, dockerCommand) => ipcRenderer.invoke('project:suggest', path, dockerCommand),
   saveProfiles: (list) => ipcRenderer.invoke('profiles:save', list),
   projectRestart: (id) => ipcRenderer.invoke('project:restart', id),

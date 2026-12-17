@@ -398,6 +398,13 @@ Responda SÓ com um JSON entre uma linha "${OPEN}" e uma linha "${CLOSE}", neste
 }`
 }
 
+/** A branch atual é a da demanda? (aceita prefixo de pasta, ex: feature/MAS-123) */
+export function sameBranch(current: string, key: string): boolean {
+  const c = current.trim().toLowerCase()
+  const k = key.trim().toLowerCase()
+  return !!k && (c === k || c.endsWith('/' + k))
+}
+
 export function implementPrompt(ctx: string, d: Demand): string {
   if (d.type === 'bug') {
     return `${ctx}
@@ -888,6 +895,15 @@ export class DemandManager {
     if (!d?.jira) return
     d.jira = { ...d.jira, status }
     this.note(d, `Jira: ${status}`)
+    this.persist(d)
+  }
+
+  /** Status de um card relacionado (filho/vinculado) depois de movê-lo no Jira pelo app */
+  setRelatedStatus(id: string, key: string, status: string): void {
+    const d = this.get(id)
+    if (!d?.jira?.related) return
+    d.jira = { ...d.jira, related: d.jira.related.map((r) => (r.key === key ? { ...r, status } : r)) }
+    this.note(d, `Jira: ${key} → ${status}`)
     this.persist(d)
   }
 
@@ -1527,6 +1543,18 @@ export class DemandManager {
     if (!d) return { ok: false, message: 'Demanda não encontrada.' }
     const rel = d.jira?.related?.find((x) => x.key === key)
     if (!rel) return { ok: false, message: `${key} não está entre os cards relacionados (atualize do Jira).` }
+    // O filho é corrigido na branch da DEMANDA (commits e PR saem dela): confere antes de mandar
+    const p = this.projectOf(d)
+    if (via === 'agora' && p?.path) {
+      const g = await git(p.path, ['rev-parse', '--abbrev-ref', 'HEAD'], 4000)
+      const cur = g.ok ? g.out.trim().split('\n')[0] : ''
+      if (cur && cur !== 'HEAD' && !sameBranch(cur, d.key)) {
+        return {
+          ok: false,
+          message: `O ${p.name} está na branch ${cur}, não na ${d.key} (a da demanda). Na aba Dev, clique em "Ir para a branch ${d.key}" e mande o ${key} de novo: a correção, os commits e o PR ficam na branch da demanda.`
+        }
+      }
+    }
     const full = await fetchJiraIssue(key)
     const j = full.ok ? full.jira : null
     const comments = j?.comments.length ? '\n\nComentários:\n' + j.comments.map((c) => `- ${c.author} (${c.at}): ${c.body}`).join('\n') : ''
@@ -1534,7 +1562,8 @@ export class DemandManager {
       `Resolva o card ${key} (${rel.rel} de ${d.key}; ${j?.type || rel.type || '?'} · ${j?.status || rel.status || '?'}): ${j?.summary || rel.summary}\n` +
       `${j?.url || rel.url}\n\n` +
       `Descrição:\n${(j?.description || rel.description || '(sem descrição)').slice(0, 8000)}${comments.slice(0, 6000)}\n\n` +
-      `Normalmente é um problema encontrado nos testes desta demanda: reproduza (ou entenda pelo código), corrija na branch ${d.key} sem mudar o que já funciona, ` +
+      `Normalmente é um problema encontrado nos testes desta demanda: reproduza (ou entenda pelo código), corrija na branch ${d.key} sem mudar o que já funciona. ` +
+      `NÃO crie nem troque de branch para o ${key}: a correção fica na branch da demanda (${d.key}), e é dela que saem os commits e o PR. ` +
       `e ao terminar diga a causa, o que mudou e como testar — num texto que dê para colar no ${key}.` +
       (full.ok ? '' : `\n\n(Não consegui buscar o card completo: ${full.message})`)
     d.jira!.fixes = [...(d.jira!.fixes ?? []).filter((x) => x.key !== key), { key, at: Date.now(), via }]
