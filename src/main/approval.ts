@@ -1,4 +1,5 @@
 import { createServer, type Server } from 'http'
+import { isClaudeAiRead } from '../shared/claudeai'
 import { app } from 'electron'
 import { randomBytes, randomUUID } from 'crypto'
 import { mkdirSync, rmSync, writeFileSync } from 'fs'
@@ -213,7 +214,7 @@ export class ApprovalServer {
   private scriptPath = ''
   private pending = new Map<string, Pending>()
   /** runId → projeto (para nome e regras) */
-  private runs = new Map<string, { projectId: string; scopeName: string; configPath: string }>()
+  private runs = new Map<string, { projectId: string; scopeName: string; configPath: string; readOnly?: boolean }>()
   /** Execuções em que você mandou "permitir tudo até terminar" */
   private runAllowAll = new Set<string>()
 
@@ -270,7 +271,11 @@ export class ApprovalServer {
     if (req.readOnly) {
       // GitHub no modo só leitura do app: o servidor inteiro só lê, então libera todo ele
       const gh = cfg.integrations?.github?.enabled && cfg.integrations.github.readOnly ? ['mcp__ccc-github'] : []
-      return ['--allowedTools', [...READONLY_TOOLS, ...gh].join(',')]
+      const args = ['--allowedTools', [...READONLY_TOOLS, ...gh].join(',')]
+      // Ferramenta de aprovação em modo silencioso: só responde "pode" para ler artefato/doc do
+      // claude.ai (que ignora o --allowedTools); todo o resto que pedir permissão é negado sem perguntar
+      if (this.server) args.push(...this.approvalArgs(runId, req, cfg, true))
+      return args
     }
     const project = cfg.projects.find((p) => p.id === req.projectId)
     const perms = project ?? cfg.claudeGlobal
@@ -284,7 +289,12 @@ export class ApprovalServer {
       return args
     }
     if (perms.claudeMode === 'readonly' || !this.server) return args
+    args.push(...this.approvalArgs(runId, req, cfg, false))
+    return args
+  }
 
+  private approvalArgs(runId: string, req: RunRequest, cfg: AppConfig, readOnly: boolean): string[] {
+    const project = cfg.projects.find((p) => p.id === req.projectId)
     const configPath = join(app.getPath('userData'), 'approval', `run-${runId}.json`)
     writeFileSync(
       configPath,
@@ -300,9 +310,8 @@ export class ApprovalServer {
       }),
       { encoding: 'utf-8', mode: 0o600 }
     )
-    this.runs.set(runId, { projectId: project?.id ?? '', scopeName: project?.name ?? 'Global', configPath })
-    args.push('--mcp-config', configPath, '--permission-prompt-tool', TOOL)
-    return args
+    this.runs.set(runId, { projectId: project?.id ?? '', scopeName: project?.name ?? 'Global', configPath, readOnly })
+    return ['--mcp-config', configPath, '--permission-prompt-tool', TOOL]
   }
 
   /** Fim da execução: apaga o arquivo temporário e nega o que ficou pendente dela */
@@ -330,6 +339,10 @@ export class ApprovalServer {
 
   private ask(runId: string, toolName: string, input: Record<string, unknown>): Promise<{ decision: 'allow' | 'deny'; message?: string }> {
     const info = this.runs.get(runId)
+    // Ler artefato/doc do claude.ai: sempre pode (só lê; o --allowedTools não vale para esses conectores)
+    if (isClaudeAiRead(toolName)) return Promise.resolve({ decision: 'allow' })
+    // Só leitura: qualquer outra coisa que pediu permissão é negada sem perguntar
+    if (info?.readOnly) return Promise.resolve({ decision: 'deny', message: 'Esta execução é só leitura (análise, conversa, revisão): essa ferramenta não está liberada.' })
     // Já liberado: "permitir tudo nesta execução" ou uma regra gravada depois que o Claude começou
     if (this.runAllowAll.has(runId)) return Promise.resolve({ decision: 'allow' })
     const rules = this.hooks.allowedRules?.(info?.projectId ?? '') ?? []

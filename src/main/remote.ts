@@ -24,6 +24,9 @@ export class RemoteManager {
   private lastConfig: AppConfig | null = null
   /** Escolha manual por projeto (botão no card): true = ligado, false = desligado. Sem entrada = automático */
   private overrides = new Map<string, boolean>()
+  /** Tentativas seguidas de religar sozinho depois de cair (zera quando conecta) */
+  private retries = new Map<string, number>()
+  private retryTimers = new Map<string, NodeJS.Timeout>()
 
   constructor(private notify: (sessions: RemoteSession[]) => void) {}
 
@@ -126,6 +129,7 @@ export class RemoteManager {
       if (url && session.state !== 'stopping') {
         session.url = url
         session.state = 'active'
+        this.retries.delete(p.id)
         session.message = undefined
       } else if (NEEDS_SETUP_RE.test(text)) {
         session.state = 'needs-setup'
@@ -161,16 +165,31 @@ export class RemoteManager {
         return
       }
       // Saiu sozinho: guarda o motivo para mostrar no card
+      const wasActive = !!session.url
       if (session.state !== 'needs-setup') {
         session.state = 'error'
         const last = session.tail.at(-1)
+        // As últimas linhas juntas: a de antes costuma dizer o porquê ("Exiting in about 60 seconds" sozinha não diz)
+        const ctx = session.tail.slice(-3).join(' · ')
         session.message =
-          last && NOT_ELIGIBLE_RE.test(last)
-            ? last
-            : `Processo encerrou (código ${code ?? '?'})${last ? `: ${last}` : ''}`
+          last && NOT_ELIGIBLE_RE.test(last) ? last : `Processo encerrou (código ${code ?? '?'})${ctx ? `: ${ctx}` : ''}`
       }
       session.url = undefined
       this.finished.set(p.id, session)
+      // Caiu depois de conectar (ou serviço indisponível, código 69): religa sozinho até 3 vezes seguidas
+      const n = this.retries.get(p.id) ?? 0
+      if (session.state === 'error' && (wasActive || code === 69) && n < 3 && !NOT_ELIGIBLE_RE.test(session.tail.at(-1) ?? '')) {
+        this.retries.set(p.id, n + 1)
+        session.message += ` · religando sozinho em 90s (tentativa ${n + 1} de 3)`
+        clearTimeout(this.retryTimers.get(p.id))
+        this.retryTimers.set(
+          p.id,
+          setTimeout(() => {
+            this.retryTimers.delete(p.id)
+            if (this.finished.get(p.id) === session) this.restart(p.id)
+          }, 90_000)
+        )
+      }
       this.changed()
     })
 
