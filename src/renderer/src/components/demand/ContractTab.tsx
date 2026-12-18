@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Check, ChevronDown, ChevronRight, Copy, FileCode2, Loader2, Plus, Sparkles, Trash2 } from 'lucide-react'
+import { Check, ChevronDown, ChevronRight, Copy, FileCode2, Loader2, Plus, Sparkles, Trash2, Upload } from 'lucide-react'
 import type { ApiContract, ApiEndpoint } from '@shared/types'
 import { EP_STATUS, METHODS, contractMarkdown, contractOpenApi, mockOf, newEndpointId } from '@shared/contract'
 import { Button } from '../ui'
@@ -55,6 +55,28 @@ export function ContractTab({ d, change, act, working, busy, setResult }: Pick<D
           {generating ? <Loader2 size={12} className="animate-spin" /> : <Sparkles size={12} />}
           {c.endpoints.length ? 'Refazer com a IA' : 'Montar com a IA'} ({AI_LABEL[d.ai]})
         </Button>
+        <label
+          title="Recebeu o contrato pronto (.md, .json, .yaml)? A IA converte para cá sem inventar endpoint e confere no código"
+          className={cn(
+            'inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-md border border-line px-2.5 text-xs text-zinc-300 hover:bg-white/5',
+            working && 'pointer-events-none opacity-40'
+          )}
+          data-testid="contract-import"
+        >
+          <Upload size={12} /> Importar contrato recebido
+          <input
+            type="file"
+            accept=".md,.markdown,.txt,.json,.yaml,.yml"
+            className="hidden"
+            onChange={async (e) => {
+              const f = e.target.files?.[0]
+              e.target.value = ''
+              if (!f) return
+              const text = await f.text()
+              void act(() => window.api.demandContract(d.id, { name: f.name, text }))
+            }}
+          />
+        </label>
         <Button
           size="sm"
           onClick={() => {

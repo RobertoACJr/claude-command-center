@@ -1091,6 +1091,7 @@ function registerIpc(): void {
   ipcMain.handle('run:stop', (_e, runId: string) => runs.stop(runId))
   ipcMain.handle('remote:list', () => remote.list())
   ipcMain.handle('remote:restart', (_e, projectId: string) => remote.restart(projectId))
+  ipcMain.handle('remote:stopOther', (_e, projectId: string) => remote.stopOther(String(projectId)))
   ipcMain.handle('clipboard:write', (_e, text: string) => clipboard.writeText(String(text)))
   ipcMain.handle('clipboard:read', () => clipboard.readText().slice(0, 2_000_000))
   ipcMain.handle('shell:openExternal', (_e, url: string) => {

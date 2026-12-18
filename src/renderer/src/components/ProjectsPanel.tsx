@@ -1058,6 +1058,19 @@ function RemotePanel({ session, projectPath }: { session: RemoteSession | undefi
           <RotateCw size={13} />
         </IconButton>
       </div>
+      {session.other?.ours && (
+        <div className="mt-2 border-t border-red-500/20 pt-2">
+          <Button
+            size="sm"
+            onClick={async () => {
+              const r = await window.api.remoteStopOther(session.projectId)
+              if (!r.ok) window.alert(r.message)
+            }}
+          >
+            <RotateCw size={12} /> Encerrar o antigo e religar
+          </Button>
+        </div>
+      )}
       {setup && (
         <div className="mt-2 space-y-1.5 border-t border-amber-400/20 pt-2 text-[11px] text-amber-100/80">
           <div>
@@ -1065,7 +1078,7 @@ function RemotePanel({ session, projectPath }: { session: RemoteSession | undefi
             <br />
             2. Responda <b>y</b> às perguntas (confiar na pasta e ativar o Remote Control).
             <br />
-            3. Quando aparecer o link, feche o terminal (Ctrl+C) e clique em ↻ Tentar de novo aqui.
+            3. Quando aparecer o link, <b>feche o terminal (Ctrl+C)</b> e clique em ↻ Tentar de novo aqui. Se o terminal ficar aberto, ele ocupa a pasta e o Hélice não consegue abrir o dele.
           </div>
           <Button size="sm" onClick={() => window.api.openSystemTerminal(projectPath, 'remote-control')}>
             <AppWindow size={12} /> Fazer a configuração inicial

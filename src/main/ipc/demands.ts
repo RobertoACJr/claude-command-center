@@ -45,9 +45,10 @@ export function registerDemandsIpc(deps: {
     await demands.readyRefs(String(id))
     return demands.review(String(id))
   })
-  ipcMain.handle('demands:contract', async (_e, id: string) => {
+  ipcMain.handle('demands:contract', async (_e, id: string, received?: { name?: unknown; text?: unknown }) => {
     await demands.readyRefs(String(id))
-    return demands.contract(String(id))
+    const r = received && typeof received.text === 'string' ? { name: String(received.name ?? 'contrato.md'), text: received.text } : undefined
+    return demands.contract(String(id), r)
   })
   ipcMain.handle('demands:related', (_e, id: string) => demands.relatedBranches(String(id)))
   ipcMain.handle('demands:relatedCheckout', (_e, id: string, projectId: string) => demands.checkoutRelated(String(id), String(projectId)))

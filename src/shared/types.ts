@@ -1392,6 +1392,8 @@ export interface RemoteSession {
   startedAt: number
   /** Últimas linhas de saída do processo (para diagnóstico) */
   tail: string[]
+  /** Outro `claude remote-control` já serve esta pasta: o pid dele e se foi o Hélice que abriu */
+  other?: { pid: number; ours: boolean }
 }
 
 export interface CommandCenterApi {
@@ -1567,7 +1569,8 @@ export interface CommandCenterApi {
   /** Projetos relacionados (ex: o back) e a branch do card em cada um */
   demandRelated(demandId: string): Promise<RelatedBranch[]>
   /** A IA monta (ou refaz) o contrato de API, conferindo o back relacionado */
-  demandContract(demandId: string): Promise<OpResult>
+  /** `received`: contrato que mandaram (.md/.json/.yaml) — a IA converte e confere no código */
+  demandContract(demandId: string, received?: { name: string; text: string }): Promise<OpResult>
   /** Planejamento em .md: salvar (para alguém revisar) e importar o arquivo editado */
   demandExportMd(demandId: string): Promise<OpResult>
   /** Link de acompanhamento: cria/atualiza o gist secreto; auto = atualiza sozinho quando a demanda muda */
@@ -1669,6 +1672,8 @@ export interface CommandCenterApi {
   onRunEvent(cb: (e: RunEvent) => void): () => void
   remoteList(): Promise<RemoteSession[]>
   remoteRestart(projectId: string): Promise<void>
+  /** Encerra o outro remote-control desta pasta (só se foi aberto pelo Hélice) e religa */
+  remoteStopOther(projectId: string): Promise<OpResult>
   onRemoteUpdate(cb: (sessions: RemoteSession[]) => void): () => void
   copyText(text: string): Promise<void>
   openExternal(url: string): Promise<void>

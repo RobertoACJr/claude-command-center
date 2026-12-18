@@ -366,13 +366,22 @@ ${what === 'analysis' ? '(inclusive a estimativa, se o ajuste mexer no tamanho d
 tiver risco, aplique mesmo assim só se fizer sentido e explique o porquê numa seção "Sobre o ajuste" no fim.`
 }
 
-export function contractPrompt(ctx: string, d: Demand, hasBack: boolean): string {
+export function contractPrompt(ctx: string, d: Demand, hasBack: boolean, received?: { name: string; text: string }): string {
+  const src = received
+    ? `## Contrato RECEBIDO (${received.name}) — é a fonte da verdade
+${received.text}
+
+---
+Converta o contrato recebido acima para o formato abaixo, SEM inventar endpoints que não estão nele e sem mudar nomes,
+campos ou formatos. Depois confira no código: marque o que o front já chama e, se houver back relacionado, se o back
+já tem (existe), precisa mudar (mudar) ou criar (criar). Anote em backNote as divergências entre o recebido e o código.`
+    : `Monte o CONTRATO DE API desta demanda: cada endpoint que o front vai usar, o que envia, o que espera de volta e os erros.
+Leia o código do front (serviços, chamadas à API, tipos/interfaces) para usar os nomes e formatos que já existem.`
   return `${ctx}
 
 ${d.design ? '## Desenho\n' + d.design + '\n' : d.analysis ? '## Análise\n' + d.analysis + '\n' : ''}
 ---
-Monte o CONTRATO DE API desta demanda: cada endpoint que o front vai usar, o que envia, o que espera de volta e os erros.
-Leia o código do front (serviços, chamadas à API, tipos/interfaces) para usar os nomes e formatos que já existem.
+${src}
 ${
   hasBack
     ? 'Há projeto do back relacionado (veja acima): CONFIRA cada endpoint no código do back (rotas, controllers, validações, DTOs/resources). Marque se já existe, se precisa mudar ou se precisa criar, e anote divergências de nome/formato/tipo (ex: o back devolve valor_total, o front espera total).'
@@ -1162,13 +1171,24 @@ export class DemandManager {
   }
 
   /** A IA monta o contrato de API (front ⇄ back) conferindo o back relacionado. Só leitura */
-  contract(id: string): OpResult {
+  /**
+   * Monta o contrato com a IA. `received`: um contrato que mandaram (.md/.json/.yaml) — vira a base,
+   * e a IA só converte para o formato do app e confere no código (não inventa endpoint).
+   * O arquivo também fica nos Docs da demanda, para entrar no contexto das outras etapas.
+   */
+  contract(id: string, received?: { name: string; text: string }): OpResult {
     const d = this.get(id)
     if (!d) return { ok: false, message: 'Demanda não encontrada.' }
     if (this.busy.has(id)) return { ok: false, message: 'Essa demanda já está com uma tarefa em andamento.' }
     const p = this.projectOf(d)
     if (!p) return { ok: false, message: 'O projeto desta demanda não existe mais.' }
-    if (!d.jira && !d.context.trim() && !d.design.trim() && !d.analysis.trim()) {
+    if (received) {
+      received = { name: received.name.replace(/[^\w .()-]/g, '').slice(0, 80) || 'contrato.md', text: received.text.slice(0, 120_000) }
+      if (!received.text.trim()) return { ok: false, message: 'O arquivo está vazio.' }
+      // O original também vai para os Docs (entra no contexto da análise, conversa, implementação…)
+      if (!d.docs?.some((x) => x.name === received!.name)) this.addDoc(id, received.name, received.text)
+    }
+    if (!received && !d.jira && !d.context.trim() && !d.design.trim() && !d.analysis.trim()) {
       return { ok: false, message: 'Sem contexto: puxe o card, faça a análise ou o desenho antes.' }
     }
     const refs = this.refs(d)
@@ -1178,7 +1198,7 @@ export class DemandManager {
       tab: `demand:${d.id}`,
       title: `${d.key} · contrato de API`,
       action: 'contract',
-      content: contractPrompt(demandContext({ ...d, contract: null }, p, refs), d, hasBack),
+      content: contractPrompt(demandContext({ ...d, contract: null }, p, refs), d, hasBack, received),
       cwd: p.path,
       projectId: p.id,
       origin: 'demanda',
@@ -1187,6 +1207,7 @@ export class DemandManager {
     })
     this.running.set(runId, { demandId: id, what: 'contract', text: [] })
     this.setBusy(id, { demandId: id, what: 'contract', runId })
+    if (received) return { ok: true, message: `Lendo o contrato ${received.name} e conferindo no código…` }
     return { ok: true, message: hasBack ? 'Montando o contrato e conferindo no back…' : 'Montando o contrato…' }
   }
 

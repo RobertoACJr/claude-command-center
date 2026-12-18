@@ -120,7 +120,7 @@ const api: CommandCenterApi = {
   demandSetText: (id, field, text) => ipcRenderer.invoke('demand:setText', id, field, text),
   demandFixRelated: (id, key, via) => ipcRenderer.invoke('demand:fixRelated', id, key, via),
   demandRelated: (id) => ipcRenderer.invoke('demands:related', id),
-  demandContract: (id) => ipcRenderer.invoke('demands:contract', id),
+  demandContract: (id, received) => ipcRenderer.invoke('demands:contract', id, received),
   demandExportMd: (id) => ipcRenderer.invoke('demand:exportMd', id),
   demandShare: (id, opts) => ipcRenderer.invoke('demand:share', id, opts),
   demandImportMd: (id) => ipcRenderer.invoke('demand:importMd', id),
@@ -250,6 +250,7 @@ const api: CommandCenterApi = {
   },
   remoteList: () => ipcRenderer.invoke('remote:list'),
   remoteRestart: (projectId) => ipcRenderer.invoke('remote:restart', projectId),
+  remoteStopOther: (projectId) => ipcRenderer.invoke('remote:stopOther', projectId),
   onRemoteUpdate: (cb) => {
     const h = (_e: Electron.IpcRendererEvent, s: RemoteSession[]) => cb(s)
     ipcRenderer.on('remote:update', h)

@@ -1,10 +1,14 @@
-import type { ChildProcess } from 'child_process'
-import { existsSync } from 'fs'
-import type { AppConfig, Project, RemoteSession } from '../shared/types'
+import { execFile, type ChildProcess } from 'child_process'
+import { existsSync, readlinkSync } from 'fs'
+import { resolve } from 'path'
+import type { AppConfig, OpResult, Project, RemoteSession } from '../shared/types'
 import { LineSplitter, killTree, killTreeSync, spawnClaude } from './proc'
 
 const URL_RE = /https:\/\/claude\.ai\/code[^\s'"<>)\]]*/i
 const NEEDS_SETUP_RE = /workspace not trusted|trust .*\?\s*\[y\/n\]|enable remote control\?|spawn mode for this project/i
+const ALREADY_RE = /already served by/i
+/** Marca no nome da sessão que identifica um remote-control aberto pelo Hélice */
+const OURS_MARK = '· Command Center'
 const NOT_ELIGIBLE_RE = /disabled by your organization|not available|requires a claude\.ai|log ?in|sign ?in/i
 
 interface Entry {
@@ -97,6 +101,25 @@ export class RemoteManager {
     }
   }
 
+  /** Encerra o outro remote-control da pasta, só se foi o Hélice que abriu (o nome tem a marca) */
+  async stopOther(projectId: string): Promise<OpResult> {
+    const p = this.lastConfig?.projects.find((x) => x.id === projectId)
+    if (!p) return { ok: false, message: 'Projeto não encontrado.' }
+    const o = await findOther(p.path)
+    if (!o) {
+      this.restart(projectId)
+      return { ok: true, message: 'Não achei outro rodando; religando.' }
+    }
+    if (!o.ours) return { ok: false, message: 'Esse foi aberto fora do Hélice (num terminal): feche-o por lá (Ctrl+C).' }
+    try {
+      process.kill(o.pid, 'SIGTERM')
+    } catch (e) {
+      return { ok: false, message: `Não consegui encerrar (pid ${o.pid}): ${(e as Error).message}` }
+    }
+    setTimeout(() => this.restart(projectId), 3000)
+    return { ok: true, message: 'Encerrei o antigo; religando em instantes…' }
+  }
+
   private start(p: Project): void {
     const session: RemoteSession = {
       projectId: p.id,
@@ -166,6 +189,22 @@ export class RemoteManager {
       }
       // Saiu sozinho: guarda o motivo para mostrar no card
       const wasActive = !!session.url
+      // Outro remote-control já serve a pasta: religar não adianta; acha quem é para você decidir
+      if (session.tail.some((l) => ALREADY_RE.test(l))) {
+        session.state = 'error'
+        session.url = undefined
+        session.message =
+          'Já tem outro `claude remote-control` rodando nesta pasta (num terminal, por exemplo o da configuração inicial, ou de uma abertura anterior do Hélice). Feche esse terminal (Ctrl+C) e clique em ↻ Tentar de novo.'
+        this.finished.set(p.id, session)
+        void findOther(p.path).then((o) => {
+          if (!o || this.finished.get(p.id) !== session) return
+          session.other = o
+          if (o.ours) session.message = 'Ficou aberto um Remote Control de uma abertura anterior do Hélice nesta pasta. Encerre o antigo abaixo para religar.'
+          this.changed()
+        })
+        this.changed()
+        return
+      }
       if (session.state !== 'needs-setup') {
         session.state = 'error'
         const last = session.tail.at(-1)
@@ -216,4 +255,33 @@ export class RemoteManager {
     for (const e of this.entries.values()) killTreeSync(e.child)
     this.entries.clear()
   }
+}
+
+/**
+ * Procura outro `claude remote-control` servindo a pasta (Linux/macOS). No Linux confere a
+ * pasta pelo /proc; `ours` = o nome da sessão tem a marca do Hélice.
+ */
+function findOther(path: string): Promise<{ pid: number; ours: boolean } | null> {
+  if (process.platform === 'win32') return Promise.resolve(null)
+  return new Promise((res) => {
+    execFile('ps', ['-eo', 'pid=,args='], { timeout: 5000, maxBuffer: 4 * 1024 * 1024 }, (err, out) => {
+      if (err) return res(null)
+      const want = resolve(path)
+      for (const line of out.split('\n')) {
+        const m = line.trim().match(/^(\d+)\s+(.*)$/)
+        if (!m || !/remote-control/.test(m[2]) || !/claude/.test(m[2])) continue
+        const pid = Number(m[1])
+        if (pid === process.pid) continue
+        if (process.platform === 'linux') {
+          try {
+            if (resolve(readlinkSync(`/proc/${pid}/cwd`)) !== want) continue
+          } catch {
+            continue
+          }
+        }
+        return res({ pid, ours: m[2].includes(OURS_MARK) })
+      }
+      res(null)
+    })
+  })
 }
