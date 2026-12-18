@@ -122,6 +122,20 @@ const JIRA_READ = [
   )
 ]
 
+/**
+ * Leitura de links do claude.ai (artefatos e docs) pelos conectores da conta. Só as que leem:
+ * publicar, editar e apagar continuam pedindo (ou negadas no só leitura). O nome do servidor
+ * muda conforme o conector, então cobre as variações conhecidas.
+ */
+export const CLAUDE_AI_READ = [
+  ...['claude_ai_Claude_Docs', 'claude_ai_Docs', 'Claude_Docs'].flatMap((srv) => ['read', 'query', 'guide'].map((t) => `mcp__${srv}__${t}`)),
+  ...['claude_ai_Claude_Artifacts', 'claude_ai_Artifacts', 'claude_ai_claude-artifacts', 'claude-artifacts'].flatMap((srv) =>
+    ['read_artifact', 'get_artifact', 'list_files', 'read_file', 'list_artifacts', 'read_comments', 'read_all_comments', 'read_shared_artifact', 'guide'].map(
+      (t) => `mcp__${srv}__${t}`
+    )
+  )
+]
+
 export const READONLY_TOOLS = [
   'Read',
   'Grep',
@@ -130,6 +144,7 @@ export const READONLY_TOOLS = [
   // "git log" e "git --no-pager log" (o Claude costuma usar o segundo)
   ...GIT_READ.flatMap((c) => [`Bash(git ${c}:*)`, `Bash(git --no-pager ${c}:*)`]),
   ...JIRA_READ,
+  ...CLAUDE_AI_READ,
   ...['ls', 'cat', 'head', 'tail', 'wc', 'grep', 'rg', 'pwd', 'tree', 'file', 'stat'].map((c) => `Bash(${c}:*)`)
 ]
 
@@ -260,7 +275,8 @@ export class ApprovalServer {
     const project = cfg.projects.find((p) => p.id === req.projectId)
     const perms = project ?? cfg.claudeGlobal
     const args: string[] = []
-    if (perms.allowedTools.length) args.push('--allowedTools', perms.allowedTools.join(','))
+    // Ler um artefato/doc do claude.ai citado no card ou no contexto extra não precisa pedir
+    args.push('--allowedTools', [...perms.allowedTools, ...CLAUDE_AI_READ].join(','))
     if (perms.claudeMode === 'edits') args.push('--permission-mode', 'acceptEdits')
     // Liberado: o Claude não pergunta nada (você escolheu isso no projeto)
     if (perms.claudeMode === 'all') {
