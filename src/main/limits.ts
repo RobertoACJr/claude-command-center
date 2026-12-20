@@ -118,6 +118,18 @@ export function claudeTierArgs(
  * Agenda das fases: simula as janelas de 5h. Cada fase entra na janela atual se couber no teto;
  * senão vai para logo depois do próximo reset. Fases já feitas/rodando ficam de fora.
  */
+/**
+ * Quanto as fases gastam de verdade em relação ao estimado (média das já medidas).
+ * 1 = estimativa certa; 2 = gasta o dobro. Limitado entre 0,3 e 3 para uma medição ruim não estragar a agenda.
+ */
+export function costFactor(phases: Pick<PlanPhase, 'estPct' | 'realPct' | 'status'>[]): number {
+  const done = phases.filter((p) => p.status === 'feita' && typeof p.realPct === 'number' && p.estPct > 0)
+  if (!done.length) return 1
+  const est = done.reduce((a, p) => a + p.estPct, 0)
+  const real = done.reduce((a, p) => a + (p.realPct ?? 0), 0)
+  return Math.max(0.3, Math.min(3, real / est))
+}
+
 export function computeSchedule(
   phases: Pick<PlanPhase, 'id' | 'estPct' | 'status'>[],
   five: Pick<LimitWindow, 'pct' | 'resetsAt'> | null,

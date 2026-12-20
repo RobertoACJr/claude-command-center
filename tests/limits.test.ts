@@ -243,3 +243,11 @@ test('modelo por ação vem antes da economia e do geral', async () => {
   assert.deepEqual(claudeTierArgs(ai, 'heavy', 'implement'), ['--model', 'opus'])
   assert.deepEqual(claudeTierArgs({ ...ai, actionModels: { implement: { model: '', effort: 'max' } } }, 'heavy', 'implement'), ['--model', 'opus', '--effort', 'max'])
 })
+
+test('plano dinâmico: fator de custo real/estimado das fases feitas', async () => {
+  const { costFactor } = await import('../src/main/limits')
+  assert.equal(costFactor([{ estPct: 10, status: 'pendente' }] as any), 1)
+  assert.equal(costFactor([{ estPct: 10, realPct: 20, status: 'feita' }, { estPct: 10, realPct: 10, status: 'feita' }] as any), 1.5)
+  assert.equal(costFactor([{ estPct: 10, realPct: 90, status: 'feita' }] as any), 3)
+  assert.equal(costFactor([{ estPct: 10, realPct: 0, status: 'feita' }] as any), 0.3)
+})

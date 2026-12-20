@@ -136,6 +136,16 @@ export class QueueManager {
     } else if (t.status === 'rodando' && t.runId) void this.d.runs.stop(t.runId)
   }
 
+  /** Muda quando uma tarefa pendente pode começar (o plano por fases reagenda conforme o limite) */
+  setNotBefore(id: string, at: number | undefined): boolean {
+    const t = this.tasks.find((x) => x.id === id)
+    if (!t || t.status !== 'pendente') return false
+    t.notBefore = at
+    this.persist()
+    void this.tick()
+    return true
+  }
+
   remove(id: string): void {
     const t = this.tasks.find((x) => x.id === id)
     if (!t || t.status === 'rodando') return

@@ -114,6 +114,7 @@ const api: CommandCenterApi = {
   planStart: (id) => ipcRenderer.invoke('plan:start', id),
   planPause: (id) => ipcRenderer.invoke('plan:pause', id),
   planRelease: (id) => ipcRenderer.invoke('plan:release', id),
+  planMark: (id, phaseId, done) => ipcRenderer.invoke('plan:mark', id, phaseId, done),
   planPreview: (id) => ipcRenderer.invoke('plan:preview', id),
   demandLinkCard: (id, key) => ipcRenderer.invoke('demand:linkCard', id, key),
   demandAsk: (id, q) => ipcRenderer.invoke('demand:ask', id, q),

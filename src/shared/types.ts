@@ -687,6 +687,11 @@ export interface PlanPhase {
   queueTaskId?: string
   summary?: string
   error?: string
+  /** Uso da janela de 5h quando a fase começou (para medir o custo real) */
+  startPct?: number
+  startResetsAt?: number | null
+  /** Quanto a fase gastou de verdade (% da janela), medido pelo limite */
+  realPct?: number
 }
 
 /** Plano por fases: a demanda é executada aos poucos, respeitando o limite do Claude */
@@ -1557,6 +1562,8 @@ export interface CommandCenterApi {
   planStart(demandId: string): Promise<OpResult>
   planPause(demandId: string): Promise<OpResult>
   planRelease(demandId: string): Promise<OpResult>
+  /** Marca uma fase como feita (fez por fora) ou volta para pendente */
+  planMark(demandId: string, phaseId: string, done: boolean): Promise<OpResult>
   planPreview(demandId: string): Promise<PlanSlot[]>
   /** Estudo vira demanda: liga ao card do Jira (troca o número e puxa o card) */
   demandLinkCard(demandId: string, key: string): Promise<OpResult>

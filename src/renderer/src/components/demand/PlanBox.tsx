@@ -1,7 +1,7 @@
 // Plano por fases da demanda: a IA divide em fases com custo estimado (% da janela de 5h do Claude),
 // o app distribui no tempo e executa pela fila, no automático ou liberando você mesmo cada fase.
 import { useEffect, useState, type ReactNode } from 'react'
-import { ArrowDown, ArrowUp, CheckCircle2, Clock, Hand, Layers, Loader2, Pause, Play, Plus, Trash2, XCircle } from 'lucide-react'
+import { ArrowDown, ArrowUp, CheckCircle2, Clock, Hand, Layers, Loader2, Pause, Play, Plus, Trash2, Undo2, XCircle } from 'lucide-react'
 import type { Demand, DemandPlan, OpResult, PlanPhase, PlanSlot } from '@shared/types'
 import { Button } from '../ui'
 import { cn, uid } from '../../lib/utils'
@@ -40,7 +40,12 @@ export function PlanBox({ d, working, act }: { d: Demand; working: boolean; act:
     ;[list[i], list[j]] = [list[j], list[i]]
     void edit({ ...plan, phases: list })
   }
-  const total = plan?.phases.filter((p) => p.status !== 'feita').reduce((a, p) => a + p.estPct, 0) ?? 0
+  // Dinâmico: quanto as fases feitas gastaram de verdade em relação ao estimado (mesma conta do app)
+  const measured = plan?.phases.filter((p) => p.status === 'feita' && typeof p.realPct === 'number' && p.estPct > 0) ?? []
+  const factor = measured.length
+    ? Math.max(0.3, Math.min(3, measured.reduce((a, p) => a + (p.realPct ?? 0), 0) / measured.reduce((a, p) => a + p.estPct, 0)))
+    : 1
+  const total = Math.round((plan?.phases.filter((p) => p.status !== 'feita').reduce((a, p) => a + p.estPct, 0) ?? 0) * factor)
   const windows = slots.length ? Math.max(...slots.map((s) => s.window)) + 1 : 0
   const last = slots[slots.length - 1]
   const waiting = plan?.phases.find((p) => p.status === 'aguardando')
@@ -103,6 +108,11 @@ export function PlanBox({ d, working, act }: { d: Demand; working: boolean; act:
               {total ? `~${total}% da janela no que falta` : 'tudo feito'}
               {windows > 1 ? ` · ${windows} janelas de 5h` : ''}
               {last && last.at > now + 60_000 ? ` · última fase começa ${fmtReset(last.at, now)}` : ''}
+              {measured.length && Math.abs(factor - 1) >= 0.15 ? (
+                <span title="Medido pelo uso real da janela nas fases feitas; a agenda das que faltam já usa essa correção">
+                  {` · as fases estão gastando ~${factor.toFixed(1).replace('.', ',')}× o estimado (agenda ajustada)`}
+                </span>
+              ) : null}
             </span>
           </div>
 
@@ -147,6 +157,11 @@ export function PlanBox({ d, working, act }: { d: Demand; working: boolean; act:
                     >
                       {p.tier === 'light' ? 'leve' : 'normal'}
                     </button>
+                    {typeof p.realPct === 'number' && (
+                      <span className="shrink-0 text-[10px] text-zinc-500 tabular-nums" title="Quanto essa fase gastou de verdade da janela de 5h">
+                        gastou {p.realPct}%
+                      </span>
+                    )}
                     <label className="flex shrink-0 items-center gap-0.5 text-zinc-500" title="Custo estimado em % da janela de 5h">
                       ~
                       {locked(p) ? (
@@ -168,6 +183,14 @@ export function PlanBox({ d, working, act }: { d: Demand; working: boolean; act:
                       {st.icon} {st.label}
                     </span>
                     {when && <span className="hidden shrink-0 text-zinc-500 sm:inline">· {when}</span>}
+                    {(p.status !== 'rodando' && p.status !== 'agendada') && (
+                      <IconB
+                        title={p.status === 'feita' ? 'Desfazer: volta para pendente (o plano faz de novo)' : 'Marcar como feita (você fez por fora: Implementar, Conversa ou à mão)'}
+                        onClick={() => act(() => window.api.planMark(d.id, p.id, p.status !== 'feita'))}
+                      >
+                        {p.status === 'feita' ? <Undo2 size={12} /> : <CheckCircle2 size={12} />}
+                      </IconB>
+                    )}
                     {!locked(p) && !plan.running && (
                       <span className="flex shrink-0 items-center">
                         <IconB title="Subir" onClick={() => move(i, -1)}>

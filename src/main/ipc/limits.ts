@@ -52,6 +52,7 @@ export function registerLimitsIpc(d: {
   ipcMain.handle('plan:start', (_e, id: string) => plans.start(String(id)))
   ipcMain.handle('plan:pause', (_e, id: string) => plans.pause(String(id)))
   ipcMain.handle('plan:release', (_e, id: string) => plans.release(String(id)))
+  ipcMain.handle('plan:mark', (_e, id: string, phaseId: string, done: boolean) => plans.mark(String(id), String(phaseId), done === true))
   ipcMain.handle('plan:preview', (_e, id: string) => plans.preview(String(id)))
   ipcMain.handle('demand:ask', (_e, id: string, q: string) => demands.ask(String(id), String(q ?? '').slice(0, 8000)))
   // Claude interativo no terminal do sistema: continua a conversa da demanda; sem conversa ainda, começa com o contexto dela

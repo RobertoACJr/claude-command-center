@@ -444,6 +444,14 @@ const plans = new PlanRunner({
     if (telegramReady()) tg.askRelease(d, ph, text, () => plans.release(d.id))
   }
 })
+// Plano por fases dinâmico: a cada 5 min reagenda a fase que espera na fila conforme o limite real
+setInterval(() => {
+  try {
+    plans.reschedule()
+  } catch {
+    /* ignora */
+  }
+}, 5 * 60_000)
 /** Avisa no sino quando a análise/desenho/resposta do Claude de uma demanda fica pronta */
 function demandsDoneNotice(e: RunEvent, busy: DemandBusy | undefined): void {
   if (e.type !== 'exit' || !e.tab.startsWith('demand:') || e.killed) return

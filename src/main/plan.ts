@@ -3,7 +3,7 @@
 // sozinha) ou manual (espera você liberar, pelo app ou pelo Telegram).
 import { randomUUID } from 'crypto'
 import type { Demand, DemandPlan, LimitWindow, OpResult, PlanPhase, PlanPhaseStatus, PlanSlot, QueueTask, TaskTier } from '../shared/types'
-import { computeSchedule, fmtReset } from './limits'
+import { computeSchedule, costFactor, fmtReset } from './limits'
 
 const OPEN = '<<<FASES'
 const CLOSE = 'FASES>>>'
@@ -23,6 +23,9 @@ export function normPhase(r: Partial<PlanPhase>): PlanPhase {
     estPct: clampPct(r.estPct),
     status: STATUSES.includes(r.status as PlanPhaseStatus) ? (r.status as PlanPhaseStatus) : 'pendente',
     scheduledAt: typeof r.scheduledAt === 'number' ? r.scheduledAt : undefined,
+    startPct: typeof r.startPct === 'number' ? r.startPct : undefined,
+    startResetsAt: typeof r.startResetsAt === 'number' ? r.startResetsAt : undefined,
+    realPct: typeof r.realPct === 'number' ? Math.max(0, Math.min(100, r.realPct)) : undefined,
     queueTaskId: typeof r.queueTaskId === 'string' ? r.queueTaskId : undefined,
     summary: typeof r.summary === 'string' ? r.summary : undefined,
     error: typeof r.error === 'string' ? r.error : undefined
@@ -115,6 +118,8 @@ export class PlanRunner {
       queue: {
         add: (t: { projectId: string; demandId: string; prompt: string; tier: TaskTier; notBefore?: number; planPhaseId: string }) => OpResult & { taskId?: string }
         cancel: (id: string) => void
+        setNotBefore: (id: string, at: number | undefined) => boolean
+        state: () => { tasks: QueueTask[] }
       }
       /** Janela de 5h e teto da conta do projeto */
       limits: (projectId: string) => { fiveHour: LimitWindow | null; capPct: number }
@@ -126,7 +131,10 @@ export class PlanRunner {
 
   private slots(d: Demand, plan: DemandPlan, now = Date.now()): PlanSlot[] {
     const l = this.d.limits(d.projectId)
-    return computeSchedule(plan.phases, l.fiveHour, l.capPct, now)
+    // Dinâmico: as fases que faltam usam a estimativa corrigida pelo que as feitas gastaram de verdade
+    const f = costFactor(plan.phases)
+    const phases = f === 1 ? plan.phases : plan.phases.map((p) => ({ ...p, estPct: Math.max(1, Math.round(p.estPct * f)) }))
+    return computeSchedule(phases, l.fiveHour, l.capPct, now)
   }
 
   /** Agenda atual (para mostrar na demanda) */
@@ -153,7 +161,8 @@ export class PlanRunner {
     // Fases em andamento não mudam de estado pela interface
     for (const ph of next.phases) {
       const old = d.plan?.phases.find((x) => x.id === ph.id)
-      if (old) Object.assign(ph, { status: old.status, queueTaskId: old.queueTaskId, summary: old.summary, error: old.error, scheduledAt: old.scheduledAt })
+      if (old)
+        Object.assign(ph, { status: old.status, queueTaskId: old.queueTaskId, summary: old.summary, error: old.error, scheduledAt: old.scheduledAt, startPct: old.startPct, startResetsAt: old.startResetsAt, realPct: old.realPct })
       else ph.status = 'pendente'
     }
     this.d.setPlan(id, next)
@@ -187,6 +196,25 @@ export class PlanRunner {
       if (p.status === 'agendada' || p.status === 'aguardando') Object.assign(p, { status: 'pendente', queueTaskId: undefined, scheduledAt: undefined })
     }
     this.d.setPlan(d.id, plan, 'Plano por fases pausado')
+  }
+
+  /**
+   * Você fez a fase por fora (Implementar, Conversa, à mão) ou quer refazer: marca como feita ou
+   * volta para pendente. Fase rodando ou na fila não muda por aqui (pause o plano antes).
+   */
+  mark(id: string, phaseId: string, done: boolean): OpResult {
+    const d = this.d.get(id)
+    const plan = d && this.clone(d)
+    const ph = plan?.phases.find((p) => p.id === phaseId)
+    if (!d || !plan || !ph) return { ok: false, message: 'Fase não encontrada.' }
+    if (ph.status === 'rodando' || ph.status === 'agendada') return { ok: false, message: 'Essa fase está na fila ou rodando: pause o plano antes.' }
+    const n = plan.phases.indexOf(ph) + 1
+    if (done) {
+      // Feita por fora: não tem custo medido (não entra na correção da estimativa)
+      Object.assign(ph, { status: 'feita', error: undefined, realPct: undefined, summary: ph.summary || 'Marcada como feita por você' })
+    } else Object.assign(ph, { status: 'pendente', error: undefined, summary: undefined, realPct: undefined })
+    this.d.setPlan(d.id, plan, done ? `Fase ${n} marcada como feita` : `Fase ${n} voltou para pendente`)
+    return { ok: true, message: done ? `Fase ${n} marcada como feita.` : `Fase ${n} volta a ser feita no plano.` }
   }
 
   /** Modo manual: você liberou a próxima fase */
@@ -235,6 +263,34 @@ export class PlanRunner {
     return { ok: true, message: `Fase "${next.title}" na fila: ${when}.` }
   }
 
+  /**
+   * Reagenda as fases que estão esperando na fila conforme o limite real (resetou antes, sobrou
+   * espaço, ou as fases estão gastando mais/menos que o estimado). Chamado de tempos em tempos.
+   */
+  reschedule(now = Date.now()): void {
+    const tasks = this.d.queue.state().tasks
+    for (const d of this.d.all()) {
+      const plan = d.plan
+      if (!plan?.running) continue
+      const ph = plan.phases.find((p) => p.status === 'agendada' && p.queueTaskId)
+      const t = ph && tasks.find((x) => x.id === ph.queueTaskId && x.status === 'pendente')
+      if (!ph || !t) continue
+      const slot = this.slots(d, plan, now).find((s) => s.id === ph.id)
+      if (!slot) continue
+      const want = slot.at > now + 60_000 ? slot.at : undefined
+      const cur = t.notBefore && t.notBefore > now ? t.notBefore : undefined
+      // Só mexe quando muda de verdade (mais de 10 min)
+      if (Math.abs((want ?? now) - (cur ?? now)) < 10 * 60_000) continue
+      if (!this.d.queue.setNotBefore(t.id, want)) continue
+      const next = this.clone(d)!
+      const p2 = next.phases.find((p) => p.id === ph.id)!
+      p2.scheduledAt = want ?? now
+      const n = next.phases.indexOf(p2) + 1
+      const what = !want ? 'pode começar agora' : (cur ?? now) > want ? `adiantada para ${fmtReset(want, now)}` : `adiada para ${fmtReset(want, now)}`
+      this.d.setPlan(d.id, next, `Fase ${n} ${what} (o limite mudou)`)
+    }
+  }
+
   /** A fila começou uma tarefa */
   taskStarted(t: QueueTask): void {
     const hit = this.find(t)
@@ -242,6 +298,10 @@ export class PlanRunner {
     const plan = this.clone(hit.d)!
     const ph = plan.phases.find((p) => p.id === hit.ph.id)!
     ph.status = 'rodando'
+    // Marca o uso da janela no começo, para medir quanto a fase gastou de verdade
+    const five = this.d.limits(hit.d.projectId).fiveHour
+    if (five && five.resetsAt && five.resetsAt > Date.now()) Object.assign(ph, { startPct: five.pct ?? 0, startResetsAt: five.resetsAt })
+    else Object.assign(ph, { startPct: undefined, startResetsAt: undefined })
     this.d.setPlan(hit.d.id, plan)
   }
 
@@ -276,6 +336,10 @@ export class PlanRunner {
       return
     }
     ph.status = 'feita'
+    // Custo real: diferença do uso na mesma janela (se resetou no meio, não dá para medir)
+    const five = this.d.limits(d.projectId).fiveHour
+    if (typeof ph.startPct === 'number' && five && five.resetsAt && ph.startResetsAt && Math.abs(five.resetsAt - ph.startResetsAt) < 10 * 60_000)
+      ph.realPct = Math.max(0, Math.round((five.pct ?? 0) - ph.startPct))
     const next = plan.phases.find((p) => p.status === 'pendente')
     if (!next || !plan.running) {
       plan.running = plan.running && !!next

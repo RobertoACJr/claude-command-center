@@ -585,7 +585,7 @@ export default function App() {
         for (const l of pend) log('error', `[Git] ${l}`)
       }
       setConfig(await window.api.setPresence('off'))
-      log('info', 'Modo Ausente: Vigia e Remote Control automáticos ligados')
+      log('info', `Modo Ausente${config.watcher.autoWhenOff ? ': Vigia liga junto' : ' (Vigia não liga junto)'}`)
     } else if (activeRemote.length) {
       setGoOnlineOpen(true)
     } else {

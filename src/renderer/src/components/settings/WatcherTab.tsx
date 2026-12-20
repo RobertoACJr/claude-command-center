@@ -75,7 +75,7 @@ export function WatcherTab({ config, watcher, save }: { config: AppConfig; watch
         <Toggle
           checked={w.autoWhenOff}
           onChange={(v) => setW({ ...w, autoWhenOff: v })}
-          label="Ligar automaticamente quando o status estiver OFF"
+          label="Ligar o Vigia junto com o modo Ausente (desmarque para ficar Ausente sem o Vigia; o Telegram funciona igual)"
         />
         <div className="grid grid-cols-[140px_1fr] gap-3">
           <Field label="Intervalo (min)">
