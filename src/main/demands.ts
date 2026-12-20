@@ -201,6 +201,26 @@ function prevOf(v: unknown): { text: string; at: number } | null {
   return o && typeof o.text === 'string' && typeof o.at === 'number' ? { text: o.text.slice(0, 200_000), at: o.at } : null
 }
 
+const PHASE_LABEL: Record<string, string> = {
+  pendente: 'a fazer',
+  agendada: 'na fila',
+  rodando: 'em andamento',
+  aguardando: 'feita, esperando liberar a próxima',
+  feita: 'FEITA',
+  falhou: 'com problema'
+}
+
+/** As fases do plano com o status (para a Conversa, análise etc. saberem onde a demanda está) */
+export function planForContext(plan: DemandPlan): string {
+  const done = plan.phases.filter((p) => p.status === 'feita').length
+  return (
+    `${done} de ${plan.phases.length} fase(s) feitas.\n` +
+    plan.phases
+      .map((p, i) => `${i + 1}. [${PHASE_LABEL[p.status] ?? p.status}] ${p.title}${p.summary ? ` — ${p.summary.replace(/\s+/g, ' ').slice(0, 300)}` : ''}${p.error ? ` (problema: ${p.error.slice(0, 200)})` : ''}`)
+      .join('\n')
+  )
+}
+
 export function demandContext(d: Demand, project?: Project, refs: Project[] = []): string {
   const parts: string[] = [`# Demanda ${d.key}: ${d.jira?.summary || d.title}`]
   if (project) parts.push(`Projeto: ${project.name} (pasta atual: ${project.path}).${project.kind === 'back' ? ' Trabalho só no back-end.' : project.kind === 'front' ? ' Trabalho só no front-end.' : ''}`)
@@ -271,6 +291,7 @@ export function demandContext(d: Demand, project?: Project, refs: Project[] = []
     }
     parts.push('## Conversa da demanda (dúvidas que o dev já tirou com a IA; as mais recentes valem mais)\n' + t.trim())
   }
+  if (d.plan?.phases.length) parts.push('## Plano por fases (o que já foi feito e o que falta)\n' + planForContext(d.plan))
   if (d.contract?.endpoints.length) {
     parts.push('## Contrato de API (front ⇄ back) desta demanda: siga; se precisar fugir dele, diga\n' + contractForContext(d.contract))
   }
@@ -815,7 +836,7 @@ export class DemandManager {
     string,
     {
       demandId: string
-      what: 'analysis' | 'design' | 'dev' | 'review' | 'review1' | 'plan' | 'ask' | 'chat' | 'contract'
+      what: 'analysis' | 'design' | 'dev' | 'review' | 'review1' | 'plan' | 'ask' | 'chat' | 'contract' | 'plancheck'
       /** Pergunta feita (what = ask) */
       question?: string
       text: string[]
@@ -1311,6 +1332,36 @@ export class DemandManager {
     this.running.set(runId, { demandId: id, what: 'plan', text: [] })
     this.setBusy(id, { demandId: id, what: 'plan', runId })
     return { ok: true, message: 'Dividindo a demanda em fases…' }
+  }
+
+  /**
+   * A IA confere no código (branch, commits, arquivos) quais fases do plano já estão feitas.
+   * Útil quando você implementou por fora (Implementar, Conversa) antes de marcar as fases.
+   * Só leitura; no fim marca as feitas e anota as parciais (não mexe em fase na fila/rodando).
+   */
+  checkPlan(id: string): OpResult {
+    const d = this.get(id)
+    if (!d) return { ok: false, message: 'Demanda não encontrada.' }
+    if (this.busy.has(id)) return { ok: false, message: 'Essa demanda já está com uma tarefa em andamento.' }
+    if (!d.plan?.phases.length) return { ok: false, message: 'Esta demanda ainda não tem plano por fases.' }
+    const p = this.projectOf(d)
+    if (!p) return { ok: false, message: 'O projeto desta demanda não existe mais.' }
+    const runId = this.runs.start({
+      kind: 'claude',
+      tab: `demand:${d.id}`,
+      title: `${d.key} · conferir fases`,
+      action: 'review',
+      content: planCheckPrompt(demandContext(d, p, this.refs(d)), d),
+      cwd: p.path,
+      projectId: p.id,
+      origin: 'demanda',
+      readOnly: true,
+      tier: 'light',
+      addDirs: this.extraDirs(d)
+    })
+    this.running.set(runId, { demandId: id, what: 'plancheck', text: [] })
+    this.setBusy(id, { demandId: id, what: 'plancheck', runId })
+    return { ok: true, message: 'Conferindo no código o que já foi feito…' }
   }
 
   /** Grava o plano por fases (vem do PlanRunner) */
@@ -2363,6 +2414,27 @@ ${q}`
       }
       return
     }
+    if (r.what === 'plancheck') {
+      const res = ok ? parsePlanCheck(extractResult(text)) : null
+      if (res && d.plan) {
+        let n = 0
+        const phases = d.plan.phases.map((ph, i) => {
+          const hit = res.find((x) => x.n === i + 1)
+          if (!hit || ph.status === 'rodando' || ph.status === 'agendada') return ph
+          if (hit.status === 'feita' && ph.status !== 'feita') {
+            n++
+            return { ...ph, status: 'feita' as const, error: undefined, summary: `Conferido no código: ${hit.evidence}`.slice(0, 600) }
+          }
+          if (hit.status === 'parcial') return { ...ph, summary: `Parcial (conferido no código): ${hit.evidence}`.slice(0, 600) }
+          return ph
+        })
+        d.plan = { ...d.plan, phases }
+        const done = phases.filter((x) => x.status === 'feita').length
+        this.note(d, `Conferi as fases no código: ${n} marcada(s) como feita(s) agora · ${done} de ${phases.length} feitas`)
+      } else this.note(d, `Conferir fases ${e.killed ? 'interrompido' : 'falhou'}: a IA não devolveu o resultado (veja a aba da demanda nos terminais)`)
+      this.persist(d)
+      return
+    }
     if (r.what === 'plan') {
       const phases = ok ? parsePlan(text) : []
       if (phases.length) {
@@ -2405,4 +2477,48 @@ ${q}`
     }
     this.persist(d)
   }
+}
+
+/** Pede para a IA conferir no código cada fase do plano */
+export function planCheckPrompt(ctx: string, d: Demand): string {
+  const list = (d.plan?.phases ?? []).map((p, i) => `${i + 1}. ${p.title}\n${p.detail ? p.detail.slice(0, 1500) : ''}`).join('\n\n')
+  return `${ctx}
+
+---
+## Fases a conferir
+${list}
+
+---
+Confira NO CÓDIGO (só leitura) quais dessas fases já estão implementadas nesta branch: use git log/diff contra a branch base,
+leia os arquivos que cada fase mexeria. Não confie só nas anotações; procure a evidência no código.
+Para cada fase: "feita" (está pronta), "parcial" (começou, falta algo — diga o quê) ou "pendente" (nada ainda).
+Responda com uma frase de resumo e, no FIM, um bloco \`\`\`json assim:
+\`\`\`json
+[{"n": 1, "status": "feita", "evidence": "arquivo/commit que mostra (curto)"}]
+\`\`\``
+}
+
+/** Lê o JSON de conferência das fases (n, status, evidence) */
+export function parsePlanCheck(text: string): Array<{ n: number; status: 'feita' | 'parcial' | 'pendente'; evidence: string }> | null {
+  const blocks = [...text.matchAll(/```(?:json)?\s*([\s\S]*?)```/g)].map((m) => m[1])
+  for (const raw of [...blocks.reverse(), text]) {
+    const i = raw.indexOf('[')
+    const j = raw.lastIndexOf(']')
+    if (i < 0 || j <= i) continue
+    try {
+      const arr = JSON.parse(raw.slice(i, j + 1))
+      if (!Array.isArray(arr)) continue
+      const out = arr
+        .filter((x) => x && typeof x === 'object' && Number.isInteger(x.n))
+        .map((x) => ({
+          n: Number(x.n),
+          status: (['feita', 'parcial', 'pendente'].includes(x.status) ? x.status : 'pendente') as 'feita' | 'parcial' | 'pendente',
+          evidence: String(x.evidence ?? '').replace(/\s+/g, ' ').trim().slice(0, 400)
+        }))
+      if (out.length) return out
+    } catch {
+      /* tenta o próximo */
+    }
+  }
+  return null
 }

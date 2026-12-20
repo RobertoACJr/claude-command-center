@@ -1080,7 +1080,7 @@ export interface Demand {
 /** O que a IA está fazendo agora numa demanda */
 export interface DemandBusy {
   demandId: string
-  what: 'jira' | 'analysis' | 'design' | 'dev' | 'branch' | 'review' | 'plan' | 'ask' | 'contract'
+  what: 'jira' | 'analysis' | 'design' | 'dev' | 'branch' | 'review' | 'plan' | 'ask' | 'contract' | 'plancheck'
   runId?: string
 }
 
@@ -1564,6 +1564,8 @@ export interface CommandCenterApi {
   planStart(demandId: string): Promise<OpResult>
   planPause(demandId: string): Promise<OpResult>
   planRelease(demandId: string): Promise<OpResult>
+  /** A IA confere no código quais fases do plano já foram feitas (e marca) */
+  planCheck(demandId: string): Promise<OpResult>
   /** Marca uma fase como feita (fez por fora) ou volta para pendente */
   planMark(demandId: string, phaseId: string, done: boolean): Promise<OpResult>
   planPreview(demandId: string): Promise<PlanSlot[]>

@@ -79,3 +79,22 @@ test('filho é corrigido na branch da demanda: sameBranch aceita a branch com pa
   assert.equal(sameBranch('MAS-7123', 'MAS-7000'), false)
   assert.equal(sameBranch('main', 'MAS-7000'), false)
 })
+
+test('conferir fases: lê o JSON da IA e o plano entra no contexto com o status', async () => {
+  const { parsePlanCheck, planForContext } = await import('../src/main/demands')
+  const r = parsePlanCheck('Resumo.\n```json\n[{"n":1,"status":"feita","evidence":"src/a.ts"},{"n":2,"status":"parcial","evidence":"falta o teste"},{"n":3,"status":"xx"}]\n```')
+  assert.deepEqual(r?.map((x) => x.status), ['feita', 'parcial', 'pendente'])
+  assert.equal(parsePlanCheck('sem json'), null)
+  const ctx = planForContext({
+    phases: [
+      { id: 'a', title: 'Tela', detail: '', estPct: 10, tier: 'heavy', status: 'feita', summary: 'fiz a tela' },
+      { id: 'b', title: 'API', detail: '', estPct: 10, tier: 'heavy', status: 'pendente' }
+    ],
+    mode: 'manual',
+    running: false,
+    createdAt: 0
+  } as any)
+  assert.match(ctx, /1 de 2 fase/)
+  assert.match(ctx, /\[FEITA\] Tela — fiz a tela/)
+  assert.match(ctx, /\[a fazer\] API/)
+})

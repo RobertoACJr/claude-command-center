@@ -18,6 +18,7 @@ import { ChatTab } from './demand/ChatTab'
 import { WorkingBar } from './demand/WorkingBar'
 import { ShareBox } from './demand/boxes'
 import { planningMarkdown } from '@shared/planning'
+import { SummaryTab } from './demand/SummaryTab'
 import { ContractTab } from './demand/ContractTab'
 import { ClaudeSessionsList } from './ClaudeSessions'
 import { DevTab } from './demand/DevTab'
@@ -82,7 +83,8 @@ export function DemandModal({
     if (lastId.current !== demand.id) {
       lastId.current = demand.id
       setDraft(demand)
-      setTab(demand.analysis || !isNew ? (demand.analysis ? 'analise' : 'contexto') : 'contexto')
+      // Demanda já em andamento abre no Resumo (progresso); nova ou só com o card abre no contexto
+      setTab(isNew ? 'contexto' : demand.plan?.phases.length || demand.devLog?.length ? 'resumo' : demand.analysis ? 'analise' : 'contexto')
       setResult(null)
       setMsg('')
       setEditDesign(false)
@@ -179,12 +181,15 @@ export function DemandModal({
         branch: 'Mexendo no git…',
         review: 'Revisando o código…',
         plan: 'Dividindo em fases…',
+        plancheck: 'Conferindo no código o que já foi feito…',
         ask: 'Respondendo sua pergunta…',
         contract: `${AI_LABEL[d.ai]} montando o contrato de API…`
       }[busy.what]
     : ''
 
+  const planDone = d.plan?.phases.filter((p) => p.status === 'feita' || p.status === 'aguardando').length ?? 0
   const tabs: Array<[Tab, string]> = [
+    ...(!isNew ? [['resumo', d.plan?.phases.length ? `Resumo (${planDone}/${d.plan.phases.length})` : 'Resumo'] as [Tab, string]] : []),
     ['contexto', 'Card e contexto'],
     ['analise', 'Análise e estimativa'],
     ['desenho', 'Desenho'],
@@ -384,6 +389,8 @@ export function DemandModal({
           <PrCommentsBox d={d} working={working} onResult={setResult} />
         </>
       )}
+
+      {!isNew && tab === 'resumo' && <SummaryTab d={d} busy={busy} working={working} act={act} setTab={setTab} />}
 
       {!isNew && tab === 'contrato' && <ContractTab d={d} change={change} act={act} working={working} busy={busy} setResult={setResult} />}
 
