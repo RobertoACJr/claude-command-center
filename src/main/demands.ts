@@ -2481,7 +2481,7 @@ ${q}`
 
 /** Pede para a IA conferir no código cada fase do plano */
 export function planCheckPrompt(ctx: string, d: Demand): string {
-  const list = (d.plan?.phases ?? []).map((p, i) => `${i + 1}. ${p.title}\n${p.detail ? p.detail.slice(0, 1500) : ''}`).join('\n\n')
+  const list = (d.plan?.phases ?? []).map((p, i) => `${i + 1}. ${p.title}\n${p.prompt ? p.prompt.slice(0, 1500) : ''}`).join('\n\n')
   return `${ctx}
 
 ---

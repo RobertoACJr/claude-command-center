@@ -87,8 +87,8 @@ test('conferir fases: lê o JSON da IA e o plano entra no contexto com o status'
   assert.equal(parsePlanCheck('sem json'), null)
   const ctx = planForContext({
     phases: [
-      { id: 'a', title: 'Tela', detail: '', estPct: 10, tier: 'heavy', status: 'feita', summary: 'fiz a tela' },
-      { id: 'b', title: 'API', detail: '', estPct: 10, tier: 'heavy', status: 'pendente' }
+      { id: 'a', title: 'Tela', prompt: '', estPct: 10, tier: 'heavy', status: 'feita', summary: 'fiz a tela' },
+      { id: 'b', title: 'API', prompt: '', estPct: 10, tier: 'heavy', status: 'pendente' }
     ],
     mode: 'manual',
     running: false,

@@ -1,10 +1,11 @@
+import type { ReactNode } from 'react'
 import { CheckCircle2, Circle, CircleDashed, Clock, Layers, Loader2, ScanSearch, XCircle } from 'lucide-react'
 import type { Demand, DemandBusy, OpResult, PlanPhase } from '@shared/types'
 import { Button } from '../ui'
 import { cn } from '../../lib/utils'
 import { Collapse, Md, realDays, statusInfo, type Tab } from './shared'
 
-const PH: Record<PlanPhase['status'], { label: string; icon: JSX.Element; cls: string }> = {
+const PH: Record<PlanPhase['status'], { label: string; icon: ReactNode; cls: string }> = {
   pendente: { label: 'a fazer', icon: <Circle size={13} />, cls: 'text-zinc-500' },
   agendada: { label: 'na fila', icon: <Clock size={13} />, cls: 'text-sky-300' },
   rodando: { label: 'em andamento', icon: <Loader2 size={13} className="animate-spin" />, cls: 'text-purple' },
