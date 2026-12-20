@@ -241,6 +241,7 @@ function normalize(raw: unknown): AppConfig {
     watcher: {
       enabled: bool(w?.enabled, d.watcher.enabled),
       autoWhenOff: bool(w?.autoWhenOff, d.watcher.autoWhenOff),
+      awayOff: w?.awayOff === true,
       intervalMin: num(w?.intervalMin, 3, 1, 120),
       focus: str(w?.focus),
       model: str(w?.model).trim(),
@@ -487,7 +488,11 @@ class ConfigStore {
 
   setStatus(status: AppConfig['status']): AppConfig {
     return this.update((d) => {
-      if (d.status !== status) d.statusSince = Date.now()
+      // Voltou (ou saiu de novo): o "desliguei durante o Ausente" vale só para aquele Ausente
+      if (d.status !== status) {
+        d.statusSince = Date.now()
+        d.watcher.awayOff = false
+      }
       d.status = status
     })
   }
@@ -628,6 +633,8 @@ class ConfigStore {
   setWatcherEnabled(enabled: boolean): AppConfig {
     return this.update((d) => {
       d.watcher.enabled = enabled
+      // Desligar no Ausente com "ligar junto" vale até você voltar; ligar tira a trava
+      d.watcher.awayOff = !enabled && d.status === 'off' && d.watcher.autoWhenOff
     })
   }
 

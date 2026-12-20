@@ -476,6 +476,8 @@ export interface WatcherConfig {
   important: string
   /** Ferramentas de LEITURA a mais do MCP do Chat que você liberou (nomes que o servidor usa) */
   extraReadTools: string[]
+  /** Você desligou o Vigia durante este Ausente: não religa sozinho até você voltar */
+  awayOff?: boolean
   /** Atalhos do jeito que o time fala (ex: "beta hub" = projeto hubvendas-web, ambiente beta) */
   shortcuts: WatcherShortcut[]
   /** Nome da branch quando o pedido só cita o card ('{{card}}' = o próprio código; vazio = não deduz) */

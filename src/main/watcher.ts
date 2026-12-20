@@ -53,7 +53,7 @@ export class Watcher {
   /** Chamado a cada mudança de config */
   evaluate(cfg: AppConfig): void {
     const w = cfg.watcher
-    const wants = w.enabled || (w.autoWhenOff && cfg.status === 'off')
+    const wants = w.enabled || (w.autoWhenOff && cfg.status === 'off' && !w.awayOff)
     const why = w.enabled ? 'Ligado manualmente' : 'Ligado automaticamente (status OFF)'
 
     const blocked = wants ? blockedReason(cfg) : null

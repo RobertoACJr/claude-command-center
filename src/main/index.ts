@@ -680,8 +680,8 @@ async function vigiaSet(on: boolean): Promise<string> {
   store.setWatcherEnabled(on)
   await new Promise((r) => setTimeout(r, 300))
   if (!on) {
-    return store.get().status === 'off' && store.get().watcher.autoWhenOff
-      ? '⏹ Vigia desligado manualmente, mas continua rodando sozinho porque você está Ausente (opção "ligar no Ausente").'
+    return store.get().watcher.awayOff
+      ? '⏹ Vigia <b>desligado</b> até você voltar (no próximo Ausente ele liga sozinho de novo).'
       : '⏹ Vigia <b>desligado</b>.'
   }
   const st = watcher.getState()
@@ -774,7 +774,7 @@ const bot = new TelegramBot({
       case 'vigia': {
         // /vigia liga (se estiver desligado) ou mostra o estado; /vigia on|off|agora faz direto
         const a = args.trim().toLowerCase()
-        const enabled = cfg.watcher.enabled
+        const enabled = watcher.getState().phase !== 'off'
         if (['off', 'desligar', 'desliga', 'parar'].includes(a)) {
           await say(await vigiaSet(false))
         } else if (['agora', 'now', 'olhar'].includes(a)) {
@@ -928,7 +928,7 @@ const tray = new AppTray(trayIcon, {
     if (remote.activeCount() > 0) showWindow('go-online')
     else setPresence('on', false)
   },
-  toggleWatcher: () => store.setWatcherEnabled(!store.get().watcher.enabled),
+  toggleWatcher: () => store.setWatcherEnabled(watcher.getState().phase === 'off'),
   quit: () => {
     if (!confirmQuit('fechar')) return
     quitting = true

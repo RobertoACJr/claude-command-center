@@ -738,7 +738,8 @@ export default function App() {
             showToast('O Vigia precisa do Google Chat configurado. Abri o guia para você.')
             return openSettings('setup', 'gchat')
           }
-          setConfig(await window.api.setWatcherEnabled(!config.watcher.enabled))
+          // Ligado sozinho pelo Ausente também desliga (fica desligado até você voltar)
+          setConfig(await window.api.setWatcherEnabled(watcher.phase === 'off'))
         }}
         onOpenSettings={() => openSettings()}
         onGo={goTo}
