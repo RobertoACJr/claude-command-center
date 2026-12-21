@@ -32,8 +32,9 @@ function hasCommand(cmd: string): boolean {
 }
 
 async function remove(name: string) {
-  // Ignora "não existe"
+  // Ignora "não existe" (tira dos dois escopos: o Chat oficial agora fica só no "local" da pasta pessoal)
   await runClaudeCapture(['mcp', 'remove', name, '-s', 'user'], { cwd: cwd(), timeoutMs: 30_000 })
+  await runClaudeCapture(['mcp', 'remove', name, '-s', 'local'], { cwd: cwd(), timeoutMs: 30_000 })
 }
 
 async function addJson(name: string, json: Record<string, unknown>): Promise<OpResult> {
@@ -104,7 +105,11 @@ export async function applyIntegration(id: IntegrationId, cfg: AppConfig): Promi
     return addJson(name, json as Record<string, unknown>)
   }
 
-  // Oficial (OAuth): client id na linha de comando (não é segredo), client secret por variável de ambiente
+  // Oficial (OAuth): client id na linha de comando (não é segredo), client secret por variável de ambiente.
+  // Escopo "local" da pasta pessoal (onde o Vigia, o Responder, o Testar e o login rodam): assim os
+  // Claude que você abre nos projetos (terminal, VS Code) não carregam o ccc-gchat. Eles não têm o
+  // Client Secret (o Claude Code perde o guardado), tentavam renovar o login, falhavam e derrubavam
+  // a autenticação de todo mundo ("needs authentication" toda hora).
   const clientSecret = secrets.get('gchat.clientSecret')
   if (!g.clientId || !clientSecret) return { ok: false, message: 'Informe Client ID e Client Secret do OAuth.' }
   const r = await runClaudeCapture(
@@ -114,7 +119,7 @@ export async function applyIntegration(id: IntegrationId, cfg: AppConfig): Promi
       '--transport',
       'http',
       '-s',
-      'user',
+      'local',
       '--client-id',
       g.clientId,
       '--callback-port',
@@ -137,7 +142,7 @@ export async function applyIntegration(id: IntegrationId, cfg: AppConfig): Promi
 }
 
 export async function integrationStatus(id: IntegrationId): Promise<OpResult> {
-  const r = await runClaudeCapture(['mcp', 'get', MCP_NAMES[id]], { cwd: cwd(), timeoutMs: 45_000 })
+  const r = await runClaudeCapture(['mcp', 'get', MCP_NAMES[id]], { cwd: cwd(), timeoutMs: 45_000, env: id === 'gchat' ? gchatSecretEnv() : undefined })
   return { ok: r.code === 0, message: summarize(r) }
 }
 

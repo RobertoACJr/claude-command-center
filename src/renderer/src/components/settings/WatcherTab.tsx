@@ -14,6 +14,7 @@ export function WatcherTab({ config, watcher, save }: { config: AppConfig; watch
   const [latestBusy, setLatestBusy] = useState(false)
   const [latestMsg, setLatestMsg] = useState('')
   const [w, setW] = useState(config.watcher)
+  const [dmText, setDmText] = useState((config.watcher.dmPeople ?? []).join('\n'))
   const [saved, setSaved] = useState(false)
   const ais = useAis()
   useEffect(() => setW(config.watcher), [config.watcher])
@@ -31,6 +32,7 @@ export function WatcherTab({ config, watcher, save }: { config: AppConfig; watch
         myName: w.myName,
         important: w.important,
         shortcuts: w.shortcuts.filter((s) => s.phrase.trim()),
+        dmPeople: w.dmPeople,
         cardBranch: w.cardBranch
       }
     })
@@ -121,6 +123,20 @@ export function WatcherTab({ config, watcher, save }: { config: AppConfig; watch
           hint="Separados por vírgula. O que vier deles aparece com ⭐, avisa sempre e pode ligar para você (aba Telegram → Ligação)."
         >
           <input className={inputCls + ' text-xs'} value={w.important} onChange={(e) => setW({ ...w, important: e.target.value })} placeholder="ex: Fulano da Silva, Gerência, Deploys Produção" />
+        </Field>
+        <Field
+          label="Pessoas para olhar as DMs"
+          hint="E-mails de quem costuma te pedir coisas no privado (um por linha). O Vigia sempre confere a conversa direta com elas, mesmo se a busca geral não trouxer."
+        >
+          <textarea
+            className={inputCls + ' min-h-14 py-1.5 font-mono text-xs'}
+            value={dmText}
+            onChange={(e) => {
+              setDmText(e.target.value)
+              setW({ ...w, dmPeople: e.target.value.split(/[\s,;]+/).map((x) => x.trim()).filter((x) => x.includes('@')) })
+            }}
+            placeholder={'kaique@empresa.com\nhumberto@empresa.com'}
+          />
         </Field>
         <Field
           label="Atalhos do time"

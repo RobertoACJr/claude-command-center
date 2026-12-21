@@ -214,7 +214,7 @@ export class Watcher {
       notes = typeof payload.notes === 'string' ? payload.notes.replace(/\s+/g, ' ').trim().slice(0, 400) : ''
       // A IA não viu o servidor do Chat: confere o estado dele no Claude e anexa (para saber se é login, servidor fora…)
       if (!scanned.length && /(nenhuma ferramenta|não (est[áa]|há) dispon|not available|no tools|sem acesso)/i.test(notes) && provider !== 'gemini') {
-        const st = await runClaudeCapture(['mcp', 'get', MCP_NAMES.gchat], { cwd: homedir(), timeoutMs: 30_000 }).catch(() => null)
+        const st = await runClaudeCapture(['mcp', 'get', MCP_NAMES.gchat], { cwd: homedir(), timeoutMs: 30_000, env: gchatSecretEnv() }).catch(() => null)
         const out = st ? (st.stdout + ' ' + st.stderr).replace(/\s+/g, ' ').trim() : ''
         const status = out.match(/Status:\s*([^·]+?)(?:\s{2,}|Type:|Command:|URL:|$)/i)?.[1]?.trim() || out.slice(0, 200)
         if (status) notes += ` · Estado do ${MCP_NAMES.gchat} no Claude: ${status}`
@@ -440,7 +440,19 @@ export function buildPrompt(cfg: AppConfig, now: number, sinceArg?: number, resc
     latest
       ? 'ATENÇÃO: o dev pediu SÓ O PEDIDO MAIS RECENTE. Leia as mensagens mais novas primeiro e devolva em "requests" no máximo 1 item: o pedido de deploy (ou pergunta) mais recente, mesmo que já tenha sido visto antes.'
       : '',
-    'Leia também as conversas diretas (DMs), não só os espaços. Se não conseguir listar ou ler alguma conversa, diga em "notes".',
+    'Leia também as conversas diretas (DMs) e os grupos, não só os espaços. Se não conseguir listar ou ler alguma conversa, diga em "notes".',
+    cfg.integrations.gchat.mode === 'official'
+      ? [
+          'Como ler com o servidor oficial do Google Chat:',
+          '1) Comece por search_messages SEM texto e SEM espaço (só o período, se a ferramenta aceitar): ela traz as mensagens recentes de TODAS as conversas, inclusive DMs e grupos. Percorra as páginas (nextPageToken) até passar do começo do período.',
+          '2) ATENÇÃO: search_conversations sem "participants" só lista espaços nomeados e NUNCA traz DMs nem grupos. Para achar a DM com alguém, chame search_conversations com participants=[e-mail da pessoa].',
+          '3) Para ler uma conversa em ordem, use list_messages com o id (spaces/…) e startTime do período.',
+          '4) Se a busca geral vier vazia, não conclua que não há nada: tente de novo sem filtro de data e filtre você mesmo pelo horário.'
+        ].join('\n')
+      : '',
+    (cfg.watcher.dmPeople ?? []).length
+      ? `Confira SEMPRE as DMs com estas pessoas (search_conversations com participants=[e-mail], depois list_messages): ${cfg.watcher.dmPeople.join(', ')}`
+      : '',
     'Em "scanned" liste TODAS as mensagens que você leu nesse período (até 40, as mais recentes), inclusive as que ignorou, com o veredito curto',
     '(ex: "pedido", "pergunta", "ignorada: conversa sem pedido", "ignorada: já respondida", "ignorada: fora do foco"). Isso serve para o dev conferir o que você viu.',
     'Responda SOMENTE com um JSON neste formato, sem texto antes ou depois e sem bloco de código:',

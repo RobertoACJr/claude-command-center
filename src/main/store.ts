@@ -74,7 +74,8 @@ function defaults(): AppConfig {
       important: '',
       extraReadTools: [],
       shortcuts: [],
-      cardBranch: '{{card}}'
+      cardBranch: '{{card}}',
+      dmPeople: []
     },
     alerts: [],
     ai: {
@@ -242,6 +243,9 @@ function normalize(raw: unknown): AppConfig {
       enabled: bool(w?.enabled, d.watcher.enabled),
       autoWhenOff: bool(w?.autoWhenOff, d.watcher.autoWhenOff),
       awayOff: w?.awayOff === true,
+      dmPeople: Array.isArray(w?.dmPeople)
+        ? (w.dmPeople as unknown[]).filter((x): x is string => typeof x === 'string' && /^[^\s@]+@[^\s@]+$/.test(x.trim())).map((x) => x.trim().toLowerCase()).slice(0, 30)
+        : [],
       intervalMin: num(w?.intervalMin, 3, 1, 120),
       focus: str(w?.focus),
       model: str(w?.model).trim(),
