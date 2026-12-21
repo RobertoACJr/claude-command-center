@@ -99,12 +99,14 @@ export function registerDemandsIpc(deps: {
     if (!p) return { ok: false, message: 'Projeto não encontrado.' }
     return shots.take(p, { demandId: req.demandId, label: String(req.label || 'manual') })
   })
-  ipcMain.handle('demands:browserTest', async (_e, id: string, o: { url?: unknown; instructions?: unknown; headed?: unknown }) => {
+  ipcMain.handle('demands:browserTest', async (_e, id: string, o: { url?: unknown; instructions?: unknown; headed?: unknown; mock?: unknown; extraMocks?: unknown }) => {
     await demands.readyRefs(String(id))
     return demands.browserTest(String(id), {
       url: typeof o?.url === 'string' ? o.url : '',
       instructions: typeof o?.instructions === 'string' ? o.instructions.slice(0, 8000) : '',
-      headed: o?.headed === true
+      headed: o?.headed === true,
+      mock: o?.mock === true,
+      extraMocks: typeof o?.extraMocks === 'string' ? o.extraMocks.slice(0, 200_000) : undefined
     })
   })
   ipcMain.handle('demands:removeBrowserTest', (_e, id: string, testId: string) => demands.removeBrowserTest(String(id), String(testId)))

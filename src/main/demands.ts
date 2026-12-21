@@ -9,6 +9,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, s
 import { writeFileAtomic } from './fsutil'
 import { join } from 'path'
 import type { BrowserTest, ChatMsg, ClaudeSessionMsg, Demand, DemandAi, DemandDoc, DevLogEntry, JiraRelated, DemandPlan, DemandBusy, DemandJira, DemandQueueCopy, DemandReview, DemandStatus, DemandTiming, DemandType, OpResult, PrComment, PrDraft, Project, RelatedBranch, ReviewAi, RunEvent, TaskTier, TestResult } from '../shared/types'
+import { mockInitScript, mocksFrom, type ApiMock } from '../shared/mockscript'
 import { spawn } from 'child_process'
 import { baseBranch, bringQueueToBranch, dirSize, fetchRemoteBranch, git, gitInfo, githubRepoOf, goToDemandBranch, linkedProjectsOf, queueAhead, remotesOf, remoteUrl, removeWorktree, updateWithBase, type DemandBranchResult } from './git'
 import { readGuides } from './guides'
@@ -87,6 +88,8 @@ export function normDemand(r: Partial<Demand>): Demand {
         ? { at: (r.paused as { at: number }).at, note: typeof (r.paused as { note?: unknown }).note === 'string' ? (r.paused as { note: string }).note.slice(0, 300) : undefined }
         : null,
     testUrl: typeof r.testUrl === 'string' ? r.testUrl.trim().slice(0, 500) : '',
+    testMocks: typeof r.testMocks === 'string' ? r.testMocks.slice(0, 200_000) : '',
+    testMock: r.testMock === true,
     browserTests: Array.isArray(r.browserTests)
       ? (r.browserTests as BrowserTest[]).filter((x) => x && typeof x.id === 'string' && Array.isArray(x.shots)).slice(-10)
       : [],
@@ -1385,7 +1388,7 @@ export class DemandManager {
    * (suas instruções, senão o "Como testar" da demanda) e tira prints de cada passo. Não mexe no
    * código (só leitura + o navegador). Os prints ficam na pasta da demanda e aparecem na aba Testar.
    */
-  browserTest(id: string, opts: { url: string; instructions: string; headed: boolean }): OpResult {
+  browserTest(id: string, opts: { url: string; instructions: string; headed: boolean; mock?: boolean; extraMocks?: string }): OpResult {
     const d = this.get(id)
     if (!d) return { ok: false, message: 'Demanda não encontrada.' }
     if (this.busy.has(id)) return { ok: false, message: 'Essa demanda já está com uma tarefa em andamento.' }
@@ -1393,15 +1396,22 @@ export class DemandManager {
     if (!p) return { ok: false, message: 'O projeto desta demanda não existe mais.' }
     const url = opts.url.trim()
     if (!/^https?:\/\//i.test(url)) return { ok: false, message: 'Informe o endereço do app (ex: http://localhost:4200).' }
+    // Sem back: a API responde com os exemplos do Contrato (+ os extras), por um script na página
+    const mk = opts.mock ? mocksFrom(d.contract, opts.extraMocks ?? '') : null
+    if (mk?.error) return { ok: false, message: mk.error }
     const testId = Date.now().toString(36)
     const dir = join(this.imagesDir(id), `browser-${testId}`)
     mkdirSync(dir, { recursive: true })
+    const mockFile = mk ? join(dir, 'mock.js') : ''
+    if (mk) writeFileSync(mockFile, mockInitScript(mk.mocks))
     // Servidor do navegador só desta execução; o perfil persiste (logins ficam salvos entre testes)
     const cfgFile = join(dir, 'mcp.json')
-    const args = ['-y', '@playwright/mcp@latest', '--output-dir', dir, '--user-data-dir', join(this.base, 'browser-test-profile'), ...(opts.headed ? [] : ['--headless'])]
+    const args = ['-y', '@playwright/mcp@latest', '--output-dir', dir, '--user-data-dir', join(this.base, 'browser-test-profile'), ...(opts.headed ? [] : ['--headless']), ...(mockFile ? ['--init-script', mockFile] : [])]
     writeFileSync(cfgFile, JSON.stringify({ mcpServers: { [BROWSER_MCP]: { command: process.platform === 'win32' ? 'npx.cmd' : 'npx', args } } }, null, 2))
     d.testUrl = url
-    d.browserTests = [...(d.browserTests ?? []), { id: testId, at: Date.now(), url, ok: null, summary: '', steps: [], shots: [] }].slice(-10)
+    d.testMock = !!opts.mock
+    if (typeof opts.extraMocks === 'string') d.testMocks = opts.extraMocks
+    d.browserTests = [...(d.browserTests ?? []), { id: testId, at: Date.now(), url, mocked: mk ? mk.mocks.length : undefined, ok: null, summary: '', steps: [], shots: [] }].slice(-10)
     this.note(d, `Teste no navegador começou: ${url}`)
     this.persist(d)
     const runId = this.runs.start({
@@ -1409,7 +1419,7 @@ export class DemandManager {
       tab: `demand:${d.id}`,
       title: `${d.key} · teste no navegador`,
       action: 'browsertest',
-      content: browserTestPrompt(demandContext(d, p, this.refs(d)), d, url, opts.instructions),
+      content: browserTestPrompt(demandContext(d, p, this.refs(d)), d, url, opts.instructions, mk?.mocks),
       cwd: p.path,
       projectId: p.id,
       origin: 'demanda',
@@ -2608,13 +2618,25 @@ export function parsePlanCheck(text: string): Array<{ n: number; status: 'feita'
 export const BROWSER_MCP = 'helice-browser'
 
 /** Pede para o Claude testar no navegador seguindo o roteiro */
-export function browserTestPrompt(ctx: string, d: Demand, url: string, instructions: string): string {
+export function browserTestPrompt(ctx: string, d: Demand, url: string, instructions: string, mocks?: ApiMock[]): string {
   const steps = instructions.trim() || (d.testChecklist?.length ? d.testChecklist.map((x) => `- ${x.text}`).join('\n') : '')
+  const mockPart = mocks
+    ? `
+## API em MOCK (sem back)
+O back não está no ar: a página já responde estas chamadas com dados de exemplo (script do Hélice antes do app):
+${mocks.length ? mocks.map((m) => `- ${m.method} ${m.path} → ${m.status}`).join('\n') : '(nenhuma ainda)'}
+Chamadas fora da lista vão para a rede e vão falhar. Se o fluxo precisar de outra (login, usuário logado, listas…),
+crie o mock na hora com browser_evaluate: window.__heliceMock.add('GET', '/api/caminho', 200, { ...dados coerentes com o desenho... })
+e recarregue a página. As chamadas com mock aparecem no console como [helice-mock]. No resumo, liste os mocks que você criou
+(em JSON, para eu guardar) e deixe claro o que foi testado com dados de mentira.
+`
+    : ''
   return `${ctx}
 
 ---
 ## Teste no navegador
 Teste esta demanda NO NAVEGADOR com as ferramentas mcp__${BROWSER_MCP}__* (Playwright). Abra ${url}.
+${mockPart}
 ${steps ? `Roteiro:\n${steps}` : 'Sem roteiro: teste o que a demanda entrega (veja o desenho/análise acima), o caminho feliz e 1 ou 2 erros comuns.'}
 
 Regras:

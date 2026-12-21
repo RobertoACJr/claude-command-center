@@ -1056,6 +1056,9 @@ export interface Demand {
   paused?: { at: number; note?: string } | null
   /** Endereço para o teste no navegador (ex: http://localhost:4200) */
   testUrl?: string
+  /** Mocks extras do teste no navegador (JSON) e se o mock está ligado */
+  testMocks?: string
+  testMock?: boolean
   /** Testes no navegador feitos pelo Claude (com prints) */
   browserTests?: BrowserTest[]
   /** Conversa da implementação (o que você mandou e o que o Claude respondeu), para ler na aba Implementação */
@@ -1316,6 +1319,8 @@ export interface BrowserTest {
   id: string
   at: number
   url: string
+  /** Rodou com a API em mock (quantos endpoints) */
+  mocked?: number
   /** null = ainda rodando ou sem resultado */
   ok: boolean | null
   summary: string
@@ -1599,7 +1604,8 @@ export interface CommandCenterApi {
   /** A IA confere no código quais fases do plano já foram feitas (e marca) */
   planCheck(demandId: string): Promise<OpResult>
   /** O Claude abre o navegador (Playwright), testa a demanda e tira prints */
-  demandBrowserTest(demandId: string, opts: { url: string; instructions: string; headed: boolean }): Promise<OpResult>
+  /** mock: responde a API com os exemplos do Contrato (+ extraMocks em JSON), sem precisar do back */
+  demandBrowserTest(demandId: string, opts: { url: string; instructions: string; headed: boolean; mock?: boolean; extraMocks?: string }): Promise<OpResult>
   demandRemoveBrowserTest(demandId: string, testId: string): Promise<OpResult>
   /** Marca uma fase como feita (fez por fora) ou volta para pendente */
   planMark(demandId: string, phaseId: string, done: boolean): Promise<OpResult>
