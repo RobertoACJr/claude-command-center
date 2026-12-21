@@ -457,9 +457,9 @@ function demandsDoneNotice(e: RunEvent, busy: DemandBusy | undefined): void {
   if (e.type !== 'exit' || !e.tab.startsWith('demand:') || e.killed) return
   const d = demands.get(e.tab.slice('demand:'.length))
   if (!d || !busy) return
-  const what = { analysis: 'análise pronta', design: 'desenho pronto para revisar', dev: 'o Claude respondeu', review: 'revisão pronta', contract: 'contrato de API pronto', plan: 'plano por fases pronto', plancheck: 'conferi as fases do plano' }[busy.what as 'analysis']
+  const what = { analysis: 'análise pronta', design: 'desenho pronto para revisar', dev: 'o Claude respondeu', review: 'revisão pronta', contract: 'contrato de API pronto', plan: 'plano por fases pronto', plancheck: 'conferi as fases do plano', browsertest: 'teste no navegador terminou' }[busy.what as 'analysis']
   if (!what) return
-  const tab = { analysis: 'analise', design: 'desenho', dev: 'dev', review: 'revisao', contract: 'contrato', plan: 'desenho', plancheck: 'resumo' }[busy.what as 'analysis']
+  const tab = { analysis: 'analise', design: 'desenho', dev: 'dev', review: 'revisao', contract: 'contrato', plan: 'desenho', plancheck: 'resumo', browsertest: 'testar' }[busy.what as 'analysis']
   // Corpo: o começo da resposta (a íntegra fica na aba da demanda, onde o aviso abre)
   const last = busy.what === 'dev' ? (d.devLog?.at(-1)?.text ?? '') : ''
   const body = last ? last.replace(/[#*`>|_-]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 160) : d.title || d.jira?.summary || ''
@@ -565,6 +565,7 @@ runs.setAccountProvider((req) => {
 runs.setClaudeArgsProvider((runId, req) => {
   const cfg = store.get()
   const args = approvals.claudeArgs(runId, req, cfg)
+  for (const c of req.mcpConfigs ?? []) args.push('--mcp-config', c)
   // Guias do projeto (ex: docs/STYLE_GUIDE.md): o Claude lê e segue em tudo que fizer ali
   const g = guidesInstruction(cfg.projects.find((p) => p.id === req.projectId))
   if (g) args.push('--append-system-prompt', g)

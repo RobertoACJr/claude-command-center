@@ -271,7 +271,7 @@ export class ApprovalServer {
     if (req.readOnly) {
       // GitHub no modo só leitura do app: o servidor inteiro só lê, então libera todo ele
       const gh = cfg.integrations?.github?.enabled && cfg.integrations.github.readOnly ? ['mcp__ccc-github'] : []
-      const args = ['--allowedTools', [...READONLY_TOOLS, ...gh].join(',')]
+      const args = ['--allowedTools', [...READONLY_TOOLS, ...gh, ...(req.extraAllowedTools ?? [])].join(',')]
       // Ferramenta de aprovação em modo silencioso: só responde "pode" para ler artefato/doc do
       // claude.ai (que ignora o --allowedTools); todo o resto que pedir permissão é negado sem perguntar
       if (this.server) args.push(...this.approvalArgs(runId, req, cfg, true))

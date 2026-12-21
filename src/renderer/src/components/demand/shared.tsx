@@ -268,7 +268,7 @@ export function Collapse({
 
 const ALIGN = { l: 'text-left', c: 'text-center', r: 'text-right' } as const
 
-export type Tab = 'resumo' | 'contexto' | 'analise' | 'desenho' | 'contrato' | 'dev' | 'revisao' | 'conversa' | 'telas' | 'linha'
+export type Tab = 'resumo' | 'contexto' | 'analise' | 'desenho' | 'contrato' | 'dev' | 'testar' | 'revisao' | 'conversa' | 'telas' | 'linha'
 
 export const areaCls =
   'w-full rounded-lg border border-line bg-bg px-3 py-2 text-xs text-zinc-200 outline-none placeholder:text-zinc-600 focus:border-violet/60'

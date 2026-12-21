@@ -5,10 +5,10 @@ import { trackingMarkdown } from '../shared/planning'
 import { checkoutRelated, relatedSnapshot, relatedStatus, removeSnapshot } from './refsnap'
 import { accuracyByType } from '../shared/estimates'
 export { mergeChecklist, testItems } from '../shared/checklist'
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'fs'
 import { writeFileAtomic } from './fsutil'
 import { join } from 'path'
-import type { ChatMsg, ClaudeSessionMsg, Demand, DemandAi, DemandDoc, DevLogEntry, JiraRelated, DemandPlan, DemandBusy, DemandJira, DemandQueueCopy, DemandReview, DemandStatus, DemandTiming, DemandType, OpResult, PrComment, PrDraft, Project, RelatedBranch, ReviewAi, RunEvent, TaskTier, TestResult } from '../shared/types'
+import type { BrowserTest, ChatMsg, ClaudeSessionMsg, Demand, DemandAi, DemandDoc, DevLogEntry, JiraRelated, DemandPlan, DemandBusy, DemandJira, DemandQueueCopy, DemandReview, DemandStatus, DemandTiming, DemandType, OpResult, PrComment, PrDraft, Project, RelatedBranch, ReviewAi, RunEvent, TaskTier, TestResult } from '../shared/types'
 import { spawn } from 'child_process'
 import { baseBranch, bringQueueToBranch, dirSize, fetchRemoteBranch, git, gitInfo, githubRepoOf, goToDemandBranch, linkedProjectsOf, queueAhead, remotesOf, remoteUrl, removeWorktree, updateWithBase, type DemandBranchResult } from './git'
 import { readGuides } from './guides'
@@ -80,6 +80,10 @@ export function normDemand(r: Partial<Demand>): Demand {
         ? { gistId: String(r.share.gistId), url: String(r.share.url ?? ''), auto: r.share.auto !== false, at: Number(r.share.at) || 0 }
         : null,
     contract: normContract(r.contract),
+    testUrl: typeof r.testUrl === 'string' ? r.testUrl.trim().slice(0, 500) : '',
+    browserTests: Array.isArray(r.browserTests)
+      ? (r.browserTests as BrowserTest[]).filter((x) => x && typeof x.id === 'string' && Array.isArray(x.shots)).slice(-10)
+      : [],
     lastTest: r.lastTest && typeof r.lastTest === 'object' && typeof (r.lastTest as TestResult).ok === 'boolean' ? (r.lastTest as TestResult) : null,
     designPrev: prevOf(r.designPrev),
     images: Array.isArray(r.images) ? r.images.filter((x) => typeof x === 'string').slice(0, 20) : [],
@@ -836,7 +840,9 @@ export class DemandManager {
     string,
     {
       demandId: string
-      what: 'analysis' | 'design' | 'dev' | 'review' | 'review1' | 'plan' | 'ask' | 'chat' | 'contract' | 'plancheck'
+      what: 'analysis' | 'design' | 'dev' | 'review' | 'review1' | 'plan' | 'ask' | 'chat' | 'contract' | 'plancheck' | 'browsertest'
+      /** Teste no navegador: qual e onde ficam os prints */
+      browser?: { testId: string; dir: string }
       /** Pergunta feita (what = ask) */
       question?: string
       text: string[]
@@ -1057,6 +1063,7 @@ export class DemandManager {
       d.plan = old.plan
       d.prReview = old.prReview
       d.lastTest = old.lastTest
+      d.browserTests = old.browserTests
       d.share = old.share
       d.chat = old.chat
       d.devLog = old.devLog
@@ -1362,6 +1369,60 @@ export class DemandManager {
     this.running.set(runId, { demandId: id, what: 'plancheck', text: [] })
     this.setBusy(id, { demandId: id, what: 'plancheck', runId })
     return { ok: true, message: 'Conferindo no código o que já foi feito…' }
+  }
+
+  /**
+   * Teste no navegador: o Claude abre o app (Playwright, via npx @playwright/mcp), segue o roteiro
+   * (suas instruções, senão o "Como testar" da demanda) e tira prints de cada passo. Não mexe no
+   * código (só leitura + o navegador). Os prints ficam na pasta da demanda e aparecem na aba Testar.
+   */
+  browserTest(id: string, opts: { url: string; instructions: string; headed: boolean }): OpResult {
+    const d = this.get(id)
+    if (!d) return { ok: false, message: 'Demanda não encontrada.' }
+    if (this.busy.has(id)) return { ok: false, message: 'Essa demanda já está com uma tarefa em andamento.' }
+    const p = this.projectOf(d)
+    if (!p) return { ok: false, message: 'O projeto desta demanda não existe mais.' }
+    const url = opts.url.trim()
+    if (!/^https?:\/\//i.test(url)) return { ok: false, message: 'Informe o endereço do app (ex: http://localhost:4200).' }
+    const testId = Date.now().toString(36)
+    const dir = join(this.imagesDir(id), `browser-${testId}`)
+    mkdirSync(dir, { recursive: true })
+    // Servidor do navegador só desta execução; o perfil persiste (logins ficam salvos entre testes)
+    const cfgFile = join(dir, 'mcp.json')
+    const args = ['-y', '@playwright/mcp@latest', '--output-dir', dir, '--user-data-dir', join(this.base, 'browser-test-profile'), ...(opts.headed ? [] : ['--headless'])]
+    writeFileSync(cfgFile, JSON.stringify({ mcpServers: { [BROWSER_MCP]: { command: process.platform === 'win32' ? 'npx.cmd' : 'npx', args } } }, null, 2))
+    d.testUrl = url
+    d.browserTests = [...(d.browserTests ?? []), { id: testId, at: Date.now(), url, ok: null, summary: '', steps: [], shots: [] }].slice(-10)
+    this.note(d, `Teste no navegador começou: ${url}`)
+    this.persist(d)
+    const runId = this.runs.start({
+      kind: 'claude',
+      tab: `demand:${d.id}`,
+      title: `${d.key} · teste no navegador`,
+      action: 'browsertest',
+      content: browserTestPrompt(demandContext(d, p, this.refs(d)), d, url, opts.instructions),
+      cwd: p.path,
+      projectId: p.id,
+      origin: 'demanda',
+      readOnly: true,
+      tier: 'heavy',
+      mcpConfigs: [cfgFile],
+      extraAllowedTools: [`mcp__${BROWSER_MCP}`],
+      addDirs: [...this.extraDirs(d), dir]
+    })
+    this.running.set(runId, { demandId: id, what: 'browsertest', text: [], browser: { testId, dir } })
+    this.setBusy(id, { demandId: id, what: 'browsertest', runId })
+    return { ok: true, message: opts.headed ? 'Abrindo o navegador para testar…' : 'Testando no navegador (sem janela)…' }
+  }
+
+  removeBrowserTest(id: string, testId: string): OpResult {
+    const d = this.get(id)
+    const t = d?.browserTests?.find((x) => x.id === testId)
+    if (!d || !t) return { ok: false, message: 'Teste não encontrado.' }
+    d.browserTests = d.browserTests!.filter((x) => x.id !== testId)
+    rmSync(join(this.imagesDir(id), `browser-${testId}`), { recursive: true, force: true })
+    this.persist(d)
+    return { ok: true, message: 'Teste removido.' }
   }
 
   /** Grava o plano por fases (vem do PlanRunner) */
@@ -2414,6 +2475,17 @@ ${q}`
       }
       return
     }
+    if (r.what === 'browsertest' && r.browser) {
+      const shots = listShots(r.browser.dir)
+      const res = ok ? parseBrowserTest(extractResult(text)) : null
+      const summary = res?.summary || (ok ? extractResult(text).replace(/```[\s\S]*?```/g, '').trim().slice(0, 2000) : e.killed ? 'Interrompido.' : 'O teste não terminou (veja a aba da demanda nos terminais).')
+      d.browserTests = (d.browserTests ?? []).map((t) =>
+        t.id === r.browser!.testId ? { ...t, ok: res ? res.ok : ok ? null : false, summary, steps: res?.steps ?? [], shots } : t
+      )
+      this.note(d, `Teste no navegador: ${res ? (res.ok ? 'passou' : 'achou problema') : ok ? 'terminou' : 'falhou'} · ${shots.length} print(s)`)
+      this.persist(d)
+      return
+    }
     if (r.what === 'plancheck') {
       const res = ok ? parsePlanCheck(extractResult(text)) : null
       if (res && d.plan) {
@@ -2521,4 +2593,79 @@ export function parsePlanCheck(text: string): Array<{ n: number; status: 'feita'
     }
   }
   return null
+}
+
+/** Nome do servidor do navegador do teste (ferramentas mcp__helice-browser__*) */
+export const BROWSER_MCP = 'helice-browser'
+
+/** Pede para o Claude testar no navegador seguindo o roteiro */
+export function browserTestPrompt(ctx: string, d: Demand, url: string, instructions: string): string {
+  const steps = instructions.trim() || (d.testChecklist?.length ? d.testChecklist.map((x) => `- ${x.text}`).join('\n') : '')
+  return `${ctx}
+
+---
+## Teste no navegador
+Teste esta demanda NO NAVEGADOR com as ferramentas mcp__${BROWSER_MCP}__* (Playwright). Abra ${url}.
+${steps ? `Roteiro:\n${steps}` : 'Sem roteiro: teste o que a demanda entrega (veja o desenho/análise acima), o caminho feliz e 1 ou 2 erros comuns.'}
+
+Regras:
+- NÃO altere código nem arquivos do projeto: só use o navegador e leia o código se precisar entender algo.
+- Tire um print (browser_take_screenshot) a cada passo importante, com nome descritivo e numerado (ex: 01-tela-inicial.png, 02-salvar-ok.png).
+- Se precisar de login e ele não estiver salvo, pare e diga isso (não invente senha).
+- Não faça ações irreversíveis em dados reais (apagar, pagar, enviar para clientes); se o roteiro pedir, pare e avise.
+- Se algo falhar, registre o que esperava, o que aconteceu e tire print do erro (inclusive mensagens do console, se ajudar).
+
+No fim, um resumo curto e um bloco \`\`\`json assim:
+\`\`\`json
+{"ok": true, "summary": "o que funcionou e o que não", "steps": [{"step": "abrir a tela X", "ok": true, "note": ""}]}
+\`\`\``
+}
+
+export function parseBrowserTest(text: string): { ok: boolean; summary: string; steps: Array<{ step: string; ok: boolean; note?: string }> } | null {
+  const blocks = [...text.matchAll(/```(?:json)?\s*([\s\S]*?)```/g)].map((m) => m[1]).reverse()
+  for (const raw of blocks) {
+    const i = raw.indexOf('{')
+    const j = raw.lastIndexOf('}')
+    if (i < 0 || j <= i) continue
+    try {
+      const o = JSON.parse(raw.slice(i, j + 1))
+      if (!o || typeof o !== 'object' || typeof o.ok !== 'boolean') continue
+      const steps = Array.isArray(o.steps)
+        ? o.steps
+            .filter((x: unknown) => x && typeof (x as { step?: unknown }).step === 'string')
+            .slice(0, 40)
+            .map((x: { step: string; ok?: unknown; note?: unknown }) => ({ step: x.step.slice(0, 300), ok: x.ok !== false, note: typeof x.note === 'string' ? x.note.slice(0, 500) : undefined }))
+        : []
+      return { ok: o.ok, summary: typeof o.summary === 'string' ? o.summary.slice(0, 3000) : '', steps }
+    } catch {
+      /* tenta o próximo */
+    }
+  }
+  return null
+}
+
+/** Prints que o navegador salvou (png/jpg), em ordem de nome (os passos vêm numerados) */
+export function listShots(dir: string): string[] {
+  const out: string[] = []
+  const walk = (p: string, depth: number) => {
+    let names: string[] = []
+    try {
+      names = readdirSync(p)
+    } catch {
+      return
+    }
+    for (const n of names) {
+      const f = join(p, n)
+      if (/\.(png|jpe?g)$/i.test(n)) out.push(f)
+      else if (depth < 2) {
+        try {
+          if (statSync(f).isDirectory()) walk(f, depth + 1)
+        } catch {
+          /* ignora */
+        }
+      }
+    }
+  }
+  walk(dir, 0)
+  return out.sort((a, b) => a.localeCompare(b)).slice(0, 40)
 }

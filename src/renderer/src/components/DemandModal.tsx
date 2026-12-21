@@ -19,6 +19,7 @@ import { WorkingBar } from './demand/WorkingBar'
 import { ShareBox } from './demand/boxes'
 import { planningMarkdown } from '@shared/planning'
 import { SummaryTab } from './demand/SummaryTab'
+import { TestTab } from './demand/TestTab'
 import { ContractTab } from './demand/ContractTab'
 import { ClaudeSessionsList } from './ClaudeSessions'
 import { DevTab } from './demand/DevTab'
@@ -182,6 +183,7 @@ export function DemandModal({
         review: 'Revisando o código…',
         plan: 'Dividindo em fases…',
         plancheck: 'Conferindo no código o que já foi feito…',
+        browsertest: 'Testando no navegador…',
         ask: 'Respondendo sua pergunta…',
         contract: `${AI_LABEL[d.ai]} montando o contrato de API…`
       }[busy.what]
@@ -195,6 +197,7 @@ export function DemandModal({
     ['desenho', 'Desenho'],
     ['contrato', d.contract?.endpoints.length ? `Contrato de API (${d.contract.endpoints.length})` : 'Contrato de API'],
     ['dev', 'Implementação'],
+    ['testar', d.browserTests?.length ? `Testar (${d.browserTests.length})` : 'Testar'],
     ['revisao', 'Revisão'],
     ['conversa', d.chatPending ? 'Conversa •' : (d.chat?.length ?? 0) ? `Conversa (${Math.ceil((d.chat?.length ?? 0) / 2)})` : 'Conversa'],
     ...(project && project.kind !== 'outro'
@@ -378,6 +381,8 @@ export function DemandModal({
       {!isNew && tab === 'dev' && (
         <DevTab {...tabProps} />
       )}
+
+      {!isNew && tab === 'testar' && <TestTab {...tabProps} />}
 
       {!isNew && tab === 'dev' && project && <LearnBox projectId={project.id} memoryFile={project.memoryFile} suggestion={looksLikeRule(lastSent) ? lastSent : ''} onResult={setResult} />}
 

@@ -9,7 +9,7 @@ import { DemandWorkBar } from '../Worklog'
 import { Button, Modal } from '../ui'
 
 import { AI_LABEL, DEMAND_STATUS, Md, areaCls, days, fmtBytes, inputCls, newDemand, realDays, statusInfo, REVIEW_LABEL, type Tab } from './shared'
-import { AiRow, DemandImages, DoubtsBox, LearnBox, PrBox, PrCommentsBox, QueueCopyBox, TestChecklistBox, TestsBox, DevThread } from './boxes'
+import { AiRow, DemandImages, DoubtsBox, LearnBox, PrBox, PrCommentsBox, QueueCopyBox, DevThread } from './boxes'
 import { ReviewTab } from './ReviewTab'
 
 // Quem importa daqui continua funcionando
@@ -126,8 +126,9 @@ export function DevTab(props: DemandTabProps) {
 
           <QueueCopyBox d={d} working={working} onResult={setResult} onGitChanged={onGitChanged} />
 
-          <TestsBox d={d} project={projects.find((p) => p.id === d.projectId)} working={working} act={act} onResult={setResult} />
-          <TestChecklistBox d={d} change={change} />
+          <button type="button" className="cursor-pointer text-xs text-purple hover:underline" onClick={() => setTab('testar')}>
+            Testes (comando, navegador com prints e "Como testar") estão na aba Testar →
+          </button>
 
           <div className="space-y-2 rounded-xl border border-line bg-bg/50 p-3">
             <div className="flex items-center justify-between">

@@ -591,7 +591,7 @@ export interface AiConfig {
 }
 
 /** Ações do app que chamam o Claude, cada uma pode ter o seu modelo */
-export type AiAction = 'analysis' | 'design' | 'plan' | 'implement' | 'chat' | 'review' | 'contract' | 'watcher' | 'reply' | 'commit' | 'console'
+export type AiAction = 'analysis' | 'design' | 'plan' | 'implement' | 'chat' | 'review' | 'contract' | 'browsertest' | 'watcher' | 'reply' | 'commit' | 'console'
 export interface ActionModel {
   model: ClaudeModel
   effort: ClaudeEffort
@@ -604,6 +604,7 @@ export const AI_ACTIONS: Array<[AiAction, string]> = [
   ['chat', 'Conversa da demanda'],
   ['review', 'Revisão de código'],
   ['contract', 'Contrato de API'],
+  ['browsertest', 'Teste no navegador'],
   ['watcher', 'Vigia (ler o Google Chat)'],
   ['reply', 'Responder no chat'],
   ['commit', 'Mensagem de commit'],
@@ -914,6 +915,10 @@ export interface RunRequest {
   tier?: TaskTier
   /** Que ação é (para o modelo por ação). Ausente = console */
   action?: AiAction
+  /** Servidores MCP a mais só desta execução (arquivos de config) */
+  mcpConfigs?: string[]
+  /** Ferramentas liberadas a mais no só leitura (ex: o navegador do teste) */
+  extraAllowedTools?: string[]
 }
 
 /** Estado do git de um projeto (card) */
@@ -1041,6 +1046,10 @@ export interface Demand {
   doubtsAnswers?: string
   /** Checklist do "Como testar" (sai do desenho; você marca o que já testou; vai para o PR) */
   testChecklist?: Array<{ text: string; done: boolean }>
+  /** Endereço para o teste no navegador (ex: http://localhost:4200) */
+  testUrl?: string
+  /** Testes no navegador feitos pelo Claude (com prints) */
+  browserTests?: BrowserTest[]
   /** Conversa da implementação (o que você mandou e o que o Claude respondeu), para ler na aba Implementação */
   devLog?: DevLogEntry[]
   /** Link de acompanhamento (gist secreto do GitHub) para o chefe/time ver o andamento */
@@ -1080,7 +1089,7 @@ export interface Demand {
 /** O que a IA está fazendo agora numa demanda */
 export interface DemandBusy {
   demandId: string
-  what: 'jira' | 'analysis' | 'design' | 'dev' | 'branch' | 'review' | 'plan' | 'ask' | 'contract' | 'plancheck'
+  what: 'jira' | 'analysis' | 'design' | 'dev' | 'branch' | 'review' | 'plan' | 'ask' | 'contract' | 'plancheck' | 'browsertest'
   runId?: string
 }
 
@@ -1290,6 +1299,19 @@ export interface JiraTransition {
   id: string
   name: string
   to: string
+}
+
+/** Um teste no navegador feito pelo Claude (Playwright) */
+export interface BrowserTest {
+  id: string
+  at: number
+  url: string
+  /** null = ainda rodando ou sem resultado */
+  ok: boolean | null
+  summary: string
+  steps: Array<{ step: string; ok: boolean; note?: string }>
+  /** Prints (arquivos na pasta da demanda) */
+  shots: string[]
 }
 
 /** Resultado de uma rodada de testes */
@@ -1566,6 +1588,9 @@ export interface CommandCenterApi {
   planRelease(demandId: string): Promise<OpResult>
   /** A IA confere no código quais fases do plano já foram feitas (e marca) */
   planCheck(demandId: string): Promise<OpResult>
+  /** O Claude abre o navegador (Playwright), testa a demanda e tira prints */
+  demandBrowserTest(demandId: string, opts: { url: string; instructions: string; headed: boolean }): Promise<OpResult>
+  demandRemoveBrowserTest(demandId: string, testId: string): Promise<OpResult>
   /** Marca uma fase como feita (fez por fora) ou volta para pendente */
   planMark(demandId: string, phaseId: string, done: boolean): Promise<OpResult>
   planPreview(demandId: string): Promise<PlanSlot[]>
