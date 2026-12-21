@@ -1,6 +1,6 @@
 // Plano por fases da demanda: a IA divide em fases com custo estimado (% da janela de 5h do Claude),
 // o app distribui no tempo e executa pela fila, no automático ou liberando você mesmo cada fase.
-import { useEffect, useState, type ReactNode } from 'react'
+import { Fragment, useEffect, useState, type ReactNode } from 'react'
 import { ArrowDown, ArrowUp, CheckCircle2, Clock, Hand, Layers, Loader2, Pause, Play, Plus, Trash2, Undo2, XCircle } from 'lucide-react'
 import type { Demand, DemandPlan, OpResult, PlanPhase, PlanSlot } from '@shared/types'
 import { Button } from '../ui'
@@ -68,10 +68,21 @@ export function PlanBox({ d, working, act }: { d: Demand; working: boolean; act:
           data-testid="plan-generate"
           disabled={working || !!plan?.running}
           onClick={() => act(() => window.api.planGenerate(d.id, note)).then(() => setNote(''))}
-          title={plan?.running ? 'Pause o plano antes de planejar de novo' : 'A IA lê a demanda e o desenho e propõe as fases'}
+          title={
+            plan?.running
+              ? 'Pause o plano antes de planejar de novo'
+              : plan?.phases.some((p) => p.status === 'feita' || p.status === 'aguardando')
+                ? 'Mantém as fases feitas e planeja só o que falta (o resto do desenho, o que mudou e os ajustes em aberto), numa rodada nova'
+                : 'A IA lê a demanda e o desenho e propõe as fases'
+          }
         >
-          <Layers size={12} /> {plan ? 'Planejar de novo' : 'Planejar fases'}
+          <Layers size={12} /> {plan ? (plan.phases.some((p) => p.status === 'feita' || p.status === 'aguardando') ? 'Planejar o que falta' : 'Planejar de novo') : 'Planejar fases'}
         </Button>
+        {plan?.prev && !plan.running && (
+          <Button size="sm" variant="ghost" title="Volta o plano de antes do último replanejamento" onClick={() => act(() => window.api.planUndoReplan(d.id))}>
+            desfazer replanejamento
+          </Button>
+        )}
       </div>
 
       {!working && !plan?.running && (
@@ -132,8 +143,15 @@ export function PlanBox({ d, working, act }: { d: Demand; working: boolean; act:
                         ? `cabe ${fmtReset(slot.at, now)}${slot.window ? ' (depois do reset)' : ''}`
                         : 'cabe agora'
                       : ''
+              const newRound = (p.round ?? 1) > 1 && (i === 0 || (plan.phases[i - 1].round ?? 1) !== p.round)
               return (
-                <li key={p.id} className="rounded-lg border border-line bg-bg/50 px-2.5 py-2">
+                <Fragment key={p.id}>
+                {newRound && (
+                  <li className="flex items-center gap-2 pt-1 text-[10px] tracking-wide text-zinc-500 uppercase">
+                    <span className="h-px flex-1 bg-line" /> {p.round}ª rodada do plano <span className="h-px flex-1 bg-line" />
+                  </li>
+                )}
+                <li className="rounded-lg border border-line bg-bg/50 px-2.5 py-2">
                   <div className="flex items-center gap-2 text-xs">
                     <span className="w-4 shrink-0 text-right text-zinc-500 tabular-nums">{i + 1}</span>
                     {locked(p) ? (
@@ -226,6 +244,7 @@ export function PlanBox({ d, working, act }: { d: Demand; working: boolean; act:
                     </div>
                   )}
                 </li>
+                </Fragment>
               )
             })}
           </ol>

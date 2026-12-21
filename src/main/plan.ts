@@ -28,7 +28,8 @@ export function normPhase(r: Partial<PlanPhase>): PlanPhase {
     realPct: typeof r.realPct === 'number' ? Math.max(0, Math.min(100, r.realPct)) : undefined,
     queueTaskId: typeof r.queueTaskId === 'string' ? r.queueTaskId : undefined,
     summary: typeof r.summary === 'string' ? r.summary : undefined,
-    error: typeof r.error === 'string' ? r.error : undefined
+    error: typeof r.error === 'string' ? r.error : undefined,
+    round: typeof r.round === 'number' && r.round >= 1 ? Math.floor(r.round) : undefined
   }
 }
 
@@ -37,17 +38,58 @@ export function normPlan(r: unknown): DemandPlan | null {
   const p = r as Partial<DemandPlan>
   const phases = Array.isArray(p.phases) ? p.phases.filter((x) => x && typeof x === 'object').slice(0, 30).map(normPhase) : []
   if (!phases.length) return null
-  return { phases, mode: p.mode === 'auto' ? 'auto' : 'manual', running: Boolean(p.running), createdAt: typeof p.createdAt === 'number' ? p.createdAt : Date.now() }
+  const prev = p.prev ? normPlan({ ...p.prev, prev: null }) : null
+  const out: DemandPlan = {
+    phases,
+    mode: p.mode === 'auto' ? 'auto' : 'manual',
+    running: Boolean(p.running),
+    createdAt: typeof p.createdAt === 'number' ? p.createdAt : Date.now()
+  }
+  if (prev) out.prev = { phases: prev.phases, mode: prev.mode, running: false, createdAt: prev.createdAt }
+  return out
+}
+
+/** Fases que ficam num replanejamento: as já feitas (ou feitas esperando liberar a próxima) */
+export function keptPhases(plan: DemandPlan | null | undefined): PlanPhase[] {
+  return (plan?.phases ?? []).filter((p) => p.status === 'feita' || p.status === 'aguardando')
+}
+
+/**
+ * Replanejar com fases já feitas: mantém as feitas (com a rodada delas) e troca o que faltava
+ * pelas fases novas, numa rodada nova. Guarda a versão anterior para desfazer.
+ */
+export function mergeReplan(old: DemandPlan | null | undefined, fresh: PlanPhase[], now = Date.now()): DemandPlan {
+  const kept = keptPhases(old).map((p) => ({ ...p, round: p.round ?? 1, status: 'feita' as const }))
+  if (!old || !kept.length) return { phases: fresh.map((p) => ({ ...p, round: 1 })), mode: old?.mode ?? 'manual', running: false, createdAt: now }
+  const round = Math.max(...kept.map((p) => p.round ?? 1)) + 1
+  const { prev: _drop, ...snapshot } = old
+  return {
+    phases: [...kept, ...fresh.map((p) => ({ ...p, round }))].slice(0, 30),
+    mode: old.mode,
+    running: false,
+    createdAt: now,
+    prev: snapshot
+  }
 }
 
 /** Pedido para a IA dividir a demanda em fases */
-export function planPrompt(ctx: string, d: Pick<Demand, 'design'> & Partial<Pick<Demand, 'analysis'>>, extra = ''): string {
+export function planPrompt(ctx: string, d: Pick<Demand, 'design'> & Partial<Pick<Demand, 'analysis' | 'plan'>>, extra = ''): string {
+  const kept = keptPhases(d.plan)
+  const replan = kept.length
+    ? `## REPLANEJAMENTO: já existe um plano e estas fases JÁ FORAM FEITAS (ficam como estão)
+${kept.map((p, i) => `${i + 1}. ${p.title}${p.summary ? ` — ${p.summary.replace(/\s+/g, ' ').slice(0, 300)}` : ''}`).join('\n')}
+
+Planeje SÓ o que falta a partir daqui: o resto do desenho que ainda não foi feito, o que mudou no desenho/contexto
+e os ajustes em aberto (se houver, estão no contexto acima). NÃO repita as fases feitas. Confira no código o que já existe.
+
+`
+    : ''
   const base = d.design.trim()
     ? `## Desenho aprovado\n${d.design.trim()}\n\n`
     : `${d.analysis?.trim() ? `## Análise\n${d.analysis.trim()}\n\n` : ''}(Ainda sem desenho: planeje pelo card, pela análise, pelo contexto e pela conversa da demanda, que é onde o dev decidiu o que fazer.)\n\n`
   return `${ctx}
 
-${base}${extra.trim() ? `## Instruções do dev para este plano\n${extra.trim()}\n\n` : ''}## Tarefa
+${base}${replan}${extra.trim() ? `## Instruções do dev para este plano\n${extra.trim()}\n\n` : ''}## Tarefa
 Divida a implementação desta demanda em FASES pequenas e independentes o bastante para rodar uma de cada vez
 (cada fase será executada pelo Claude Code numa sessão sem ninguém olhando, continuando a mesma conversa).
 Para cada fase estime o custo em % da janela de uso de 5h do Claude (plano Pro/Max): uma fase pequena
@@ -215,6 +257,16 @@ export class PlanRunner {
     } else Object.assign(ph, { status: 'pendente', error: undefined, summary: undefined, realPct: undefined })
     this.d.setPlan(d.id, plan, done ? `Fase ${n} marcada como feita` : `Fase ${n} voltou para pendente`)
     return { ok: true, message: done ? `Fase ${n} marcada como feita.` : `Fase ${n} volta a ser feita no plano.` }
+  }
+
+  /** Desfaz o último replanejamento (volta o plano de antes) */
+  undoReplan(id: string): OpResult {
+    const d = this.d.get(id)
+    const prev = d?.plan?.prev
+    if (!d || !prev) return { ok: false, message: 'Não há replanejamento para desfazer.' }
+    if (d.plan?.running) return { ok: false, message: 'Pause o plano antes.' }
+    this.d.setPlan(d.id, { ...prev, running: false }, 'Replanejamento desfeito: voltou o plano anterior')
+    return { ok: true, message: 'Voltei o plano anterior.' }
   }
 
   /** Modo manual: você liberou a próxima fase */

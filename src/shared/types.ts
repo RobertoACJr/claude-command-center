@@ -275,6 +275,8 @@ export interface GeneralPrefs {
   openAtLogin: boolean
   /** Já mostrou o aviso "continuo rodando na bandeja" */
   trayHintShown: boolean
+  /** Posição e tamanho da janela flutuante */
+  miniBounds?: { x: number; y: number; width: number; height: number }
   /** Notificação do sistema (canto da tela) além do sino do app */
   desktopNotifications: boolean
   /** Avisar quando um script terminar */
@@ -697,6 +699,8 @@ export interface PlanPhase {
   startResetsAt?: number | null
   /** Quanto a fase gastou de verdade (% da janela), medido pelo limite */
   realPct?: number
+  /** Rodada do planejamento (1 = o primeiro; replanejar acrescenta a 2, 3…) */
+  round?: number
 }
 
 /** Plano por fases: a demanda é executada aos poucos, respeitando o limite do Claude */
@@ -707,6 +711,8 @@ export interface DemandPlan {
   /** Plano em execução */
   running: boolean
   createdAt: number
+  /** Versão antes do último replanejamento (para desfazer) */
+  prev?: Omit<DemandPlan, 'prev'> | null
 }
 
 /** Quando cada fase deve começar (simulação das janelas de 5h) */
@@ -1619,6 +1625,14 @@ export interface CommandCenterApi {
   planStart(demandId: string): Promise<OpResult>
   planPause(demandId: string): Promise<OpResult>
   planRelease(demandId: string): Promise<OpResult>
+  /** Desfaz o último replanejamento */
+  planUndoReplan(demandId: string): Promise<OpResult>
+  /** Janela flutuante (fica por cima) para acompanhar uma demanda */
+  miniOpen(demandId?: string): Promise<void>
+  miniClose(): Promise<void>
+  /** Abre a janela principal (numa demanda, por exemplo) */
+  miniShowMain(target?: NotificationTarget): Promise<void>
+  onMiniDemand(cb: (demandId: string) => void): () => void
   /** A IA confere no código quais fases do plano já foram feitas (e marca) */
   planCheck(demandId: string): Promise<OpResult>
   /** O Claude abre o navegador (Playwright), testa a demanda e tira prints */

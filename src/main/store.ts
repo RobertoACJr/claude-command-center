@@ -186,6 +186,10 @@ function normalize(raw: unknown): AppConfig {
       closeToTray: bool(r.general?.closeToTray, true),
       openAtLogin: bool(r.general?.openAtLogin, false),
       trayHintShown: bool(r.general?.trayHintShown, false),
+      miniBounds:
+        r.general?.miniBounds && ['x', 'y', 'width', 'height'].every((k) => typeof (r.general!.miniBounds as Record<string, unknown>)[k] === 'number')
+          ? r.general.miniBounds
+          : undefined,
       desktopNotifications: bool(r.general?.desktopNotifications, true),
       notifyScriptDone: bool(r.general?.notifyScriptDone, true),
       idlePauseMin: num(r.general?.idlePauseMin, 15, 0, 240),
@@ -553,9 +557,16 @@ class ConfigStore {
         ;(d as unknown as Record<string, unknown>)[k] = incoming[k]
       }
       d.projects = incoming.projects.map((p) => ({ ...p, path: localPath.get(p.id) || paths[p.id] || '' }))
-      d.general = { ...incoming.general, trayHintShown: cur.general.trayHintShown, openAtLogin: cur.general.openAtLogin }
+      d.general = { ...incoming.general, trayHintShown: cur.general.trayHintShown, openAtLogin: cur.general.openAtLogin, miniBounds: cur.general.miniBounds }
       d.integrations = { ...incoming.integrations, lastApplied: cur.integrations.lastApplied }
       d.watcher = { ...incoming.watcher, seen: cur.watcher.seen, lastCheckAt: cur.watcher.lastCheckAt }
+    })
+  }
+
+  /** Onde a janela flutuante ficou (abre no mesmo lugar) */
+  setMiniBounds(b: { x: number; y: number; width: number; height: number }): void {
+    this.update((d) => {
+      d.general.miniBounds = { x: Math.round(b.x), y: Math.round(b.y), width: Math.round(b.width), height: Math.round(b.height) }
     })
   }
 

@@ -14,7 +14,7 @@ import { spawn } from 'child_process'
 import { baseBranch, bringQueueToBranch, dirSize, fetchRemoteBranch, git, gitInfo, githubRepoOf, goToDemandBranch, linkedProjectsOf, queueAhead, remotesOf, remoteUrl, removeWorktree, updateWithBase, type DemandBranchResult } from './git'
 import { readGuides } from './guides'
 import type { RunManager } from './runner'
-import { normPlan, parsePlan, planPrompt } from './plan'
+import { normPlan, parsePlan, planPrompt, keptPhases, mergeReplan } from './plan'
 import { secrets } from './secrets'
 import { jiraConfigured } from './jira'
 import { store } from './store'
@@ -2614,8 +2614,14 @@ ${q}`
     if (r.what === 'plan') {
       const phases = ok ? parsePlan(text) : []
       if (phases.length) {
-        d.plan = { phases, mode: d.plan?.mode ?? 'manual', running: false, createdAt: Date.now() }
-        this.note(d, `Plano por fases pronto: ${phases.length} fase(s), ~${phases.reduce((a, p) => a + p.estPct, 0)}% da janela de 5h no total`)
+        const kept = keptPhases(d.plan).length
+        d.plan = mergeReplan(d.plan, phases)
+        this.note(
+          d,
+          kept
+            ? `Replanejado: ${kept} fase(s) feitas mantidas + ${phases.length} nova(s), ~${phases.reduce((a, p) => a + p.estPct, 0)}% da janela de 5h`
+            : `Plano por fases pronto: ${phases.length} fase(s), ~${phases.reduce((a, p) => a + p.estPct, 0)}% da janela de 5h no total`
+        )
       } else this.note(d, `Plano por fases ${e.killed ? 'interrompido' : 'falhou'}: a IA não devolveu as fases (veja a aba da demanda nos terminais)`)
       this.persist(d)
       return

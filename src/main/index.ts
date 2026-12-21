@@ -62,6 +62,50 @@ let quitting = false
 
 function send(channel: string, payload: unknown): void {
   if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, payload)
+  // A janela flutuante acompanha as demandas e as execuções
+  if (miniWindow && !miniWindow.isDestroyed() && MINI_CHANNELS.has(channel)) miniWindow.webContents.send(channel, payload)
+}
+
+// ---------- Janela flutuante (acompanhar uma demanda por cima das outras janelas) ----------
+let miniWindow: BrowserWindow | null = null
+const MINI_CHANNELS = new Set(['demands:update', 'run:event', 'config:update'])
+function openMini(demandId?: string): void {
+  const hash = `mini${demandId ? '=' + encodeURIComponent(demandId) : ''}`
+  if (miniWindow && !miniWindow.isDestroyed()) {
+    miniWindow.webContents.send('mini:demand', demandId ?? '')
+    miniWindow.show()
+    miniWindow.focus()
+    return
+  }
+  const b = store.get().general.miniBounds
+  miniWindow = new BrowserWindow({
+    width: b?.width ?? 380,
+    height: b?.height ?? 460,
+    ...(b ? { x: b.x, y: b.y } : {}),
+    minWidth: 300,
+    minHeight: 220,
+    alwaysOnTop: true,
+    title: 'Hélice · acompanhar',
+    backgroundColor: '#09090B',
+    autoHideMenuBar: true,
+    ...(process.platform === 'linux' ? { icon: appIcon } : {}),
+    webPreferences: { preload: preloadPath(), contextIsolation: true, nodeIntegration: false, sandbox: true }
+  })
+  miniWindow.setAlwaysOnTop(true, 'floating')
+  const save = () => {
+    if (miniWindow && !miniWindow.isDestroyed()) store.setMiniBounds(miniWindow.getBounds())
+  }
+  miniWindow.on('moved', save)
+  miniWindow.on('resized', save)
+  miniWindow.on('closed', () => {
+    miniWindow = null
+  })
+  miniWindow.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//.test(url)) shell.openExternal(url)
+    return { action: 'deny' }
+  })
+  if (!app.isPackaged && process.env['ELECTRON_RENDERER_URL']) miniWindow.loadURL(`${process.env['ELECTRON_RENDERER_URL']}#${hash}`)
+  else miniWindow.loadFile(join(__dirname, '../renderer/index.html'), { hash })
 }
 
 /** runId → título (para avisar quando um script termina) */
@@ -1053,6 +1097,9 @@ function createWindow(): void {
 
 function registerIpc(): void {
   registerDemandsIpc({ demands, queue, costs, shots, history, dailyText })
+  ipcMain.handle('mini:open', (_e, demandId?: string) => openMini(typeof demandId === 'string' ? demandId : undefined))
+  ipcMain.handle('mini:close', () => miniWindow?.close())
+  ipcMain.handle('mini:showMain', (_e, target?: string) => showWindow(typeof target === 'string' && target ? (target as NotificationTarget) : undefined))
   ipcMain.handle('config:get', () => store.get())
   ipcMain.handle('config:setStatus', (_e, status: PresenceStatus) => setPresence(status))
   ipcMain.handle('presence:set', (_e, status: PresenceStatus, opts?: { keepRemote?: boolean }) =>

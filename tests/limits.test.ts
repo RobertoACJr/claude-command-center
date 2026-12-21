@@ -251,3 +251,25 @@ test('plano dinâmico: fator de custo real/estimado das fases feitas', async () 
   assert.equal(costFactor([{ estPct: 10, realPct: 90, status: 'feita' }] as any), 3)
   assert.equal(costFactor([{ estPct: 10, realPct: 0, status: 'feita' }] as any), 0.3)
 })
+
+test('replanejar mantém as fases feitas e põe as novas numa rodada nova (com desfazer)', async () => {
+  const { mergeReplan, normPlan } = await import('../src/main/plan')
+  const old = normPlan({
+    phases: [
+      { id: 'a', title: 'Tela', status: 'feita', estPct: 10 },
+      { id: 'b', title: 'API', status: 'pendente', estPct: 10 },
+      { id: 'c', title: 'Testes', status: 'falhou', estPct: 5 }
+    ],
+    mode: 'auto'
+  } as any)!
+  const r = mergeReplan(old, [{ id: 'n1', title: 'API nova', status: 'pendente', estPct: 20 } as any])
+  assert.deepEqual(r.phases.map((p) => `${p.title}:${p.round}:${p.status}`), ['Tela:1:feita', 'API nova:2:pendente'])
+  assert.equal(r.mode, 'auto')
+  assert.equal(r.prev?.phases.length, 3)
+  // sem nada feito: plano novo do zero, sem "desfazer"
+  const z = mergeReplan(normPlan({ phases: [{ id: 'x', title: 'X', status: 'pendente', estPct: 5 }] } as any), [{ id: 'y', title: 'Y', status: 'pendente', estPct: 5 } as any])
+  assert.deepEqual(z.phases.map((p) => p.title), ['Y'])
+  assert.equal(z.prev, undefined)
+  // o "prev" sobrevive à normalização (salvar/carregar)
+  assert.equal(normPlan(JSON.parse(JSON.stringify(r)))?.prev?.phases.length, 3)
+})

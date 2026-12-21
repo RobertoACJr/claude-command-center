@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { CheckCircle2, ClipboardList, Copy, Download, ExternalLink, GitBranch, GitMerge, GitPullRequest, Lightbulb, ListTodo, Loader2, MessageSquare, MessageSquarePlus, Pause, PenLine, Play, RotateCcw, Search, Send, Square, SquareTerminal, Trash2, Upload } from 'lucide-react'
+import { CheckCircle2, ClipboardList, Copy, Download, ExternalLink, GitBranch, GitMerge, GitPullRequest, Lightbulb, ListTodo, Loader2, MessageSquare, MessageSquarePlus, Pause, PenLine, PictureInPicture2, Play, RotateCcw, Search, Send, Square, SquareTerminal, Trash2, Upload } from 'lucide-react'
 import type { Demand, DemandAi, DemandBusy, DemandPriority, DemandQueueCopy, DemandStatus, GitInfo, OpResult, PrComment, PrDraft, Project, ReviewAi } from '@shared/types'
 import { looksLikeRule } from '@shared/text'
 import { ShotsView } from './ShotsView'
@@ -282,7 +282,7 @@ export function DemandModal({
         </label>
       )}
       {/* Cabeçalho: número, título, etapa, IA */}
-      <div className={cn('grid gap-2', isNew ? 'grid-cols-[140px_minmax(0,1fr)_150px]' : 'grid-cols-[140px_minmax(0,1fr)_150px_190px_auto]')}>
+      <div className={cn('grid gap-2', isNew ? 'grid-cols-[140px_minmax(0,1fr)_150px]' : 'grid-cols-[140px_minmax(0,1fr)_150px_190px_auto_auto]')}>
         <input
           data-testid="demand-key"
           className={inputCls + ' font-mono uppercase'}
@@ -323,6 +323,15 @@ export function DemandModal({
               <option value="normal">Prioridade normal</option>
               <option value="baixa">↓ Deixar para depois</option>
             </select>
+            <button
+              type="button"
+              title="Janela flutuante: acompanhar esta demanda por cima das outras janelas"
+              data-testid="demand-mini"
+              onClick={() => void window.api.miniOpen(d.id)}
+              className="flex h-9 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-line px-2.5 text-zinc-300 hover:bg-white/5"
+            >
+              <PictureInPicture2 size={13} />
+            </button>
             <button
               type="button"
               data-testid="demand-pause"
