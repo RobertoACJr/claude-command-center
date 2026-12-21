@@ -13,7 +13,8 @@ export function lastActivity(d: Demand): number {
 export function staleDemands(demands: Demand[], days: number, now = Date.now()): Array<{ d: Demand; idle: number }> {
   if (days <= 0) return []
   return demands
-    .filter((d) => d.status !== 'feita' && d.status !== 'nova')
+    // Pausada de propósito não é "parada"
+    .filter((d) => d.status !== 'feita' && d.status !== 'nova' && !d.paused)
     .map((d) => ({ d, idle: Math.floor((now - lastActivity(d)) / DAY) }))
     .filter((x) => x.idle >= days)
     .sort((a, b) => b.idle - a.idle)

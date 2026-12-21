@@ -1,4 +1,5 @@
-import { Activity, AlertTriangle, AppWindow, Boxes, Braces, Camera, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, Code2, Copy, ExternalLink, FlaskConical, FolderGit2, GitBranch, History, Link2, Loader2, Pencil, Play, Plus, Radio, RefreshCw, RotateCcw, RotateCw, ScrollText, Smartphone, Square, SquareTerminal, Trash2, X } from 'lucide-react'
+import { Activity, AlertTriangle, AppWindow, Boxes, Braces, Camera, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, Code2, Copy, ExternalLink, FlaskConical, FolderGit2, GitBranch, History, Link2, Loader2, Pencil, Play, Plus, Radio, RefreshCw, RotateCcw, RotateCw, ScrollText, Smartphone, Square, SquareTerminal, Trash2, X, ArrowUp, ArrowDown, Pause } from 'lucide-react'
+import { sortDemands } from '@shared/order'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { AccountProfile, Demand, DemandBusy, JiraSuggestion, GitInfo, OpResult, Project, ProjectRunState, RemoteSession, Script, WorkProfile } from '@shared/types'
 import { EnvModal, LogModal, PortOwnerChip, ProfilesMenu, SyncLinkedMenu } from './ProjectTools'
@@ -414,7 +415,8 @@ function ProjectCard({
   const [showDemands, setShowDemands] = usePersistentBool(`helice.demandas.${p.id}`, true)
   const [showDone, setShowDone] = useState(false)
   const [syncingJira, setSyncingJira] = useState(false)
-  const openDemands = demands.filter((d) => d.status !== 'feita')
+  // Mesma ordem do quadro: alta primeiro, pausadas no fim
+  const openDemands = sortDemands(demands.filter((d) => d.status !== 'feita'))
   const doneCount = demands.length - openDemands.length
   /** Clique em andamento: mostra "Iniciando…/Parando…" até o estado mudar de verdade */
   const [busy, setBusy] = useState<null | 'start' | 'stop' | 'restart' | 'remote'>(null)
@@ -826,7 +828,14 @@ function ProjectCard({
                   className="flex w-full min-w-0 cursor-pointer items-center gap-2 rounded-lg border border-line bg-bg/60 px-2.5 py-1.5 text-left hover:border-violet/50"
                 >
                   <span className="shrink-0 font-mono text-[11px] text-purple">{d.key}</span>
-                  <span className="min-w-0 flex-1 truncate text-xs text-zinc-300">{d.title || d.jira?.summary || ''}</span>
+                  {d.priority === 'alta' && <ArrowUp size={11} className="shrink-0 text-violet-200" aria-label="Prioridade alta" />}
+                  {d.priority === 'baixa' && <ArrowDown size={11} className="shrink-0 text-zinc-500" aria-label="Deixar para depois" />}
+                  <span className={cn('min-w-0 flex-1 truncate text-xs', d.paused ? 'text-zinc-500' : 'text-zinc-300')}>{d.title || d.jira?.summary || ''}</span>
+                  {d.paused && (
+                    <span className="flex shrink-0 items-center gap-0.5 text-[10px] text-amber-200/80" title={d.paused.note || 'Pausada'}>
+                      <Pause size={10} /> pausada
+                    </span>
+                  )}
                   {b && <Loader2 size={12} className="shrink-0 animate-spin text-purple" />}
                   {!b && d.chatPending && (
                     <span className="flex shrink-0 items-center gap-1 text-[10px] text-purple" title="A IA está respondendo na aba Conversa">

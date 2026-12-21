@@ -1048,6 +1048,12 @@ export interface Demand {
   doubtsAnswers?: string
   /** Checklist do "Como testar" (sai do desenho; você marca o que já testou; vai para o PR) */
   testChecklist?: Array<{ text: string; done: boolean }>
+  /** Prioridade (padrão normal); "baixa" = deixar para depois */
+  priority?: DemandPriority
+  /** Ordem que você arrastou no quadro (menor primeiro) */
+  rank?: number
+  /** Pausada: não está sendo feita agora (vai para o fim das listas) */
+  paused?: { at: number; note?: string } | null
   /** Endereço para o teste no navegador (ex: http://localhost:4200) */
   testUrl?: string
   /** Testes no navegador feitos pelo Claude (com prints) */
@@ -1302,6 +1308,8 @@ export interface JiraTransition {
   name: string
   to: string
 }
+
+export type DemandPriority = 'alta' | 'normal' | 'baixa'
 
 /** Um teste no navegador feito pelo Claude (Playwright) */
 export interface BrowserTest {

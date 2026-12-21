@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { CheckCircle2, ClipboardList, Copy, Download, ExternalLink, GitBranch, GitMerge, GitPullRequest, Lightbulb, ListTodo, Loader2, MessageSquare, MessageSquarePlus, PenLine, Play, RotateCcw, Search, Send, Square, SquareTerminal, Trash2, Upload } from 'lucide-react'
-import type { Demand, DemandAi, DemandBusy, DemandQueueCopy, DemandStatus, GitInfo, OpResult, PrComment, PrDraft, Project, ReviewAi } from '@shared/types'
+import { CheckCircle2, ClipboardList, Copy, Download, ExternalLink, GitBranch, GitMerge, GitPullRequest, Lightbulb, ListTodo, Loader2, MessageSquare, MessageSquarePlus, Pause, PenLine, Play, RotateCcw, Search, Send, Square, SquareTerminal, Trash2, Upload } from 'lucide-react'
+import type { Demand, DemandAi, DemandBusy, DemandPriority, DemandQueueCopy, DemandStatus, GitInfo, OpResult, PrComment, PrDraft, Project, ReviewAi } from '@shared/types'
 import { looksLikeRule } from '@shared/text'
 import { ShotsView } from './ShotsView'
 import { cn, uid } from '../lib/utils'
@@ -276,7 +276,7 @@ export function DemandModal({
         </label>
       )}
       {/* Cabeçalho: número, título, etapa, IA */}
-      <div className="grid grid-cols-[140px_minmax(0,1fr)_150px] gap-2">
+      <div className={cn('grid gap-2', isNew ? 'grid-cols-[140px_minmax(0,1fr)_150px]' : 'grid-cols-[140px_minmax(0,1fr)_150px_190px_auto]')}>
         <input
           data-testid="demand-key"
           className={inputCls + ' font-mono uppercase'}
@@ -304,7 +304,46 @@ export function DemandModal({
             </option>
           ))}
         </select>
+        {!isNew && (
+          <>
+            <select
+              className={inputCls}
+              value={d.priority ?? 'normal'}
+              onChange={(e) => change({ priority: e.target.value as DemandPriority })}
+              title="Prioridade (ordem nas listas e no quadro)"
+              data-testid="demand-priority"
+            >
+              <option value="alta">↑ Prioridade alta</option>
+              <option value="normal">Prioridade normal</option>
+              <option value="baixa">↓ Deixar para depois</option>
+            </select>
+            <button
+              type="button"
+              data-testid="demand-pause"
+              title={d.paused ? 'Retomar: volta para a lista normal' : 'Pausar: não está sendo feita agora (vai para o fim das listas, sem aviso de parada; pausa o plano por fases)'}
+              onClick={async () => {
+                if (d.paused) return change({ paused: null })
+                const note = window.prompt('Pausar a demanda. Motivo (opcional):', '')
+                if (note === null) return
+                change({ paused: { at: Date.now(), note: note.trim() || undefined } })
+                if (d.plan?.running) await window.api.planPause(d.id)
+              }}
+              className={cn(
+                'flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border px-3 text-xs',
+                d.paused ? 'border-amber-400/50 text-amber-200 hover:bg-amber-400/10' : 'border-line text-zinc-300 hover:bg-white/5'
+              )}
+            >
+              {d.paused ? <Play size={12} /> : <Pause size={12} />} {d.paused ? 'Retomar' : 'Pausar'}
+            </button>
+          </>
+        )}
       </div>
+      {!isNew && d.paused && (
+        <p className="text-[11px] text-amber-200/80">
+          Pausada desde {new Date(d.paused.at).toLocaleDateString()}
+          {d.paused.note ? ` · ${d.paused.note}` : ''}
+        </p>
+      )}
       {!isNew && <DemandWorkBar demandId={d.id} jiraKey={d.key} stage={d.status} onResult={setResult} />}
       {!isNew && (
         <WorkingBar

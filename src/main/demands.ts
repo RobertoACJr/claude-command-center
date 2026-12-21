@@ -80,6 +80,12 @@ export function normDemand(r: Partial<Demand>): Demand {
         ? { gistId: String(r.share.gistId), url: String(r.share.url ?? ''), auto: r.share.auto !== false, at: Number(r.share.at) || 0 }
         : null,
     contract: normContract(r.contract),
+    priority: r.priority === 'alta' || r.priority === 'baixa' ? r.priority : 'normal',
+    rank: typeof r.rank === 'number' && Number.isFinite(r.rank) ? r.rank : undefined,
+    paused:
+      r.paused && typeof r.paused === 'object' && typeof (r.paused as { at?: unknown }).at === 'number'
+        ? { at: (r.paused as { at: number }).at, note: typeof (r.paused as { note?: unknown }).note === 'string' ? (r.paused as { note: string }).note.slice(0, 300) : undefined }
+        : null,
     testUrl: typeof r.testUrl === 'string' ? r.testUrl.trim().slice(0, 500) : '',
     browserTests: Array.isArray(r.browserTests)
       ? (r.browserTests as BrowserTest[]).filter((x) => x && typeof x.id === 'string' && Array.isArray(x.shots)).slice(-10)
@@ -1053,6 +1059,9 @@ export class DemandManager {
       if (this.busy.get(d.id)?.what === 'contract') d.contract = old.contract
       else if (JSON.stringify(old.contract ?? null) !== JSON.stringify(d.contract ?? null)) queueMicrotask(() => this.spreadContract(d))
       d.review = old.review
+      if (!!old.paused !== !!d.paused) this.note(d, d.paused ? `Pausada${d.paused.note ? `: ${d.paused.note}` : ''}` : 'Retomada')
+      if ((old.priority ?? 'normal') !== (d.priority ?? 'normal'))
+        this.note(d, `Prioridade: ${{ alta: 'alta', normal: 'normal', baixa: 'deixar para depois' }[d.priority ?? 'normal']}`)
       d.queueSessionId = old.queueSessionId
       d.images = old.images
       d.docs = old.docs

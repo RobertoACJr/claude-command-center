@@ -1,10 +1,11 @@
 import { useMemo, useState } from 'react'
-import { Columns3, GitPullRequest, Loader2, Plus, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, Columns3, GitPullRequest, Loader2, Pause, Plus, X } from 'lucide-react'
 import type { Demand, DemandBusy, DemandStatus, DemandType, Project } from '@shared/types'
 import { Modal } from './ui'
 import { DEMAND_STATUS, newDemand } from './demand/shared'
 import { cn } from '../lib/utils'
 import { lastActivity } from '@shared/stale'
+import { reorder, sortDemands, type DemandSort } from '@shared/order'
 import { useJiraSuggestions } from './ProjectsPanel'
 
 export const TYPE_LABEL: Record<DemandType, string> = {
@@ -43,6 +44,15 @@ export function DemandBoard({
   const [dragging, setDragging] = useState<string | null>(null)
   const [over, setOver] = useState<DemandStatus | null>(null)
   const [showOld, setShowOld] = useState(false)
+  const [sortBy, setSortBy] = useState<DemandSort>(() => {
+    try {
+      return (localStorage.getItem('helice.boardSort') as DemandSort) || 'prioridade'
+    } catch {
+      return 'prioridade'
+    }
+  })
+  const [overCard, setOverCard] = useState<string | null>(null)
+  const [showPaused, setShowPaused] = useState(true)
   const [prRef, setPrRef] = useState('')
   const [prBusy, setPrBusy] = useState(false)
   const [prMsg, setPrMsg] = useState('')
@@ -66,6 +76,13 @@ export function DemandBoard({
     const d = demands.find((x) => x.id === id)
     if (!d || d.status === status) return
     await window.api.saveDemand({ ...d, status })
+  }
+  /** Arrastou para cima de outro card da mesma coluna: muda a ordem (vale na ordem por prioridade) */
+  const reorderTo = async (id: string, beforeId: string, col: Demand[]) => {
+    for (const ch of reorder(col, id, beforeId)) {
+      const d = demands.find((x) => x.id === ch.id)
+      if (d) await window.api.saveDemand({ ...d, rank: ch.rank })
+    }
   }
 
   const now = Date.now()
@@ -94,6 +111,28 @@ export function DemandBoard({
             </option>
           ))}
         </select>
+        <select
+          value={sortBy}
+          onChange={(e) => {
+            const v = e.target.value as DemandSort
+            setSortBy(v)
+            try {
+              localStorage.setItem('helice.boardSort', v)
+            } catch {
+              /* só nesta sessão */
+            }
+          }}
+          className="h-8 rounded-lg border border-line bg-bg px-2 text-xs text-zinc-200"
+          title="Ordem dentro de cada coluna"
+          data-testid="board-sort"
+        >
+          <option value="prioridade">Ordem: prioridade (arrastar reordena)</option>
+          <option value="recentes">Ordem: mexidas por último</option>
+          <option value="card">Ordem: número do card</option>
+        </select>
+        <label className="flex items-center gap-1.5 text-[11px] text-zinc-500">
+          <input type="checkbox" checked={showPaused} onChange={(e) => setShowPaused(e.target.checked)} /> pausadas
+        </label>
         <label className="flex items-center gap-1.5 text-[11px] text-zinc-500">
           <input type="checkbox" checked={showOld} onChange={(e) => setShowOld(e.target.checked)} /> feitas há mais de 2 semanas
         </label>
@@ -131,13 +170,16 @@ export function DemandBoard({
         </form>
       </div>
       {prMsg && <p className="text-[11px] text-rose-300">{prMsg}</p>}
-      <p className="-mt-2 text-[11px] text-zinc-600">Arraste um card para mudar a etapa.</p>
+      <p className="-mt-2 text-[11px] text-zinc-600">
+        Arraste um card para outra coluna para mudar a etapa{sortBy === 'prioridade' ? ', ou para cima de outro card da mesma coluna para mudar a ordem' : ''}. Prioridade e pausa ficam no topo da demanda.
+      </p>
       <div className="grid gap-2" style={{ gridTemplateColumns: `repeat(${DEMAND_STATUS.length}, minmax(170px, 1fr))` }} data-testid="demand-board">
         {DEMAND_STATUS.map((st) => {
           let list = shown.filter((d) => d.status === st.id)
           const hidden = st.id === 'feita' && !showOld ? list.filter((d) => now - d.updatedAt > 14 * DAY).length : 0
           if (hidden) list = list.filter((d) => now - d.updatedAt <= 14 * DAY)
-          list = [...list].sort((a, b) => b.updatedAt - a.updatedAt)
+          if (!showPaused) list = list.filter((d) => !d.paused)
+          list = sortDemands(list, sortBy)
           return (
             <div
               key={st.id}
@@ -178,16 +220,41 @@ export function DemandBoard({
                     onDragEnd={() => {
                       setDragging(null)
                       setOver(null)
+                      setOverCard(null)
+                    }}
+                    onDragOver={(e) => {
+                      if (!dragging || dragging === d.id || sortBy !== 'prioridade') return
+                      const from = demands.find((x) => x.id === dragging)
+                      if (from?.status !== d.status) return
+                      e.preventDefault()
+                      e.stopPropagation()
+                      setOverCard(d.id)
+                    }}
+                    onDragLeave={() => setOverCard((o) => (o === d.id ? null : o))}
+                    onDrop={(e) => {
+                      const from = demands.find((x) => x.id === dragging)
+                      if (!dragging || sortBy !== 'prioridade' || from?.status !== d.status) return
+                      e.preventDefault()
+                      e.stopPropagation()
+                      void reorderTo(dragging, d.id, list)
+                      setDragging(null)
+                      setOver(null)
+                      setOverCard(null)
                     }}
                     onClick={() => onOpen(d.id)}
                     data-testid={`board-card-${d.key}`}
                     className={cn(
                       'cursor-pointer rounded-lg border border-line bg-card p-2 text-left transition-colors hover:border-violet/50',
-                      dragging === d.id && 'opacity-40'
+                      dragging === d.id && 'opacity-40',
+                      d.paused && 'opacity-55',
+                      overCard === d.id && 'border-t-2 border-t-violet'
                     )}
                   >
                     <div className="flex items-center gap-1.5">
                       <span className="truncate font-mono text-[11px] text-purple">{d.key}</span>
+                      {d.priority === 'alta' && <ArrowUp size={11} className="shrink-0 text-violet-200" aria-label="Prioridade alta" />}
+                      {d.priority === 'baixa' && <ArrowDown size={11} className="shrink-0 text-zinc-500" aria-label="Deixar para depois" />}
+                      {d.paused && <Pause size={10} className="shrink-0 text-amber-200" aria-label="Pausada" />}
                       {working && <Loader2 size={11} className="shrink-0 animate-spin text-purple" />}
                       <span className="ml-auto shrink-0 text-[10px] text-zinc-500">{TYPE_LABEL[d.type]}</span>
                     </div>
