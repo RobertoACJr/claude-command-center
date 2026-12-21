@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowDownToLine, ClipboardPlus, Copy, Hammer, Loader2, MessageSquareReply, Send, Square, Trash2 } from 'lucide-react'
+import { ArrowDownToLine, ChevronLeft, ChevronRight, ClipboardPlus, Copy, Hammer, List, Loader2, MessageSquareReply, Send, Square, Trash2 } from 'lucide-react'
 import type { ChatMsg, DemandAi } from '@shared/types'
 import { Button } from '../ui'
 import { cn } from '../../lib/utils'
@@ -8,6 +8,7 @@ import { AI_LABEL, Collapse, FullText, Md, areaCls } from './shared'
 import type { DemandTabProps } from './tabProps'
 import { ClaudeSessionsList } from '../ClaudeSessions'
 import { DocsBox } from './boxes'
+import { HelpTip } from '../settings/shared'
 
 const PREF = 'helice.chatAi'
 
@@ -41,9 +42,19 @@ export function ChatTab({ d, change, setResult }: Pick<DemandTabProps, 'd' | 'ch
   const pending = d.chatPending
   const current = options.includes(ai) ? ai : options[0] ?? 'claude'
 
+  // Uma pergunta + resposta(s) por vez; anterior/próxima para navegar. Chegou mensagem nova: vai para a última
+  const turns = chatTurns(chat)
+  const [page, setPage] = useState<number | null>(null)
+  const [all, setAll] = useState(false)
+  const last = Math.max(0, turns.length - 1)
+  const cur = page === null ? last : Math.min(page, last)
+  useEffect(() => setPage(null), [chat.length, !!pending])
+  const shown = all ? chat : turns[cur] ?? []
+  const onLast = all || cur === last
+
   useEffect(() => {
-    end.current?.scrollIntoView({ block: 'end' })
-  }, [chat.length, !!pending])
+    if (all) end.current?.scrollIntoView({ block: 'end' })
+  }, [chat.length, !!pending, all])
 
   const pick = (a: DemandAi) => {
     setAi(a)
@@ -74,34 +85,62 @@ export function ChatTab({ d, change, setResult }: Pick<DemandTabProps, 'd' | 'ch
 
   return (
     <div className="flex flex-col gap-3" data-testid="demand-chat">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-[11px] text-zinc-500">
-          Dúvidas pontuais sobre a demanda e o código. Só leitura (pode ler arquivos e rodar git diff/log): ninguém mexe em arquivo daqui; para mudar, use o 🔨 numa resposta ou a aba Implementação. Cada agente continua a própria conversa e vê o que os outros
-          responderam.
-        </p>
-        <button
-          type="button"
-          className="flex cursor-pointer items-center gap-1 text-[11px] text-purple hover:underline"
-          onClick={() => setImporting(!importing)}
-          data-testid="chat-import"
-          title="Uma conversa que você teve com o Claude no VS Code ou no terminal, nesta pasta"
-        >
-          <ArrowDownToLine size={11} /> trazer conversa do VS Code / terminal
-        </button>
-        {chat.length > 0 && (
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="flex items-center gap-1 text-xs text-zinc-400">
+          Conversa
+          <HelpTip>
+            Dúvidas pontuais sobre a demanda e o código. Só leitura (lê arquivos, roda git diff/log): ninguém mexe em arquivo daqui. Para mudar, use o 🔨 numa resposta ou a aba Implementação. Cada agente continua a própria conversa e vê o que os outros responderam.
+          </HelpTip>
+        </span>
+        {turns.length > 0 && !all && (
+          <div className="flex items-center gap-1 text-[11px] text-zinc-500" data-testid="chat-pager">
+            <button type="button" title="Pergunta anterior" disabled={cur === 0} className="cursor-pointer rounded p-0.5 hover:text-zinc-200 disabled:cursor-default disabled:opacity-30" onClick={() => setPage(cur - 1)}>
+              <ChevronLeft size={14} />
+            </button>
+            <span className="tabular-nums">
+              {cur + 1} de {turns.length}
+            </span>
+            <button type="button" title="Próxima pergunta" disabled={cur === last} className="cursor-pointer rounded p-0.5 hover:text-zinc-200 disabled:cursor-default disabled:opacity-30" onClick={() => setPage(cur + 1 >= last ? null : cur + 1)}>
+              <ChevronRight size={14} />
+            </button>
+            {cur !== last && (
+              <button type="button" className="ml-1 cursor-pointer text-purple hover:underline" onClick={() => setPage(null)}>
+                última
+              </button>
+            )}
+          </div>
+        )}
+        <div className="ml-auto flex items-center gap-2.5 text-zinc-500">
+          {turns.length > 1 && (
+            <button type="button" title={all ? 'Mostrar uma pergunta por vez' : 'Ver a conversa inteira'} className={cn('cursor-pointer hover:text-zinc-200', all && 'text-purple')} onClick={() => setAll(!all)}>
+              <List size={13} />
+            </button>
+          )}
           <button
             type="button"
-            className="flex cursor-pointer items-center gap-1 text-[11px] text-zinc-500 hover:text-zinc-300 disabled:opacity-40"
-            disabled={!!pending}
-            onClick={async () => {
-              if (!window.confirm('Apagar a conversa desta demanda? Os agentes começam do zero na próxima mensagem.')) return
-              const r = await window.api.demandChatClear(d.id)
-              if (!r.ok) setResult(r)
-            }}
+            className="cursor-pointer hover:text-zinc-200"
+            onClick={() => setImporting(!importing)}
+            data-testid="chat-import"
+            title="Trazer uma conversa que você teve com o Claude no VS Code ou no terminal, nesta pasta"
           >
-            <Trash2 size={11} /> limpar conversa
+            <ArrowDownToLine size={13} />
           </button>
-        )}
+          {chat.length > 0 && (
+            <button
+              type="button"
+              title="Limpar a conversa (os agentes começam do zero)"
+              className="cursor-pointer hover:text-zinc-200 disabled:opacity-40"
+              disabled={!!pending}
+              onClick={async () => {
+                if (!window.confirm('Apagar a conversa desta demanda? Os agentes começam do zero na próxima mensagem.')) return
+                const r = await window.api.demandChatClear(d.id)
+                if (!r.ok) setResult(r)
+              }}
+            >
+              <Trash2 size={13} />
+            </button>
+          )}
+        </div>
       </div>
 
       <DocsBox d={d} onResult={setResult} compact />
@@ -122,7 +161,7 @@ export function ChatTab({ d, change, setResult }: Pick<DemandTabProps, 'd' | 'ch
         </div>
       )}
 
-      <div className="min-h-[200px] space-y-3 overflow-y-auto rounded-xl border border-line bg-bg/40 p-3 max-h-[52vh]">
+      <div className="min-h-[160px] space-y-3 overflow-y-auto rounded-xl border border-line bg-bg/40 p-3 max-h-[56vh]">
         {!chat.length && !pending && (
           <div className="space-y-2 py-6 text-center">
             <p className="text-xs text-zinc-500">Nada conversado ainda. Algumas ideias:</p>
@@ -140,7 +179,7 @@ export function ChatTab({ d, change, setResult }: Pick<DemandTabProps, 'd' | 'ch
             </div>
           </div>
         )}
-        {chat.map((m, i) =>
+        {shown.map((m, i) =>
           m.role === 'user' ? (
             <div key={i} className="flex justify-end">
               <div className="max-w-[80%] rounded-xl rounded-br-sm bg-violet/15 px-3 py-2 text-xs whitespace-pre-wrap text-zinc-100 selectable">
@@ -195,7 +234,7 @@ export function ChatTab({ d, change, setResult }: Pick<DemandTabProps, 'd' | 'ch
             </div>
           )
         )}
-        {pending && (
+        {pending && onLast && (
           <div className="flex items-center gap-2 text-xs text-zinc-500" data-testid="chat-pending">
             <Loader2 size={13} className="animate-spin text-purple" /> {AI_LABEL[pending.ai]} está pensando…
             <button type="button" className="ml-1 flex cursor-pointer items-center gap-1 text-[11px] hover:text-zinc-300" onClick={() => void window.api.demandChatStop(d.id)}>
@@ -245,4 +284,14 @@ export function ChatTab({ d, change, setResult }: Pick<DemandTabProps, 'd' | 'ch
       </div>
     </div>
   )
+}
+
+/** Agrupa a conversa em "vezes": cada pergunta sua com a(s) resposta(s) que vieram depois */
+export function chatTurns(chat: ChatMsg[]): ChatMsg[][] {
+  const out: ChatMsg[][] = []
+  for (const m of chat) {
+    if (m.role === 'user' || !out.length) out.push([m])
+    else out[out.length - 1].push(m)
+  }
+  return out
 }
