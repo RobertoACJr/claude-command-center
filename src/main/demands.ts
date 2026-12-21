@@ -7,8 +7,8 @@ import { accuracyByType } from '../shared/estimates'
 export { mergeChecklist, testItems } from '../shared/checklist'
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'fs'
 import { writeFileAtomic } from './fsutil'
-import { join } from 'path'
-import type { BrowserTest, ChatMsg, ClaudeSessionMsg, Demand, DemandAi, DemandDoc, DevLogEntry, JiraRelated, DemandPlan, DemandBusy, DemandJira, DemandQueueCopy, DemandReview, DemandStatus, DemandTiming, DemandType, OpResult, PrComment, PrDraft, Project, RelatedBranch, ReviewAi, RunEvent, TaskTier, TestResult } from '../shared/types'
+import { join, resolve } from 'path'
+import type { BrowserTest, ChatMsg, DemandFinding, ClaudeSessionMsg, Demand, DemandAi, DemandDoc, DevLogEntry, JiraRelated, DemandPlan, DemandBusy, DemandJira, DemandQueueCopy, DemandReview, DemandStatus, DemandTiming, DemandType, OpResult, PrComment, PrDraft, Project, RelatedBranch, ReviewAi, RunEvent, TaskTier, TestResult } from '../shared/types'
 import { mockInitScript, mocksFrom, type ApiMock } from '../shared/mockscript'
 import { spawn } from 'child_process'
 import { baseBranch, bringQueueToBranch, dirSize, fetchRemoteBranch, git, gitInfo, githubRepoOf, goToDemandBranch, linkedProjectsOf, queueAhead, remotesOf, remoteUrl, removeWorktree, updateWithBase, type DemandBranchResult } from './git'
@@ -81,6 +81,9 @@ export function normDemand(r: Partial<Demand>): Demand {
         ? { gistId: String(r.share.gistId), url: String(r.share.url ?? ''), auto: r.share.auto !== false, at: Number(r.share.at) || 0 }
         : null,
     contract: normContract(r.contract),
+    findings: Array.isArray(r.findings)
+      ? (r.findings as DemandFinding[]).filter((x) => x && typeof x.id === 'string' && typeof x.text === 'string').slice(-200)
+      : [],
     priority: r.priority === 'alta' || r.priority === 'baixa' ? r.priority : 'normal',
     rank: typeof r.rank === 'number' && Number.isFinite(r.rank) ? r.rank : undefined,
     paused:
@@ -305,6 +308,12 @@ export function demandContext(d: Demand, project?: Project, refs: Project[] = []
     parts.push('## Conversa da demanda (dúvidas que o dev já tirou com a IA; as mais recentes valem mais)\n' + t.trim())
   }
   if (d.plan?.phases.length) parts.push('## Plano por fases (o que já foi feito e o que falta)\n' + planForContext(d.plan))
+  const openF = (d.findings ?? []).filter((f) => f.status !== 'resolvido' && f.status !== 'descartado')
+  if (openF.length)
+    parts.push(
+      '## Ajustes achados nos testes (ainda não resolvidos)\n' +
+        openF.map((f) => `- [${f.kind}${f.status === 'corrigindo' ? ', em correção' : f.status === 'conferir' ? ', corrigido, a conferir' : ''}] ${f.text.slice(0, 500)}`).join('\n')
+    )
   if (d.contract?.endpoints.length) {
     parts.push('## Contrato de API (front ⇄ back) desta demanda: siga; se precisar fugir dele, diga\n' + contractForContext(d.contract))
   }
@@ -1076,6 +1085,8 @@ export class DemandManager {
       d.prReview = old.prReview
       d.lastTest = old.lastTest
       d.browserTests = old.browserTests
+      // Ajustes têm status mudado pelo app (corrigindo/conferir): só pelas ações próprias
+      d.findings = old.findings
       d.share = old.share
       d.chat = old.chat
       d.devLog = old.devLog
@@ -1149,7 +1160,7 @@ export class DemandManager {
   /** Pastas extras que o Claude pode ler: projetos de consulta + prints da demanda */
   private extraDirs(d: Demand): string[] {
     const dirs = this.refs(d).map((r) => r.path)
-    if (d.images.length || d.docs?.length) dirs.push(this.imagesDir(d.id))
+    if (d.images.length || d.docs?.length || d.browserTests?.length || d.findings?.some((f) => f.shot)) dirs.push(this.imagesDir(d.id))
     return dirs
   }
 
@@ -1432,6 +1443,80 @@ export class DemandManager {
     this.running.set(runId, { demandId: id, what: 'browsertest', text: [], browser: { testId, dir } })
     this.setBusy(id, { demandId: id, what: 'browsertest', runId })
     return { ok: true, message: opts.headed ? 'Abrindo o navegador para testar…' : 'Testando no navegador (sem janela)…' }
+  }
+
+  // ---- Ajustes: o que você achou testando (erro, inconsistência, melhoria) ----
+
+  addFinding(id: string, f: { kind: DemandFinding['kind']; text: string; shot?: string; source?: string }): OpResult {
+    const d = this.get(id)
+    if (!d) return { ok: false, message: 'Demanda não encontrada.' }
+    const text = f.text.trim().slice(0, 4000)
+    if (!text) return { ok: false, message: 'Descreva o que achou.' }
+    // Print só de dentro da pasta da demanda
+    const shot = f.shot && resolve(f.shot).startsWith(resolve(this.imagesDir(id))) && existsSync(f.shot) ? f.shot : undefined
+    const kind = (['erro', 'inconsistencia', 'melhoria'] as const).includes(f.kind) ? f.kind : 'erro'
+    d.findings = [...(d.findings ?? []), { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 5), at: Date.now(), kind, text, shot, status: 'aberto' as const, source: f.source?.slice(0, 120) }]
+    this.note(d, `${{ erro: 'Erro', inconsistencia: 'Inconsistência', melhoria: 'Melhoria' }[kind]} anotado: ${text.slice(0, 80)}`)
+    this.persist(d)
+    return { ok: true, message: 'Anotado.' }
+  }
+
+  updateFinding(id: string, fid: string, patch: Partial<Pick<DemandFinding, 'kind' | 'text' | 'status'>>): OpResult {
+    const d = this.get(id)
+    const f = d?.findings?.find((x) => x.id === fid)
+    if (!d || !f) return { ok: false, message: 'Ajuste não encontrado.' }
+    if (typeof patch.text === 'string' && patch.text.trim()) f.text = patch.text.trim().slice(0, 4000)
+    if (patch.kind && ['erro', 'inconsistencia', 'melhoria'].includes(patch.kind)) f.kind = patch.kind
+    if (patch.status && ['aberto', 'resolvido', 'descartado', 'conferir'].includes(patch.status)) {
+      f.status = patch.status
+      if (patch.status === 'resolvido') this.note(d, `Ajuste resolvido: ${f.text.slice(0, 80)}`)
+      if (patch.status === 'aberto') f.fixRunId = undefined
+    }
+    this.persist(d)
+    return { ok: true, message: '' }
+  }
+
+  removeFinding(id: string, fid: string): OpResult {
+    const d = this.get(id)
+    if (!d?.findings?.some((x) => x.id === fid)) return { ok: false, message: 'Ajuste não encontrado.' }
+    d.findings = d.findings.filter((x) => x.id !== fid)
+    this.persist(d)
+    return { ok: true, message: '' }
+  }
+
+  /** Confere se o projeto está na branch da demanda (correções saem dela) */
+  async onDemandBranch(id: string): Promise<OpResult> {
+    const d = this.get(id)
+    const p = d && this.projectOf(d)
+    if (!d || !p?.path) return { ok: true, message: '' }
+    const g = await git(p.path, ['rev-parse', '--abbrev-ref', 'HEAD'], 4000)
+    const cur = g.ok ? g.out.trim().split('\n')[0] : ''
+    if (cur && cur !== 'HEAD' && !sameBranch(cur, d.key))
+      return { ok: false, message: `O ${p.name} está na branch ${cur}, não na ${d.key} (a da demanda). Na aba Implementação, clique em "Ir para a branch ${d.key}" e mande de novo.` }
+    return { ok: true, message: '' }
+  }
+
+  /** Texto para o Claude corrigir os ajustes escolhidos (na branch da demanda) */
+  findingsPrompt(id: string, ids: string[]): OpResult & { prompt?: string; picked?: DemandFinding[] } {
+    const d = this.get(id)
+    if (!d) return { ok: false, message: 'Demanda não encontrada.' }
+    const picked = (d.findings ?? []).filter((f) => ids.includes(f.id) && f.status !== 'resolvido' && f.status !== 'descartado')
+    if (!picked.length) return { ok: false, message: 'Escolha pelo menos um ajuste aberto.' }
+    const label = { erro: 'ERRO', inconsistencia: 'INCONSISTÊNCIA', melhoria: 'MELHORIA' }
+    const prompt =
+      `Testando a demanda ${d.key}, achei isto. Corrija na branch ${d.key} (a da demanda; NÃO crie nem troque de branch), sem quebrar o que já funciona:\n\n` +
+      picked.map((f, i) => `${i + 1}. [${label[f.kind]}] ${f.text}${f.shot ? `\n   Print: ${f.shot} (abra com a ferramenta de leitura para ver)` : ''}${f.source ? `\n   (veio de: ${f.source})` : ''}`).join('\n\n') +
+      `\n\nPara cada item: a causa (ou o que mudou, na melhoria), o que você alterou e como conferir. Se algum item não fizer sentido ou contradizer o desenho, pergunte em vez de inventar.`
+    return { ok: true, message: '', prompt, picked }
+  }
+
+  /** Marca os ajustes como "corrigindo" (ligados à execução, para virar "conferir" no fim) */
+  markFixing(id: string, ids: string[], runId?: string, via: 'agora' | 'fila' = 'agora'): void {
+    const d = this.get(id)
+    if (!d?.findings) return
+    for (const f of d.findings) if (ids.includes(f.id) && f.status !== 'resolvido' && f.status !== 'descartado') Object.assign(f, { status: 'corrigindo', fixRunId: runId })
+    this.note(d, `${ids.length} ajuste(s) mandado(s) para o Claude corrigir${via === 'fila' ? ' (pela fila)' : ''}`)
+    this.persist(d)
   }
 
   removeBrowserTest(id: string, testId: string): OpResult {
@@ -2537,6 +2622,9 @@ ${q}`
     }
     if (r.what === 'dev') {
       this.note(d, e.killed ? 'Claude interrompido' : ok ? 'Claude respondeu' : `Claude falhou (código ${e.code ?? '?'})`)
+      // Ajustes que essa execução corrigia: terminou bem → você confere; falhou → voltam a abertos
+      for (const f of d.findings ?? [])
+        if (f.status === 'corrigindo' && (f.fixRunId === e.runId || !f.fixRunId)) Object.assign(f, { status: ok ? 'conferir' : 'aberto', fixRunId: undefined })
       // A resposta fica na demanda (antes só dava para ver nos terminais)
       const answer = text.trim()
       d.devLog = [

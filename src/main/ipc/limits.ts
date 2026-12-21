@@ -182,6 +182,43 @@ export function registerLimitsIpc(d: {
     const dm = demands.get(String(id))!
     return d.queueAdd ? d.queueAdd({ projectId: dm.projectId, demandId: dm.id, prompt: r.prompt }) : { ok: false, message: 'Fila indisponível.' }
   })
+  ipcMain.handle('finding:add', (_e, id: string, f: { kind?: unknown; text?: unknown; shot?: unknown; source?: unknown }) =>
+    demands.addFinding(String(id), {
+      kind: String(f?.kind ?? 'erro') as 'erro',
+      text: String(f?.text ?? ''),
+      shot: typeof f?.shot === 'string' ? f.shot : undefined,
+      source: typeof f?.source === 'string' ? f.source : undefined
+    })
+  )
+  ipcMain.handle('finding:update', (_e, id: string, fid: string, patch: Record<string, unknown>) =>
+    demands.updateFinding(String(id), String(fid), {
+      ...(typeof patch?.text === 'string' ? { text: patch.text } : {}),
+      ...(typeof patch?.kind === 'string' ? { kind: patch.kind as 'erro' } : {}),
+      ...(typeof patch?.status === 'string' ? { status: patch.status as 'aberto' } : {})
+    })
+  )
+  ipcMain.handle('finding:remove', (_e, id: string, fid: string) => demands.removeFinding(String(id), String(fid)))
+  ipcMain.handle('findings:fix', async (_e, id: string, ids: unknown, via: string) => {
+    const list = Array.isArray(ids) ? ids.map(String) : []
+    const v = via === 'fila' ? 'fila' : 'agora'
+    const r = demands.findingsPrompt(String(id), list)
+    if (!r.ok || !r.prompt) return r
+    const picked = r.picked!.map((f) => f.id)
+    if (v === 'agora') {
+      const br = await demands.onDemandBranch(String(id))
+      if (!br.ok) return br
+      await demands.readyRefs(String(id), true)
+      const res = demands.implement(String(id), r.prompt)
+      if (!res.ok) return res
+      demands.markFixing(String(id), picked, res.runId, 'agora')
+      return { ok: true, message: `Mandei ${picked.length} ajuste(s) para o Claude (aba Implementação).` }
+    }
+    const dm = demands.get(String(id))!
+    if (!d.queueAdd) return { ok: false, message: 'Fila indisponível.' }
+    const q = d.queueAdd({ projectId: dm.projectId, demandId: dm.id, prompt: r.prompt })
+    if (q.ok) demands.markFixing(String(id), picked, undefined, 'fila')
+    return q
+  })
   ipcMain.handle('demand:reviewPr', (_e, projectId: string, ref: string) => demands.createPrReview(String(projectId), String(ref ?? '')))
   ipcMain.handle('demand:linkCard', (_e, id: string, key: string) => demands.linkCard(String(id), String(key ?? '')))
 }

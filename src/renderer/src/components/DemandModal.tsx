@@ -197,7 +197,13 @@ export function DemandModal({
     ['desenho', 'Desenho'],
     ['contrato', d.contract?.endpoints.length ? `Contrato de API (${d.contract.endpoints.length})` : 'Contrato de API'],
     ['dev', 'Implementação'],
-    ['testar', d.browserTests?.length ? `Testar (${d.browserTests.length})` : 'Testar'],
+    [
+      'testar',
+      (() => {
+        const n = (d.findings ?? []).filter((f) => f.status !== 'resolvido' && f.status !== 'descartado').length
+        return n ? `Testar · ${n} ajuste(s)` : 'Testar'
+      })()
+    ],
     ['revisao', 'Revisão'],
     ['conversa', d.chatPending ? 'Conversa •' : (d.chat?.length ?? 0) ? `Conversa (${Math.ceil((d.chat?.length ?? 0) / 2)})` : 'Conversa'],
     ...(project && project.kind !== 'outro'

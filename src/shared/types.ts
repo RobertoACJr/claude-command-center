@@ -1048,6 +1048,8 @@ export interface Demand {
   doubtsAnswers?: string
   /** Checklist do "Como testar" (sai do desenho; você marca o que já testou; vai para o PR) */
   testChecklist?: Array<{ text: string; done: boolean }>
+  /** Erros, inconsistências e melhorias achados nos testes (corrigidos na branch da demanda) */
+  findings?: DemandFinding[]
   /** Prioridade (padrão normal); "baixa" = deixar para depois */
   priority?: DemandPriority
   /** Ordem que você arrastou no quadro (menor primeiro) */
@@ -1313,6 +1315,22 @@ export interface JiraTransition {
 }
 
 export type DemandPriority = 'alta' | 'normal' | 'baixa'
+
+/** Algo achado testando a demanda: vai para o Claude corrigir na mesma branch */
+export interface DemandFinding {
+  id: string
+  at: number
+  kind: 'erro' | 'inconsistencia' | 'melhoria'
+  text: string
+  /** Print (arquivo na pasta da demanda) */
+  shot?: string
+  /** aberto → corrigindo (mandado ao Claude) → conferir (ele terminou) → resolvido; ou descartado */
+  status: 'aberto' | 'corrigindo' | 'conferir' | 'resolvido' | 'descartado'
+  /** Execução que está corrigindo (para virar "conferir" quando terminar) */
+  fixRunId?: string
+  /** De onde veio (ex: teste no navegador de tal hora) */
+  source?: string
+}
 
 /** Um teste no navegador feito pelo Claude (Playwright) */
 export interface BrowserTest {
@@ -1607,6 +1625,12 @@ export interface CommandCenterApi {
   /** mock: responde a API com os exemplos do Contrato (+ extraMocks em JSON), sem precisar do back */
   demandBrowserTest(demandId: string, opts: { url: string; instructions: string; headed: boolean; mock?: boolean; extraMocks?: string }): Promise<OpResult>
   demandRemoveBrowserTest(demandId: string, testId: string): Promise<OpResult>
+  /** Ajustes (erros/melhorias achados nos testes) */
+  findingAdd(demandId: string, f: { kind: DemandFinding['kind']; text: string; shot?: string; source?: string }): Promise<OpResult>
+  findingUpdate(demandId: string, findingId: string, patch: Partial<Pick<DemandFinding, 'kind' | 'text' | 'status'>>): Promise<OpResult>
+  findingRemove(demandId: string, findingId: string): Promise<OpResult>
+  /** Manda os ajustes escolhidos para o Claude corrigir (agora, na implementação; ou pela fila) */
+  findingsFix(demandId: string, ids: string[], via: 'agora' | 'fila'): Promise<OpResult>
   /** Marca uma fase como feita (fez por fora) ou volta para pendente */
   planMark(demandId: string, phaseId: string, done: boolean): Promise<OpResult>
   planPreview(demandId: string): Promise<PlanSlot[]>

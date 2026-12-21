@@ -122,6 +122,31 @@ export function SummaryTab({
         )}
       </div>
 
+      {/* Ajustes achados nos testes */}
+      {(d.findings ?? []).some((f) => f.status !== 'resolvido' && f.status !== 'descartado') && (
+        <div className="rounded-xl border border-line bg-card-2 p-3" data-testid="summary-findings">
+          <div className="flex items-center justify-between text-xs">
+            <span className="font-semibold text-zinc-100">
+              Ajustes em aberto ({(d.findings ?? []).filter((f) => f.status !== 'resolvido' && f.status !== 'descartado').length})
+            </span>
+            <button type="button" className="cursor-pointer text-purple hover:underline" onClick={() => setTab('testar')}>
+              abrir em Testar
+            </button>
+          </div>
+          <ul className="mt-1.5 space-y-0.5 text-[11px] text-zinc-400">
+            {(d.findings ?? [])
+              .filter((f) => f.status !== 'resolvido' && f.status !== 'descartado')
+              .slice(0, 5)
+              .map((f) => (
+                <li key={f.id} className="truncate">
+                  {f.status === 'corrigindo' ? '⟳ ' : f.status === 'conferir' ? '◐ ' : '• '}
+                  {f.text}
+                </li>
+              ))}
+          </ul>
+        </div>
+      )}
+
       {/* Última resposta da implementação */}
       {lastAi && (
         <div>

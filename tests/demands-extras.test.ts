@@ -120,3 +120,20 @@ test('teste no navegador: lê o JSON da IA e lista os prints em ordem', async ()
   assert.match(p, /filtrar por data/)
   assert.match(p, /NÃO altere código/)
 })
+
+test('ajustes não resolvidos entram no contexto da demanda', async () => {
+  const { demandContext, normDemand } = await import('../src/main/demands')
+  const d = normDemand({
+    id: 'x', projectId: 'p', key: 'MAS-1',
+    findings: [
+      { id: '1', at: 0, kind: 'erro', text: 'total zerado ao salvar', status: 'aberto' },
+      { id: '2', at: 0, kind: 'melhoria', text: 'lembrar a data', status: 'conferir' },
+      { id: '3', at: 0, kind: 'erro', text: 'já resolvido', status: 'resolvido' }
+    ] as any
+  })
+  const ctx = demandContext(d, { id: 'p', name: 'web', path: '/tmp', vars: [] } as any, [])
+  assert.match(ctx, /Ajustes achados nos testes/)
+  assert.match(ctx, /\[erro\] total zerado ao salvar/)
+  assert.match(ctx, /corrigido, a conferir\] lembrar a data/)
+  assert.doesNotMatch(ctx, /já resolvido/)
+})
