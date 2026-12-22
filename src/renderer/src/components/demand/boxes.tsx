@@ -1,6 +1,6 @@
 // Caixas da janela da demanda: imagens, dúvidas, comentários do PR, aprendizado, cópia da fila, PR, escolha da IA
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { CheckCircle2, ClipboardList, ClipboardPaste, Copy, Download, ExternalLink, FileText, GitBranch, GitMerge, GitPullRequest, Lightbulb, Link2, ListTodo, Loader2, MessageSquare, MessageSquarePlus, MessageSquareReply, Paperclip, PenLine, Play, RefreshCw, RotateCcw, Search, Send, Sparkles, Square, SquareTerminal, Trash2, ChevronLeft, ChevronRight, List } from 'lucide-react'
+import { CheckCircle2, ClipboardList, ClipboardPaste, Copy, Download, ExternalLink, FileText, GitBranch, GitMerge, GitPullRequest, Lightbulb, Link2, ListTodo, Loader2, MessageSquare, MessageSquarePlus, MessageSquareReply, Paperclip, PenLine, Play, RefreshCw, RotateCcw, Search, Send, Sparkles, Square, SquareTerminal, Trash2, ChevronLeft, ChevronRight, List, Shrink } from 'lucide-react'
 import type { Demand, DemandAi, DemandBusy, DemandQueueCopy, DemandStatus, GitInfo, OpResult, PrComment, PrDraft, Project, ReviewAi } from '@shared/types'
 import { looksLikeRule } from '@shared/text'
 import { ShotsView } from '../ShotsView'
@@ -838,6 +838,41 @@ export function ShareBox({ d, onResult }: { d: Demand; onResult: (r: OpResult) =
 }
 
 /** O que você mandou para a implementação e o que o Claude respondeu (antes só aparecia nos terminais) */
+/** Botão "compactar": a IA resume e a próxima mensagem começa uma sessão nova (destaca quando a conversa ficou longa) */
+export function CompactButton({ d, which, long, disabled }: { d: Demand; which: 'dev' | 'chat'; long: boolean; disabled?: boolean }) {
+  const [busy, setBusy] = useState(false)
+  const [msg, setMsg] = useState('')
+  const summary = which === 'dev' ? d.devSummary : d.chatSummary
+  return (
+    <span className="flex items-center gap-1.5">
+      <button
+        type="button"
+        data-testid={`compact-${which}`}
+        disabled={disabled || busy}
+        title={
+          'Compactar: a IA resume o que foi feito, decidido e o que falta; a próxima mensagem começa uma sessão nova com esse resumo (o histórico não é relido a cada mensagem, gasta bem menos).' +
+          (summary ? ` Última compactação: ${new Date(summary.at).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })}.` : '')
+        }
+        onClick={async () => {
+          setBusy(true)
+          const r = await window.api.demandCompact(d.id, which)
+          setBusy(false)
+          if (!r.ok) setMsg(r.message)
+          else setMsg('')
+        }}
+        className={cn(
+          'flex cursor-pointer items-center gap-1 rounded-md text-[11px] disabled:opacity-40',
+          long ? 'border border-amber-400/40 px-1.5 py-0.5 text-amber-200 hover:bg-amber-400/10' : 'text-zinc-500 hover:text-zinc-200'
+        )}
+      >
+        {busy ? <Loader2 size={12} className="animate-spin" /> : <Shrink size={12} />}
+        {long ? 'conversa longa: compactar' : ''}
+      </button>
+      {msg && <span className="text-[10px] text-zinc-500">{msg}</span>}
+    </span>
+  )
+}
+
 export function DevThread({ d, working }: { d: Demand; working: boolean }) {
   const log = d.devLog ?? []
   const [showAll, setShowAll] = useState(false)
@@ -880,9 +915,19 @@ export function DevThread({ d, working }: { d: Demand; working: boolean }) {
               )}
             </>
           )}
-          <button type="button" className={cn('ml-auto cursor-pointer hover:text-zinc-200', showAll && 'text-purple')} title={showAll ? 'Uma de cada vez' : 'Ver tudo'} onClick={() => setShowAll(!showAll)}>
-            <List size={13} />
-          </button>
+          <span className="ml-auto flex items-center gap-2.5">
+            {d.sessionId && (
+              <CompactButton
+                d={d}
+                which="dev"
+                disabled={working}
+                long={log.filter((m) => m.role === 'user' && m.at > (d.devSummary?.at ?? 0)).length >= 10}
+              />
+            )}
+            <button type="button" className={cn('cursor-pointer hover:text-zinc-200', showAll && 'text-purple')} title={showAll ? 'Uma de cada vez' : 'Ver tudo'} onClick={() => setShowAll(!showAll)}>
+              <List size={13} />
+            </button>
+          </span>
         </div>
       )}
       {shown.map((m, i) =>

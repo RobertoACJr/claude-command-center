@@ -116,6 +116,7 @@ const api: CommandCenterApi = {
   planRelease: (id) => ipcRenderer.invoke('plan:release', id),
   planUndoReplan: (id) => ipcRenderer.invoke('plan:undoReplan', id),
   planCheck: (id) => ipcRenderer.invoke('plan:check', id),
+  demandCompact: (id, which) => ipcRenderer.invoke('demand:compact', id, which),
   demandBrowserTest: (id, opts) => ipcRenderer.invoke('demands:browserTest', id, opts),
   demandRemoveBrowserTest: (id, testId) => ipcRenderer.invoke('demands:removeBrowserTest', id, testId),
   findingAdd: (id, f) => ipcRenderer.invoke('finding:add', id, f),

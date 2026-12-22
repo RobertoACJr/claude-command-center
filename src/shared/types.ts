@@ -1041,6 +1041,10 @@ export interface Demand {
   designApproved: boolean
   /** Conversa do Claude desta demanda */
   sessionId: string | null
+  /** Resumo da sessão de implementação compactada: entra no começo da próxima sessão */
+  devSummary?: { text: string; at: number; turns: number } | null
+  /** Resumo da Conversa compactada (até a mensagem `upto`); as sessões dos agentes recomeçam dele */
+  chatSummary?: { text: string; at: number; upto: number } | null
   /** Última revisão com IA (rascunho até publicar) */
   review: DemandReview | null
   reviewAi: ReviewAi
@@ -1112,7 +1116,7 @@ export interface Demand {
 /** O que a IA está fazendo agora numa demanda */
 export interface DemandBusy {
   demandId: string
-  what: 'jira' | 'analysis' | 'design' | 'dev' | 'branch' | 'review' | 'plan' | 'ask' | 'contract' | 'plancheck' | 'browsertest'
+  what: 'jira' | 'analysis' | 'design' | 'dev' | 'branch' | 'review' | 'plan' | 'ask' | 'contract' | 'plancheck' | 'browsertest' | 'compact'
   runId?: string
 }
 
@@ -1644,6 +1648,8 @@ export interface CommandCenterApi {
   onMiniDemand(cb: (demandId: string) => void): () => void
   /** A IA confere no código quais fases do plano já foram feitas (e marca) */
   planCheck(demandId: string): Promise<OpResult>
+  /** Compacta a conversa (dev = implementação; chat = Conversa): a IA resume e a próxima mensagem começa uma sessão nova com o resumo */
+  demandCompact(demandId: string, which: 'dev' | 'chat'): Promise<OpResult>
   /** O Claude abre o navegador (Playwright), testa a demanda e tira prints */
   /** mock: responde a API com os exemplos do Contrato (+ extraMocks em JSON), sem precisar do back */
   demandBrowserTest(demandId: string, opts: { url: string; instructions: string; headed: boolean; mock?: boolean; extraMocks?: string }): Promise<OpResult>

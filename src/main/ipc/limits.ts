@@ -52,6 +52,7 @@ export function registerLimitsIpc(d: {
   ipcMain.handle('plan:start', (_e, id: string) => plans.start(String(id)))
   ipcMain.handle('plan:pause', (_e, id: string) => plans.pause(String(id)))
   ipcMain.handle('plan:release', (_e, id: string) => plans.release(String(id)))
+  ipcMain.handle('demand:compact', (_e, id: string, which: string) => demands.compact(String(id), which === 'chat' ? 'chat' : 'dev'))
   ipcMain.handle('plan:undoReplan', (_e, id: string) => plans.undoReplan(String(id)))
   ipcMain.handle('plan:check', async (_e, id: string) => {
     await demands.readyRefs(String(id))

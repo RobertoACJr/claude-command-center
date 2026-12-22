@@ -84,6 +84,8 @@ export function normDemand(r: Partial<Demand>): Demand {
     findings: Array.isArray(r.findings)
       ? (r.findings as DemandFinding[]).filter((x) => x && typeof x.id === 'string' && typeof x.text === 'string').slice(-200)
       : [],
+    devSummary: r.devSummary && typeof r.devSummary.text === 'string' ? r.devSummary : null,
+    chatSummary: r.chatSummary && typeof r.chatSummary.text === 'string' ? r.chatSummary : null,
     priority: r.priority === 'alta' || r.priority === 'baixa' ? r.priority : 'normal',
     rank: typeof r.rank === 'number' && Number.isFinite(r.rank) ? r.rank : undefined,
     paused:
@@ -858,7 +860,9 @@ export class DemandManager {
     string,
     {
       demandId: string
-      what: 'analysis' | 'design' | 'dev' | 'review' | 'review1' | 'plan' | 'ask' | 'chat' | 'contract' | 'plancheck' | 'browsertest'
+      what: 'analysis' | 'design' | 'dev' | 'review' | 'review1' | 'plan' | 'ask' | 'chat' | 'contract' | 'plancheck' | 'browsertest' | 'compact'
+      /** Compactar: qual conversa */
+      compact?: 'dev' | 'chat'
       /** Teste no navegador: qual e onde ficam os prints */
       browser?: { testId: string; dir: string }
       /** Pergunta feita (what = ask) */
@@ -1087,6 +1091,8 @@ export class DemandManager {
       d.browserTests = old.browserTests
       // Ajustes têm status mudado pelo app (corrigindo/conferir): só pelas ações próprias
       d.findings = old.findings
+      d.devSummary = old.devSummary
+      d.chatSummary = old.chatSummary
       d.share = old.share
       d.chat = old.chat
       d.devLog = old.devLog
@@ -1529,6 +1535,54 @@ export class DemandManager {
     return { ok: true, message: 'Teste removido.' }
   }
 
+  /**
+   * Compactar a conversa: a IA resume o que foi feito/decidido/falta, e a próxima mensagem começa
+   * uma sessão nova com esse resumo (o histórico não é relido a cada mensagem: gasta menos).
+   * dev = a sessão da implementação (o Claude resume a própria sessão); chat = a Conversa.
+   */
+  compact(id: string, which: 'dev' | 'chat'): OpResult {
+    const d = this.get(id)
+    if (!d) return { ok: false, message: 'Demanda não encontrada.' }
+    if (this.busy.has(id)) return { ok: false, message: 'Essa demanda já está com uma tarefa em andamento.' }
+    const p = this.projectOf(d)
+    if (!p) return { ok: false, message: 'O projeto desta demanda não existe mais.' }
+    if (which === 'dev' && !d.sessionId) return { ok: false, message: 'A implementação ainda não tem conversa para compactar.' }
+    if (which === 'chat') {
+      if (d.chatPending) return { ok: false, message: 'Espere a resposta da Conversa (ou pare).' }
+      const rest = (d.chat ?? []).slice(d.chatSummary?.upto ?? 0).filter((m) => !m.failed)
+      if (rest.length < 2) return { ok: false, message: 'A Conversa ainda é curta, não precisa compactar.' }
+    }
+    const ask = `Vou COMPACTAR esta conversa: a próxima mensagem começa uma sessão nova só com o seu resumo. Escreva o resumo
+que você precisaria para continuar sem perder nada, em tópicos curtos:
+- Objetivo e decisões tomadas (e o porquê, se importar)
+- O que já foi feito (arquivos/telas/endpoints mexidos, commits)
+- O que falta e o próximo passo
+- Pendências, dúvidas em aberto, armadilhas e cuidados que você descobriu
+- Comandos/caminhos úteis
+Não repita o card nem o desenho (eles vêm no contexto da sessão nova). Responda SÓ com o resumo.`
+    const content =
+      which === 'dev'
+        ? ask
+        : `## Conversa sobre a demanda ${d.key}\n${d.chatSummary?.text ? `### Resumo anterior\n${d.chatSummary.text}\n\n### Depois do resumo\n` : ''}${chatTranscript((d.chat ?? []).slice(d.chatSummary?.upto ?? 0).filter((m) => !m.failed).slice(-60))}\n\n---\n${ask}`
+    const runId = this.runs.start({
+      kind: 'claude',
+      tab: `demand:${d.id}`,
+      title: `${d.key} · compactar ${which === 'dev' ? 'implementação' : 'conversa'}`,
+      action: which === 'dev' ? 'implement' : 'chat',
+      content,
+      cwd: p.path,
+      projectId: p.id,
+      origin: 'demanda',
+      readOnly: true,
+      tier: 'light',
+      resumeSessionId: which === 'dev' ? d.sessionId ?? undefined : undefined,
+      addDirs: this.extraDirs(d)
+    })
+    this.running.set(runId, { demandId: id, what: 'compact', text: [], compact: which })
+    this.setBusy(id, { demandId: id, what: 'compact', runId })
+    return { ok: true, message: 'Resumindo a conversa…' }
+  }
+
   /** Grava o plano por fases (vem do PlanRunner) */
   setPlan(id: string, plan: DemandPlan | null, note?: string): void {
     const d = this.get(id)
@@ -1554,12 +1608,20 @@ export class DemandManager {
     const p = this.projectOf(d)
     if (!p) return { ok: false, message: 'O projeto desta demanda não existe mais.' }
     const field = opts.queueCopy ? 'queueSessionId' : 'sessionId'
-    if (fresh) d[field] = null
+    if (fresh) {
+      d[field] = null
+      // "Nova conversa" começa do zero de verdade (sem o resumo da compactada)
+      if (field === 'sessionId') d.devSummary = null
+    }
     const session = d[field]
     const first = !session
     const refs = this.refs(d)
+    // Sessão compactada: a nova começa do resumo (continua de onde parou, não do zero)
+    const summary = first && field === 'sessionId' && d.devSummary?.text ? d.devSummary.text : ''
     const content = first
-      ? implementPrompt(demandContext(d, p, refs), d) + (message.trim() ? `\n\nObservação: ${message.trim()}` : '')
+      ? summary
+        ? `${demandContext(d, p, refs)}\n\n## Resumo da sessão anterior (a conversa foi compactada: continue de onde parou)\n${summary}\n\n## Agora\n${message.trim() || 'Continue a implementação de onde parou.'}`
+        : implementPrompt(demandContext(d, p, refs), d) + (message.trim() ? `\n\nObservação: ${message.trim()}` : '')
       : message.trim()
     if (!content) return { ok: false, message: 'Escreva o que o Claude deve fazer.' }
     const runId = this.runs.start({
@@ -1612,8 +1674,11 @@ export class DemandManager {
       lastOwn = i
       break
     }
-    const unseen = chat.slice(lastOwn + 1).filter((m) => !m.failed)
-    const recap = unseen.length ? `## Conversa até aqui (o que você ainda não viu)\n${chatTranscript(unseen.slice(-20))}\n\n` : ''
+    // Conversa compactada: o resumo substitui o que veio antes dele
+    const from = Math.max(lastOwn + 1, d.chatSummary?.upto ?? 0)
+    const unseen = chat.slice(from).filter((m) => !m.failed)
+    const summaryPart = !sid && d.chatSummary?.text ? `## Resumo da conversa até aqui (compactada)\n${d.chatSummary.text}\n\n` : ''
+    const recap = summaryPart + (unseen.length ? `## Conversa até aqui (o que você ainda não viu)\n${chatTranscript(unseen.slice(-20))}\n\n` : '')
     const branch = `A branch da demanda é ${d.key}${d.sessionId ? ' (já tem implementação: use git diff para ver o que mudou)' : ''}.`
     const cards = extra.trim() ? `## Cards do Jira citados na mensagem (o app já buscou; não precisa ir ao Jira)\n${extra.trim()}\n\n` : ''
     const content =
@@ -1653,6 +1718,7 @@ export class DemandManager {
     if (d.chatPending) return { ok: false, message: 'Espere a resposta (ou pare) antes de limpar.' }
     d.chat = []
     d.chatSessions = {}
+    d.chatSummary = null
     d.qa = []
     this.persist(d)
     return { ok: true, message: 'Conversa apagada.' }
@@ -2577,6 +2643,26 @@ ${q}`
         this.note(d, `Contrato de API ${e.killed ? 'interrompido' : 'falhou'}: a IA não devolveu o JSON (veja a aba da demanda nos terminais)`)
         this.persist(d)
       }
+      return
+    }
+    if (r.what === 'compact') {
+      const summary = ok ? extractResult(text).trim() : ''
+      if (summary.length >= 40) {
+        if (r.compact === 'dev') {
+          const turns = (d.devLog ?? []).filter((m) => m.role === 'user').length
+          d.devSummary = { text: summary.slice(0, 20_000), at: Date.now(), turns }
+          d.sessionId = null
+          d.devLog = [
+            ...(d.devLog ?? []),
+            { role: 'ai' as const, text: `**Conversa compactada.** A próxima mensagem começa uma sessão nova a partir deste resumo:\n\n${summary}`, at: Date.now() }
+          ].slice(-200)
+        } else {
+          d.chatSummary = { text: summary.slice(0, 20_000), at: Date.now(), upto: (d.chat ?? []).length }
+          d.chatSessions = {}
+        }
+        this.note(d, `${r.compact === 'dev' ? 'Implementação' : 'Conversa'} compactada: a próxima mensagem começa do resumo`)
+      } else this.note(d, `Compactar ${e.killed ? 'interrompido' : 'falhou'}: a conversa continua como estava`)
+      this.persist(d)
       return
     }
     if (r.what === 'browsertest' && r.browser) {

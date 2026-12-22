@@ -7,7 +7,7 @@ import { onlyEnabled, useAis } from '../../lib/ais'
 import { AI_LABEL, Collapse, FullText, Md, areaCls } from './shared'
 import type { DemandTabProps } from './tabProps'
 import { ClaudeSessionsList } from '../ClaudeSessions'
-import { DocsBox } from './boxes'
+import { CompactButton, DocsBox } from './boxes'
 import { HelpTip } from '../settings/shared'
 
 const PREF = 'helice.chatAi'
@@ -111,6 +111,9 @@ export function ChatTab({ d, change, setResult }: Pick<DemandTabProps, 'd' | 'ch
           </div>
         )}
         <div className="ml-auto flex items-center gap-2.5 text-zinc-500">
+          {chat.length - (d.chatSummary?.upto ?? 0) >= 2 && (
+            <CompactButton d={d} which="chat" disabled={!!pending} long={chat.length - (d.chatSummary?.upto ?? 0) >= 16} />
+          )}
           {turns.length > 1 && (
             <button type="button" title={all ? 'Mostrar uma pergunta por vez' : 'Ver a conversa inteira'} className={cn('cursor-pointer hover:text-zinc-200', all && 'text-purple')} onClick={() => setAll(!all)}>
               <List size={13} />

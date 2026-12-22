@@ -201,6 +201,7 @@ export function DemandModal({
         plan: 'Dividindo em fases…',
         plancheck: 'Conferindo no código o que já foi feito…',
         browsertest: 'Testando no navegador…',
+        compact: 'Compactando a conversa…',
         ask: 'Respondendo sua pergunta…',
         contract: `${AI_LABEL[d.ai]} montando o contrato de API…`
       }[busy.what]
@@ -220,6 +221,7 @@ export function DemandModal({
     contract: 'contrato',
     browsertest: 'testar',
     plancheck: 'resumo',
+    compact: 'dev',
     jira: 'contexto'
   }
   const runningTab = busy ? busyTab[busy.what] : undefined

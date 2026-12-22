@@ -155,3 +155,27 @@ test('revisão sem diferença avisa que não há o que revisar', async () => {
   m.save(normDemand({ id: 'y', projectId: 'w2', key: 'WEB-8' }))
   assert.match((await m.review('y')).message, /ainda não existe/)
 })
+
+test('compactar a implementação: resume a sessão e a próxima começa nova com o resumo', () => {
+  const runs = fakeRuns()
+  const m = new DemandManager(tempDir(), runs as any, () => {})
+  m.save(normDemand({ id: 'c1', projectId: 'web', key: 'WEB-9', context: 'filtro' }))
+  assert.equal(m.compact('c1', 'dev').ok, false, 'sem sessão não compacta')
+  const i1 = m.implement('c1', 'faz o filtro')
+  m.handleRunEvent({ runId: i1.runId!, tab: 'demand:c1', type: 'session', sessionId: 's-1' })
+  m.handleRunEvent({ runId: i1.runId!, tab: 'demand:c1', type: 'exit', code: 0, signal: null, killed: false })
+  const c = m.compact('c1', 'dev')
+  assert.equal(c.ok, true, c.message)
+  const cr = runs.started[runs.started.length - 1]
+  assert.equal(cr.req.resumeSessionId, 's-1')
+  assert.equal(cr.req.readOnly, true)
+  m.handleRunEvent({ runId: cr.id, tab: 'demand:c1', type: 'lines', lines: [{ kind: 'claude', text: '- Feito: filtro por data em pedidos.ts\n- Falta: botão limpar e testes' }] })
+  m.handleRunEvent({ runId: cr.id, tab: 'demand:c1', type: 'exit', code: 0, signal: null, killed: false })
+  assert.equal(m.get('c1')!.sessionId, null)
+  assert.match(m.get('c1')!.devSummary!.text, /botão limpar/)
+  m.implement('c1', 'agora o botão limpar')
+  const nr = runs.started[runs.started.length - 1]
+  assert.equal(nr.req.resumeSessionId, undefined)
+  assert.match(nr.req.content, /Resumo da sessão anterior/)
+  assert.match(nr.req.content, /agora o botão limpar/)
+})

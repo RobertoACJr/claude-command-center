@@ -14,7 +14,8 @@ const BUSY: Record<DemandBusy['what'], string> = {
   ask: 'Respondendo…',
   contract: 'Montando o contrato…',
   plancheck: 'Conferindo as fases…',
-  browsertest: 'Testando no navegador…'
+  browsertest: 'Testando no navegador…',
+  compact: 'Compactando a conversa…'
 }
 
 /**
