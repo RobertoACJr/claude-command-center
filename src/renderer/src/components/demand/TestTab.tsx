@@ -67,7 +67,7 @@ function BrowserTestBox({
         <div className="flex items-center gap-1.5 text-xs font-semibold text-zinc-200">
           <Globe size={13} /> Testar no navegador com o Claude
         </div>
-        <p className="mt-0.5 text-[11px] text-zinc-500">
+        <p className="hint mt-0.5 text-[11px] text-zinc-500">
           Ele abre o app, segue o roteiro (o seu, ou o "Como testar" abaixo) e tira print de cada passo. Não mexe no código. Use o ambiente local ou de teste: ele clica de verdade.
         </p>
       </div>
@@ -87,7 +87,7 @@ function BrowserTestBox({
         </label>
         {mock && (
           <>
-            <p className="text-[11px] text-zinc-500">
+            <p className="hint text-[11px] text-zinc-500">
               Só o front precisa estar no ar. As chamadas com exemplo JSON no Contrato respondem na hora; se faltar alguma (login, usuário…), o Claude cria o mock no meio do teste e te devolve o JSON para guardar aqui.
             </p>
             <button type="button" className="cursor-pointer text-[11px] text-purple hover:underline" onClick={() => setShowExtra(!showExtra)}>
@@ -264,7 +264,7 @@ function FindingsBox({ d, working, act, onRetest }: { d: Demand; working: boolea
           <ListPlus size={13} /> Ajustes: erros, inconsistências e melhorias
           {open.length > 0 && <span className="font-normal text-zinc-500">· {open.length} em aberto</span>}
         </div>
-        <p className="mt-0.5 text-[11px] text-zinc-500">
+        <p className="hint mt-0.5 text-[11px] text-zinc-500">
           Achou algo testando? Anote aqui (cole um print com Ctrl+V). Depois mande os escolhidos para o Claude corrigir na branch da demanda; quando ele terminar, eles ficam "a conferir" para você testar de novo.
         </p>
       </div>

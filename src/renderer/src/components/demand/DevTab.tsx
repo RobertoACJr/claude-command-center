@@ -162,7 +162,7 @@ export function DevTab(props: DemandTabProps) {
               </div>
             </div>
             {!d.sessionId && (
-              <p className="text-[11px] text-zinc-500">
+              <p className="hint text-[11px] text-zinc-500">
                 A primeira mensagem leva o card, o contexto, a transcrição e o desenho{d.designApproved ? ' aprovado' : ' (ainda não aprovado)'}. O
                 Claude implementa sem commit nem push; você testa e pede ajustes aqui, no terminal da demanda ou pelo Telegram
                 (/demanda {d.key} texto).
@@ -267,7 +267,7 @@ function TestBranchBar({
   if (d.noCard) return null
   if (!envs.length) {
     return (
-      <p className="text-[11px] text-zinc-500">
+      <p className="hint text-[11px] text-zinc-500">
         Quer um botão para mandar esta branch para o ambiente de testes? No cadastro do projeto, crie a variável <code>branch_testes</code> (ex:
         homolog) e/ou <code>branch_beta</code>.
       </p>

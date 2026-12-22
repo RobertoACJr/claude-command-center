@@ -43,7 +43,7 @@ export function ContractTab({ d, change, act, working, busy, setResult }: Pick<D
 
   return (
     <div className="space-y-3" data-testid="demand-contract">
-      <p className="text-[11px] text-zinc-500">
+      <p className="hint text-[11px] text-zinc-500">
         Quais endpoints a demanda usa, o que envia, o que espera de volta e os erros. A IA monta lendo o front e conferindo o back relacionado na branch {d.key}. Vale para
         todas as demandas deste card (front e back) e entra no contexto da implementação e da revisão.
       </p>

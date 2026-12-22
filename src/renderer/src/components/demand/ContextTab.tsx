@@ -232,7 +232,7 @@ function LinkCardBox({ d, act }: { d: DemandTabProps['d']; act: DemandTabProps['
   return (
     <div className="rounded-xl border border-dashed border-violet/40 bg-violet/5 p-3" data-testid="study-box">
       <div className="text-xs font-semibold text-zinc-200">Estudo sem card ({d.key})</div>
-      <p className="mt-0.5 text-[11px] text-zinc-500">
+      <p className="hint mt-0.5 text-[11px] text-zinc-500">
         Escreva abaixo o que você quer entender (o fluxo, os arquivos, as dúvidas) e use a Análise para o Claude investigar o projeto. Quando
         virar card no Jira, ligue aqui: o número muda e o card é puxado.
       </p>

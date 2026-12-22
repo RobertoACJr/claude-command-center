@@ -1,6 +1,6 @@
 // Caixas da janela da demanda: imagens, dúvidas, comentários do PR, aprendizado, cópia da fila, PR, escolha da IA
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { CheckCircle2, ClipboardList, ClipboardPaste, Copy, Download, ExternalLink, FileText, GitBranch, GitMerge, GitPullRequest, Lightbulb, Link2, ListTodo, Loader2, MessageSquare, MessageSquarePlus, MessageSquareReply, Paperclip, PenLine, Play, RefreshCw, RotateCcw, Search, Send, Sparkles, Square, SquareTerminal, Trash2 } from 'lucide-react'
+import { CheckCircle2, ClipboardList, ClipboardPaste, Copy, Download, ExternalLink, FileText, GitBranch, GitMerge, GitPullRequest, Lightbulb, Link2, ListTodo, Loader2, MessageSquare, MessageSquarePlus, MessageSquareReply, Paperclip, PenLine, Play, RefreshCw, RotateCcw, Search, Send, Sparkles, Square, SquareTerminal, Trash2, ChevronLeft, ChevronRight, List } from 'lucide-react'
 import type { Demand, DemandAi, DemandBusy, DemandQueueCopy, DemandStatus, GitInfo, OpResult, PrComment, PrDraft, Project, ReviewAi } from '@shared/types'
 import { looksLikeRule } from '@shared/text'
 import { ShotsView } from '../ShotsView'
@@ -299,7 +299,7 @@ export function QueueCopyBox({
           </Button>
         </div>
       </div>
-      <p className="text-[11px] text-zinc-500">
+      <p className="hint text-[11px] text-zinc-500">
         A fila trabalha numa pasta separada, sem mexer na sua (usando o node_modules do projeto, sem instalar de novo).
         A cópia some sozinha quando a demanda vira Feita e o trabalho já está na branch. Cada tarefa vira um commit local em fila/{d.key}; "Trazer"
         junta esses commits na branch {d.key} (se ela estiver aberta no card, faz merge; precisa estar sem alterações
@@ -386,7 +386,7 @@ export function PrBox({ d, onResult }: { d: Demand; onResult: (r: OpResult) => v
               </Button>
             </div>
           </div>
-          <p className="text-[11px] text-zinc-500">
+          <p className="hint text-[11px] text-zinc-500">
             Faz o push da branch {d.key} e abre o PR contra a {draft?.base} com o GitHub CLI (gh). Nada acontece antes de você
             confirmar.
           </p>
@@ -434,7 +434,7 @@ export function AiRow({
           <Search size={12} /> {label} com {AI_LABEL[ai]}
         </Button>
       </div>
-      <p className="text-[11px] text-zinc-500">{hint}</p>
+      <p className="hint text-[11px] text-zinc-500">{hint}</p>
     </div>
   )
 }
@@ -470,7 +470,7 @@ export function TestChecklistBox({ d, change }: { d: Demand; change: (p: Partial
         )}
       </div>
       {!list.length && (
-        <p className="text-[11px] text-zinc-500">
+        <p className="hint text-[11px] text-zinc-500">
           {fromDesign.length ? 'O desenho tem uma seção "Como testar": clique em pegar do desenho.' : 'Sai do "Como testar" do desenho, ou adicione itens aqui.'} Vai
           marcado para a descrição do PR.
         </p>
@@ -606,7 +606,7 @@ export function TestsBox({
         </div>
       </div>
       {!hasAll && !hasRelated && (
-        <p className="text-[11px] text-zinc-500">
+        <p className="hint text-[11px] text-zinc-500">
           Configure no cadastro do projeto o comando de testes (ex: <code>npm test</code>) e, se der, o dos testes relacionados (ex:{' '}
           <code>npx vitest related {'{arquivos}'} --run</code> ou <code>npx jest --findRelatedTests {'{arquivos}'}</code>).
         </p>
@@ -828,7 +828,7 @@ export function ShareBox({ d, onResult }: { d: Demand; onResult: (r: OpResult) =
           Atualizar sozinho quando a demanda mudar (no máximo a cada minuto)
         </label>
       ) : (
-        <p className="text-[11px] text-zinc-500">
+        <p className="hint text-[11px] text-zinc-500">
           Uma página com o andamento e o planejamento para o chefe ou o time acompanharem em paralelo (como um artefato compartilhado). Quem tem GitHub pode
           comentar na página; para ele editar, use o Planejamento .md no rodapé.
         </p>
@@ -841,19 +841,49 @@ export function ShareBox({ d, onResult }: { d: Demand; onResult: (r: OpResult) =
 export function DevThread({ d, working }: { d: Demand; working: boolean }) {
   const log = d.devLog ?? []
   const [showAll, setShowAll] = useState(false)
+  // Uma mensagem sua + a(s) resposta(s) por vez (como na Conversa); anterior/próxima para navegar
+  const turns: typeof log[] = []
+  for (const m of log) {
+    if (m.role === 'user' || !turns.length) turns.push([m])
+    else turns[turns.length - 1].push(m)
+  }
+  const [page, setPage] = useState<number | null>(null)
+  const last = Math.max(0, turns.length - 1)
+  const cur = page === null ? last : Math.min(page, last)
   const end = useRef<HTMLDivElement>(null)
+  useEffect(() => setPage(null), [log.length])
   useEffect(() => {
-    end.current?.scrollIntoView({ block: 'nearest' })
-  }, [log.length, working])
+    if (showAll) end.current?.scrollIntoView({ block: 'nearest' })
+  }, [log.length, working, showAll])
   if (!log.length && !working) return null
-  const shown = showAll ? log : log.slice(-6)
+  const shown = showAll ? log : turns[cur] ?? []
   const fmt = (t: number) => new Date(t).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })
   return (
     <div className="space-y-2" data-testid="dev-thread">
-      {log.length > shown.length && (
-        <button type="button" className="cursor-pointer text-[11px] text-zinc-500 hover:text-zinc-300" onClick={() => setShowAll(true)}>
-          ver as {log.length - shown.length} mensagem(ns) anteriores
-        </button>
+      {turns.length > 1 && (
+        <div className="flex items-center gap-1 text-[11px] text-zinc-500" data-testid="dev-pager">
+          {!showAll && (
+            <>
+              <button type="button" title="Anterior" disabled={cur === 0} className="cursor-pointer rounded p-0.5 hover:text-zinc-200 disabled:cursor-default disabled:opacity-30" onClick={() => setPage(cur - 1)}>
+                <ChevronLeft size={14} />
+              </button>
+              <span className="tabular-nums">
+                {cur + 1} de {turns.length}
+              </span>
+              <button type="button" title="Próxima" disabled={cur === last} className="cursor-pointer rounded p-0.5 hover:text-zinc-200 disabled:cursor-default disabled:opacity-30" onClick={() => setPage(cur + 1 >= last ? null : cur + 1)}>
+                <ChevronRight size={14} />
+              </button>
+              {cur !== last && (
+                <button type="button" className="ml-1 cursor-pointer text-purple hover:underline" onClick={() => setPage(null)}>
+                  última
+                </button>
+              )}
+            </>
+          )}
+          <button type="button" className={cn('ml-auto cursor-pointer hover:text-zinc-200', showAll && 'text-purple')} title={showAll ? 'Uma de cada vez' : 'Ver tudo'} onClick={() => setShowAll(!showAll)}>
+            <List size={13} />
+          </button>
+        </div>
       )}
       {shown.map((m, i) =>
         m.role === 'user' ? (
@@ -893,7 +923,7 @@ export function DevThread({ d, working }: { d: Demand; working: boolean }) {
           </div>
         )
       )}
-      {working && (
+      {working && (showAll || cur === last) && (
         <div className="flex items-center gap-2 text-xs text-zinc-500">
           <Loader2 size={13} className="animate-spin text-purple" /> Claude trabalhando… (acompanhe na barra do topo)
         </div>
@@ -934,7 +964,12 @@ export function DocsBox({ d, onResult, compact }: { d: Demand; onResult: (r: OpR
   }
   return (
     <div
-      className={cn('space-y-2 rounded-xl border border-dashed p-3 transition-colors', over ? 'border-violet/60 bg-violet/[0.06]' : 'border-line')}
+      // Vazia: uma linha discreta; com documentos: a caixa com a lista
+      className={cn(
+        'space-y-2 rounded-xl border border-dashed transition-colors',
+        docs.length ? 'p-3' : 'px-3 py-1.5',
+        over ? 'border-violet/60 bg-violet/[0.06]' : docs.length ? 'border-line' : 'border-line/60'
+      )}
       onDragOver={(e) => {
         e.preventDefault()
         setOver(true)
@@ -952,10 +987,10 @@ export function DocsBox({ d, onResult, compact }: { d: Demand; onResult: (r: OpR
       data-testid="docs-box"
     >
       <div className="flex flex-wrap items-center gap-2">
-        <span className="text-xs font-medium text-zinc-300">Documentos e artefatos</span>
-        {!compact && <span className="text-[11px] text-zinc-500">no claude.ai: abra o artefato → Copiar → aqui "Colar artefato" (ou arraste um .md/.txt/.html)</span>}
+        <span className={cn('text-xs', docs.length ? 'font-medium text-zinc-300' : 'text-zinc-500')}>{docs.length ? `Documentos e artefatos (${docs.length})` : '+ Documentos e artefatos'}</span>
+        {!compact && <span className="hint text-[11px] text-zinc-500">no claude.ai: abra o artefato → Copiar → aqui "Colar artefato" (ou arraste um .md/.txt/.html)</span>}
         <div className="ml-auto flex gap-1.5">
-          <Button size="sm" variant="primary" disabled={busy} onClick={() => void pasteClipboard()} data-testid="docs-paste">
+          <Button size="sm" variant={docs.length ? 'primary' : 'ghost'} disabled={busy} onClick={() => void pasteClipboard()} data-testid="docs-paste">
             {busy ? <Loader2 size={12} className="animate-spin" /> : <ClipboardPaste size={12} />} Colar artefato
           </Button>
           <label className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-lg border border-line px-2.5 text-xs text-zinc-300 hover:border-violet/50">

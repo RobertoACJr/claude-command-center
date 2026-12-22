@@ -1,4 +1,5 @@
-import { useEffect, useRef, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { CircleHelp } from 'lucide-react'
 import { cn } from '../../lib/utils'
 import type { Tab } from './shared'
 
@@ -24,6 +25,22 @@ const GROUP: Record<DemandTabItem['group'], string> = { inicio: '', planejar: 'P
  */
 export function DemandTabs({ tabs, tab, setTab }: { tabs: DemandTabItem[]; tab: Tab; setTab: (t: Tab) => void }) {
   const bar = useRef<HTMLDivElement>(null)
+  // Explicações das caixas (textos de ajuda): escondidas por padrão para deixar a tela limpa
+  const [hints, setHints] = useState(() => {
+    try {
+      return localStorage.getItem('helice.hints') === '1'
+    } catch {
+      return false
+    }
+  })
+  useEffect(() => {
+    document.body.classList.toggle('hints-on', hints)
+    try {
+      localStorage.setItem('helice.hints', hints ? '1' : '0')
+    } catch {
+      /* só nesta sessão */
+    }
+  }, [hints])
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
       if (!e.altKey || e.ctrlKey || e.metaKey) return
@@ -84,6 +101,15 @@ export function DemandTabs({ tabs, tab, setTab }: { tabs: DemandTabItem[]; tab: 
             </div>
           )
         })}
+        <button
+          type="button"
+          data-testid="demand-hints"
+          title={hints ? 'Esconder as explicações das caixas' : 'Mostrar as explicações das caixas (o que cada coisa faz)'}
+          onClick={() => setHints(!hints)}
+          className={cn('mb-2.5 ml-auto shrink-0 cursor-pointer rounded-md p-1', hints ? 'text-purple' : 'text-zinc-600 hover:text-zinc-300')}
+        >
+          <CircleHelp size={14} />
+        </button>
       </div>
     </div>
   )

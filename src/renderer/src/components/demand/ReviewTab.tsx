@@ -72,7 +72,7 @@ export function ReviewTab({
             </Button>
           )}
         </div>
-        <p className="text-[11px] text-zinc-500">
+        <p className="hint text-[11px] text-zinc-500">
           Compara a branch <code className="font-mono text-purple">{d.key}</code> com a principal (commits + o que ainda está sem
           commit) e revisa como num PR, seguindo o card, o desenho e o guia do projeto. Nada é alterado.{' '}
           <b className="text-zinc-400">ChatGPT → Claude</b>: o ChatGPT faz a primeira passada (mais barata) e o Claude confere e
@@ -132,7 +132,7 @@ export function ReviewTab({
               <Md text={rv.text} />
             </Collapse>
           )}
-          <p className="text-[11px] text-zinc-500">
+          <p className="hint text-[11px] text-zinc-500">
             É um rascunho: nada vai para o GitHub sem você clicar em "Publicar no PR" (usa o GitHub CLI, <code>gh</code>, e o PR
             aberto da branch).
           </p>

@@ -410,7 +410,22 @@ function ProjectCard({
   onError: (msg: string) => void
   scriptActions: ScriptActions
 }) {
-  const [showScripts, setShowScripts] = useState(true)
+  // Scripts recolhidos por padrão (cartão mais limpo); lembra o que você abriu, por projeto
+  const [showScripts, setShowScriptsRaw] = useState(() => {
+    try {
+      return localStorage.getItem(`helice.projScripts.${p.id}`) === '1'
+    } catch {
+      return false
+    }
+  })
+  const setShowScripts = (v: boolean) => {
+    setShowScriptsRaw(v)
+    try {
+      localStorage.setItem(`helice.projScripts.${p.id}`, v ? '1' : '0')
+    } catch {
+      /* só nesta sessão */
+    }
+  }
   // Aberto/fechado lembrado por projeto
   const [showDemands, setShowDemands] = usePersistentBool(`helice.demandas.${p.id}`, true)
   const [showDone, setShowDone] = useState(false)

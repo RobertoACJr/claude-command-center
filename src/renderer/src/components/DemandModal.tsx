@@ -310,7 +310,7 @@ export function DemandModal({
         </label>
       )}
       {/* Cabeçalho: número, título, etapa, IA */}
-      <div className={cn('grid gap-2', isNew ? 'grid-cols-[140px_minmax(0,1fr)_150px]' : 'grid-cols-[140px_minmax(0,1fr)_150px_190px_auto_auto]')}>
+      <div className={cn('grid gap-2', isNew ? 'grid-cols-[140px_minmax(0,1fr)_150px]' : 'grid-cols-[140px_minmax(0,1fr)_150px_110px_auto_auto]')}>
         <input
           data-testid="demand-key"
           className={inputCls + ' font-mono uppercase'}
@@ -347,9 +347,9 @@ export function DemandModal({
               title="Prioridade (ordem nas listas e no quadro)"
               data-testid="demand-priority"
             >
-              <option value="alta">↑ Prioridade alta</option>
-              <option value="normal">Prioridade normal</option>
-              <option value="baixa">↓ Deixar para depois</option>
+              <option value="alta">↑ Alta</option>
+              <option value="normal">Normal</option>
+              <option value="baixa">↓ Depois</option>
             </select>
             <button
               type="button"
@@ -376,7 +376,8 @@ export function DemandModal({
                 d.paused ? 'border-amber-400/50 text-amber-200 hover:bg-amber-400/10' : 'border-line text-zinc-300 hover:bg-white/5'
               )}
             >
-              {d.paused ? <Play size={12} /> : <Pause size={12} />} {d.paused ? 'Retomar' : 'Pausar'}
+              {d.paused ? <Play size={12} /> : <Pause size={12} />}
+              <span className="hidden lg:inline">{d.paused ? 'Retomar' : 'Pausar'}</span>
             </button>
           </>
         )}

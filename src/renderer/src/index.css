@@ -214,3 +214,11 @@ input[type='checkbox']:disabled {
 .no-scrollbar::-webkit-scrollbar {
   display: none;
 }
+
+/* Explicações das caixas da demanda: escondidas por padrão; o "?" nas abas mostra (fica salvo) */
+.hint {
+  display: none;
+}
+body.hints-on .hint {
+  display: block;
+}
