@@ -206,3 +206,11 @@ input[type='checkbox']:disabled {
   opacity: 0.45;
   cursor: not-allowed;
 }
+
+/* Barra que rola na horizontal sem mostrar a barra de rolagem (abas da demanda) */
+.no-scrollbar {
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}

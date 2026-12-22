@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { CheckCircle2, ClipboardList, Copy, Download, ExternalLink, GitBranch, GitMerge, GitPullRequest, Lightbulb, ListTodo, Loader2, MessageSquare, MessageSquarePlus, Pause, PenLine, PictureInPicture2, Play, RotateCcw, Search, Send, Square, SquareTerminal, Trash2, Upload } from 'lucide-react'
+import { CheckCircle2, ClipboardList, Copy, Download, ExternalLink, GitBranch, GitMerge, GitPullRequest, Lightbulb, ListTodo, Loader2, MessageSquare, MessageSquarePlus, Pause, PenLine, PictureInPicture2, Play, RotateCcw, Search, Send, Square, SquareTerminal, Trash2, Upload, LayoutDashboard, FileText, Braces, Hammer, FlaskConical, Monitor, History } from 'lucide-react'
 import type { Demand, DemandAi, DemandBusy, DemandPriority, DemandQueueCopy, DemandStatus, GitInfo, OpResult, PrComment, PrDraft, Project, ReviewAi } from '@shared/types'
 import { looksLikeRule } from '@shared/text'
 import { ShotsView } from './ShotsView'
@@ -19,6 +19,7 @@ import { WorkingBar } from './demand/WorkingBar'
 import { ShareBox } from './demand/boxes'
 import { planningMarkdown } from '@shared/planning'
 import { SummaryTab } from './demand/SummaryTab'
+import { DemandTabs, type DemandTabItem } from './demand/DemandTabs'
 import { TestTab } from './demand/TestTab'
 import { ContractTab } from './demand/ContractTab'
 import { ClaudeSessionsList } from './ClaudeSessions'
@@ -62,6 +63,16 @@ export function DemandModal({
 }) {
   const [draft, setDraft] = useState<Demand | null>(demand)
   const [tab, setTab] = useState<Tab>('contexto')
+  // Trocar de aba lembra qual era (por demanda), para abrir no mesmo lugar da próxima vez
+  const goTab = (t: Tab) => {
+    setTab(t)
+    if (demand?.id)
+      try {
+        localStorage.setItem(`helice.demandTab.${demand.id}`, t)
+      } catch {
+        /* sem armazenamento */
+      }
+  }
   const [result, setResult] = useState<OpResult | null>(null)
   const [msg, setMsg] = useState('')
   const [base, setBase] = useState('')
@@ -84,8 +95,14 @@ export function DemandModal({
     if (lastId.current !== demand.id) {
       lastId.current = demand.id
       setDraft(demand)
-      // Demanda já em andamento abre no Resumo (progresso); nova ou só com o card abre no contexto
-      setTab(isNew ? 'contexto' : demand.plan?.phases.length || demand.devLog?.length ? 'resumo' : demand.analysis ? 'analise' : 'contexto')
+      // Volta na aba em que você estava nesta demanda; senão: em andamento abre no Resumo, nova no contexto
+      let last: Tab | null = null
+      try {
+        last = isNew ? null : (localStorage.getItem(`helice.demandTab.${demand.id}`) as Tab | null)
+      } catch {
+        /* sem armazenamento */
+      }
+      setTab(isNew ? 'contexto' : last || (demand.plan?.phases.length || demand.devLog?.length ? 'resumo' : demand.analysis ? 'analise' : 'contexto'))
       setResult(null)
       setMsg('')
       setEditDesign(false)
@@ -171,7 +188,7 @@ export function DemandModal({
 
   /** O que as abas (Contexto, Análise, Desenho, Dev) usam */
   const tabProps: DemandTabProps = {
-    onCommit: onShowDiff && project ? () => onShowDiff(project.id, 'local', { key: d.key, title: d.title || d.jira?.summary || '' }) : undefined, d, isNew, tab, setTab, act, change, flush, projects, setResult, working, busy, editDesign, setEditDesign, base, setBase, companyRemote, splitRemotes, conflicts, setConflicts, currentBranch, git, goBranch, linkedProjects, msg, setMsg, onGitChanged, onOpenTerminal, onQueue, setLastSent, syncLinked, setSyncLinked }
+    onCommit: onShowDiff && project ? () => onShowDiff(project.id, 'local', { key: d.key, title: d.title || d.jira?.summary || '' }) : undefined, d, isNew, tab, setTab: goTab, act, change, flush, projects, setResult, working, busy, editDesign, setEditDesign, base, setBase, companyRemote, splitRemotes, conflicts, setConflicts, currentBranch, git, goBranch, linkedProjects, msg, setMsg, onGitChanged, onOpenTerminal, onQueue, setLastSent, syncLinked, setSyncLinked }
 
   const busyLabel = busy
     ? {
@@ -189,28 +206,39 @@ export function DemandModal({
       }[busy.what]
     : ''
 
+  // Abas agrupadas pelo fluxo; cada uma mostra contagem e se está pronta, rodando ou pedindo atenção
+  const planN = d.plan?.phases.length ?? 0
   const planDone = d.plan?.phases.filter((p) => p.status === 'feita' || p.status === 'aguardando').length ?? 0
-  const tabs: Array<[Tab, string]> = [
-    ...(!isNew ? [['resumo', d.plan?.phases.length ? `Resumo (${planDone}/${d.plan.phases.length})` : 'Resumo'] as [Tab, string]] : []),
-    ['contexto', 'Card e contexto'],
-    ['analise', 'Análise e estimativa'],
-    ['desenho', 'Desenho'],
-    ['contrato', d.contract?.endpoints.length ? `Contrato de API (${d.contract.endpoints.length})` : 'Contrato de API'],
-    ['dev', 'Implementação'],
-    [
-      'testar',
-      (() => {
-        const n = (d.findings ?? []).filter((f) => f.status !== 'resolvido' && f.status !== 'descartado').length
-        return n ? `Testar · ${n} ajuste(s)` : 'Testar'
-      })()
-    ],
-    ['revisao', 'Revisão'],
-    ['conversa', d.chatPending ? 'Conversa •' : (d.chat?.length ?? 0) ? `Conversa (${Math.ceil((d.chat?.length ?? 0) / 2)})` : 'Conversa'],
+  const openFindings = (d.findings ?? []).filter((f) => f.status !== 'resolvido' && f.status !== 'descartado')
+  const busyTab: Partial<Record<DemandBusy['what'], Tab>> = {
+    analysis: 'analise',
+    design: 'desenho',
+    plan: 'desenho',
+    dev: 'dev',
+    review: 'revisao',
+    ask: 'conversa',
+    contract: 'contrato',
+    browsertest: 'testar',
+    plancheck: 'resumo',
+    jira: 'contexto'
+  }
+  const runningTab = busy ? busyTab[busy.what] : undefined
+  const I = 13
+  const tabItems: DemandTabItem[] = ([
+    { id: 'resumo', label: 'Resumo', title: 'Resumo: onde a demanda está', icon: <LayoutDashboard size={I} />, group: 'inicio', badge: planN ? `${planDone}/${planN}` : undefined },
+    { id: 'contexto', label: 'Card', title: 'Card e contexto', icon: <FileText size={I} />, group: 'planejar', state: d.jira || d.context.trim() ? 'done' : undefined },
+    { id: 'analise', label: 'Análise', title: 'Análise e estimativa', icon: <Search size={I} />, group: 'planejar', state: d.analysis ? 'done' : undefined },
+    { id: 'desenho', label: 'Desenho', title: 'Desenho e plano por fases', icon: <PenLine size={I} />, group: 'planejar', state: d.design ? 'done' : undefined },
+    { id: 'contrato', label: 'Contrato', title: 'Contrato de API (front e back)', icon: <Braces size={I} />, group: 'planejar', badge: d.contract?.endpoints.length ? String(d.contract.endpoints.length) : undefined },
+    { id: 'dev', label: 'Implementação', title: 'Implementação (branch, Claude, commit, PR)', icon: <Hammer size={I} />, group: 'fazer', state: d.devLog?.length ? 'done' : undefined },
+    { id: 'testar', label: 'Testar', title: 'Testes, ajustes e teste no navegador', icon: <FlaskConical size={I} />, group: 'fazer', badge: openFindings.length ? String(openFindings.length) : undefined, state: openFindings.length ? 'alert' : undefined },
+    { id: 'revisao', label: 'Revisão', title: 'Revisão de código e do PR', icon: <GitPullRequest size={I} />, group: 'fazer' },
+    { id: 'conversa', label: 'Conversa', title: 'Conversa sobre a demanda (só leitura)', icon: <MessageSquare size={I} />, group: 'apoio', badge: d.chat?.length ? String(Math.ceil(d.chat.length / 2)) : undefined, state: d.chatPending ? 'running' : undefined },
     ...(project && project.kind !== 'outro'
-      ? [['telas', project.kind === 'back' ? 'API' : project.kind === 'front' ? 'Telas' : 'Telas e API'] as [Tab, string]]
+      ? [{ id: 'telas' as Tab, label: project.kind === 'back' ? 'API' : 'Telas', title: project.kind === 'back' ? 'API' : project.kind === 'front' ? 'Telas' : 'Telas e API', icon: <Monitor size={I} />, group: 'apoio' as const }]
       : []),
-    ['linha', 'Linha do tempo']
-  ]
+    { id: 'linha', label: 'Histórico', title: 'Linha do tempo', icon: <History size={I} />, group: 'apoio' }
+  ] as DemandTabItem[]).map((t) => (t.id === runningTab ? { ...t, state: 'running' as const } : t))
 
   return (
     <Modal
@@ -396,24 +424,7 @@ export function DemandModal({
         )}
       </div>
 
-      {!isNew && (
-        <div className="flex gap-1 border-b border-line">
-          {tabs.map(([id, label]) => (
-            <button
-              key={id}
-              type="button"
-              data-testid={`demand-tab-${id}`}
-              onClick={() => setTab(id)}
-              className={cn(
-                '-mb-px cursor-pointer border-b-2 px-3 py-2 text-xs',
-                tab === id ? 'border-violet text-zinc-100' : 'border-transparent text-zinc-500 hover:text-zinc-300'
-              )}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-      )}
+      {!isNew && <DemandTabs tabs={tabItems} tab={tab} setTab={goTab} />}
 
 
       {/* ---------------- Card e contexto ---------------- */}
@@ -449,7 +460,7 @@ export function DemandModal({
         </>
       )}
 
-      {!isNew && tab === 'resumo' && <SummaryTab d={d} busy={busy} working={working} act={act} setTab={setTab} />}
+      {!isNew && tab === 'resumo' && <SummaryTab d={d} busy={busy} working={working} act={act} setTab={goTab} />}
 
       {!isNew && tab === 'contrato' && <ContractTab d={d} change={change} act={act} working={working} busy={busy} setResult={setResult} />}
 
