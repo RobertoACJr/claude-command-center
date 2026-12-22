@@ -28,6 +28,33 @@ export function MiniWindow() {
   const [id, setId] = useState(initial)
   const [lines, setLines] = useState<Array<{ kind: string; text: string }>>([])
   const tailEnd = useRef<HTMLDivElement>(null)
+  // Também dá para acompanhar um terminal rodando (o projeto, um script…) em vez de uma demanda
+  const [active, setActive] = useState<Array<{ runId: string; tab: string; title: string }>>([])
+  const [runSel, setRunSel] = useState<string>(initial.startsWith('run:') ? initial.slice(4) : '')
+  const [runLines, setRunLines] = useState<Array<{ kind: string; text: string }>>([])
+  useEffect(() => {
+    const load = () => void window.api.runActive().then(setActive)
+    load()
+    const t = setInterval(load, 4000)
+    return () => clearInterval(t)
+  }, [])
+  useEffect(() => {
+    setRunLines([])
+    if (!runSel) return
+    let alive = true
+    void window.api.runTail(runSel).then((l) => alive && setRunLines(l.slice(-200)))
+    const off = window.api.onRunEvent((ev) => {
+      if (ev.runId !== runSel) return
+      if (ev.type === 'lines') setRunLines((x) => [...x, ...ev.lines].slice(-200))
+      if (ev.type === 'exit') setRunLines((x) => [...x, { kind: 'info', text: ev.killed ? '■ Interrompido' : `■ Terminou (código ${ev.code ?? '?'})` }])
+    })
+    return () => {
+      alive = false
+      off()
+    }
+  }, [runSel])
+  const runEnd = useRef<HTMLDivElement>(null)
+  useEffect(() => runEnd.current?.scrollIntoView({ block: 'end' }), [runLines.length])
 
   useEffect(() => {
     void window.api.demands().then(setDemands)
@@ -36,7 +63,14 @@ export function MiniWindow() {
       setDemands([...list])
       setBusy(b)
     })
-    const offM = window.api.onMiniDemand((x) => x && setId(x))
+    const offM = window.api.onMiniDemand((x) => {
+      if (!x) return
+      if (x.startsWith('run:')) setRunSel(x.slice(4))
+      else {
+        setRunSel('')
+        setId(x)
+      }
+    })
     return () => {
       offD()
       offM()
@@ -63,8 +97,76 @@ export function MiniWindow() {
     document.title = d ? `${d.key} · Hélice` : 'Hélice · acompanhar'
   }, [d?.key])
 
+  const picker = (
+    <select
+      value={runSel ? `run:${runSel}` : (d?.id ?? '')}
+      onChange={(e) => {
+        const v = e.target.value
+        if (v.startsWith('run:')) setRunSel(v.slice(4))
+        else {
+          setRunSel('')
+          setId(v)
+        }
+      }}
+      className="min-w-0 flex-1 truncate rounded-md border border-line bg-card px-2 py-1 text-xs text-zinc-200"
+      title="O que esta janela acompanha: uma demanda ou um terminal rodando"
+      data-testid="mini-picker"
+    >
+      <optgroup label="Demandas">
+        {open.map((x) => (
+          <option key={x.id} value={x.id}>
+            {busy.some((y) => y.demandId === x.id) ? '● ' : ''}
+            {x.key} · {x.title || x.jira?.summary || ''}
+          </option>
+        ))}
+      </optgroup>
+      {active.length > 0 && (
+        <optgroup label="Terminais rodando">
+          {active.map((r) => (
+            <option key={r.runId} value={`run:${r.runId}`}>
+              ▸ {r.title || r.tab}
+            </option>
+          ))}
+        </optgroup>
+      )}
+      {runSel && !active.some((r) => r.runId === runSel) && <option value={`run:${runSel}`}>▸ (terminou)</option>}
+    </select>
+  )
+
+  // Acompanhando um terminal: só a saída dele, ao vivo
+  if (runSel)
+    return (
+      <div className="flex h-screen flex-col gap-2 bg-bg p-3 text-zinc-200" data-testid="mini-window">
+        <div className="flex items-center gap-2">
+          {picker}
+          {active.some((r) => r.runId === runSel) && (
+            <button type="button" title="Parar" className="flex cursor-pointer items-center gap-1 text-[11px] text-zinc-500 hover:text-zinc-200" onClick={() => window.api.stop(runSel)}>
+              <Square size={10} /> parar
+            </button>
+          )}
+        </div>
+        <div className="min-h-0 flex-1 overflow-y-auto rounded-lg border border-line bg-[#0c0c10] p-2 font-mono text-[11px] leading-relaxed">
+          {runLines.length ? (
+            runLines.map((l, i) => (
+              <div key={i} className={cn('whitespace-pre-wrap break-words', l.kind === 'error' || l.kind === 'stderr' ? 'text-red-300' : l.kind === 'info' ? 'text-zinc-500' : 'text-zinc-300')}>
+                {l.text}
+              </div>
+            ))
+          ) : (
+            <span className="font-sans text-zinc-600">Esperando a saída…</span>
+          )}
+          <div ref={runEnd} />
+        </div>
+      </div>
+    )
+
   if (!d)
-    return <div className="flex h-screen items-center justify-center bg-bg p-4 text-xs text-zinc-500">Nenhuma demanda em aberto.</div>
+    return (
+      <div className="flex h-screen flex-col gap-2 bg-bg p-3">
+        {picker}
+        <div className="flex flex-1 items-center justify-center text-xs text-zinc-500">Nenhuma demanda em aberto.</div>
+      </div>
+    )
 
   const phases = d.plan?.phases ?? []
   const done = phases.filter((p) => p.status === 'feita' || p.status === 'aguardando')
@@ -78,19 +180,7 @@ export function MiniWindow() {
   return (
     <div className="flex h-screen flex-col gap-2.5 bg-bg p-3 text-zinc-200" data-testid="mini-window">
       <div className="flex items-center gap-2">
-        <select
-          value={d.id}
-          onChange={(e) => setId(e.target.value)}
-          className="min-w-0 flex-1 truncate rounded-md border border-line bg-card px-2 py-1 text-xs text-zinc-200"
-          title="Demanda que esta janela acompanha"
-        >
-          {open.map((x) => (
-            <option key={x.id} value={x.id}>
-              {busy.some((y) => y.demandId === x.id) ? '● ' : ''}
-              {x.key} · {x.title || x.jira?.summary || ''}
-            </option>
-          ))}
-        </select>
+        {picker}
         <button type="button" title="Abrir no app" className="cursor-pointer text-zinc-500 hover:text-zinc-200" onClick={() => window.api.miniShowMain(`demand:${d.id}`)}>
           <ExternalLink size={14} />
         </button>

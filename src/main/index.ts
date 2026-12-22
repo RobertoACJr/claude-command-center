@@ -68,7 +68,7 @@ function send(channel: string, payload: unknown): void {
 
 // ---------- Janela flutuante (acompanhar uma demanda por cima das outras janelas) ----------
 let miniWindow: BrowserWindow | null = null
-const MINI_CHANNELS = new Set(['demands:update', 'run:event', 'config:update'])
+const MINI_CHANNELS = new Set(['demands:update', 'run:event', 'config:update', 'project:states'])
 function openMini(demandId?: string): void {
   const hash = `mini${demandId ? '=' + encodeURIComponent(demandId) : ''}`
   if (miniWindow && !miniWindow.isDestroyed()) {
@@ -1100,6 +1100,8 @@ function registerIpc(): void {
   registerDemandsIpc({ demands, queue, costs, shots, history, dailyText })
   ipcMain.handle('mini:open', (_e, demandId?: string) => openMini(typeof demandId === 'string' ? demandId : undefined))
   ipcMain.handle('mini:close', () => miniWindow?.close())
+  ipcMain.handle('run:tail', (_e, runId: string) => runs.tail(String(runId)))
+  ipcMain.handle('run:active', () => runs.active())
   ipcMain.handle('mini:showMain', (_e, target?: string) => showWindow(typeof target === 'string' && target ? (target as NotificationTarget) : undefined))
   ipcMain.handle('config:get', () => store.get())
   ipcMain.handle('config:setStatus', (_e, status: PresenceStatus) => setPresence(status))
@@ -1136,7 +1138,9 @@ function registerIpc(): void {
   ipcMain.handle('sys:configPath', () => configFilePath())
 
   // Fase 5: projetos executáveis, Remote Control por projeto
-  ipcMain.handle('project:start', (_e, id: string, opts?: { group?: boolean }) => projects.start(String(id), opts?.group === true))
+  ipcMain.handle('project:start', (_e, id: string, opts?: { group?: boolean; external?: boolean }) =>
+    projects.start(String(id), opts?.group === true, undefined, opts?.external === true)
+  )
   ipcMain.handle('project:stop', (_e, id: string, opts?: { group?: boolean }) => projects.stop(String(id), opts?.group === true))
   registerProjectToolsIpc({ store, runs, projects, appLogs, runProfile })
   ipcMain.handle('project:restart', (_e, id: string) => projects.restart(id))

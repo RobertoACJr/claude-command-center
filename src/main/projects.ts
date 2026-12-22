@@ -2,6 +2,7 @@ import { createConnection } from 'net'
 import type { AppConfig, OpResult, Project, ProjectRunState, RunEvent } from '../shared/types'
 import type { RunManager } from './runner'
 import { shellCapture } from './proc'
+import { openSystemTerminal } from './systerm'
 
 const POLL_MS = 4000
 
@@ -96,7 +97,7 @@ export class ProjectProcesses {
   /**
    * Executa o projeto. Com `group`, executa também os projetos ligados (ex.: o back), todos ao mesmo tempo.
    */
-  async start(id: string, group = false, seen = new Set<string>()): Promise<OpResult> {
+  async start(id: string, group = false, seen = new Set<string>(), external = false): Promise<OpResult> {
     const p = this.projects.get(id)
     if (!p) return { ok: false, message: 'Projeto não encontrado.' }
     if (!p.runCommand) return { ok: false, message: 'Defina "Como executar" no cadastro do projeto.' }
@@ -112,6 +113,22 @@ export class ProjectProcesses {
         ok: false,
         message: `A porta ${p.port} já está em uso: o projeto parece estar rodando fora do app. Veja quem está usando a porta no card ou feche o outro processo.`
       }
+    }
+
+    // Terminal externo: o processo é do terminal do sistema, não do Hélice (sobrevive a fechar/atualizar o app).
+    // O card acompanha pela porta (se tiver); parar é no próprio terminal (Ctrl+C).
+    if (external || p.runExternal) {
+      const r = openSystemTerminal(p.path, undefined, p.runCommand)
+      if (!r.ok) return { ok: false, message: `Não consegui abrir o terminal do sistema: ${r.message}` }
+      s.state = 'external'
+      this.changed()
+      if (group)
+        for (const lid of p.linkedProjectIds ?? []) {
+          if (seen.has(lid)) continue
+          const lp = this.projects.get(lid)
+          if (lp?.runCommand && !this.runs.isRunning(this.get(lid).runId)) await this.start(lid, true, seen, external)
+        }
+      return { ok: true, message: `${p.name} abriu no terminal do sistema (não para quando o Hélice fecha). Para parar, Ctrl+C lá.` }
     }
 
     const alsoStarted: string[] = []

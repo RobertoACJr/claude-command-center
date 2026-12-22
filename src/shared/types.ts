@@ -14,6 +14,8 @@ export interface Project {
   createdAt: number
   /** Como executar o projeto (ex: npm run dev). Vazio = projeto sem execução */
   runCommand: string
+  /** Executar num terminal do sistema (continua rodando quando o Hélice fecha ou atualiza) */
+  runExternal?: boolean
   /** Porta para checar se está no ar (opcional) */
   port: number | null
   /** Variáveis do projeto, usadas em ações globais como {{projeto.chave}} */
@@ -1514,7 +1516,8 @@ export interface CommandCenterApi {
 
   // Fase 5
   /** group: sobe também os projetos ligados (o back antes, esperando ele responder) */
-  projectStart(projectId: string, opts?: { group?: boolean }): Promise<OpResult>
+  /** external: abre no terminal do sistema (não para quando o Hélice fecha) */
+  projectStart(projectId: string, opts?: { group?: boolean; external?: boolean }): Promise<OpResult>
   /** group: para também os ligados */
   projectStop(projectId: string, opts?: { group?: boolean }): Promise<OpResult>
   /** Atualiza este projeto e os ligados: com a branch de mesmo nome no remoto da empresa, ou com a principal */
@@ -1632,6 +1635,10 @@ export interface CommandCenterApi {
   /** Janela flutuante (fica por cima) para acompanhar uma demanda */
   miniOpen(demandId?: string): Promise<void>
   miniClose(): Promise<void>
+  /** Últimas linhas de uma execução (até 300) */
+  runTail(runId: string): Promise<Array<{ kind: string; text: string }>>
+  /** O que está rodando agora */
+  runActive(): Promise<Array<{ runId: string; tab: string; title: string }>>
   /** Abre a janela principal (numa demanda, por exemplo) */
   miniShowMain(target?: NotificationTarget): Promise<void>
   onMiniDemand(cb: (demandId: string) => void): () => void

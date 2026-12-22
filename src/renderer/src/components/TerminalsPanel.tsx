@@ -22,7 +22,9 @@ import {
   SquareTerminal,
   Trash2,
   X,
-  XCircle
+  XCircle,
+  Eye,
+  EyeOff
 } from 'lucide-react'
 import type { AiId, ConsoleMode } from '@shared/types'
 import { IconButton } from './ui'
@@ -335,6 +337,27 @@ export function TerminalsPanel({
 
   const tab = tabs[active]
   const runningCount = order.reduce((n, k) => n + (tabs[k]?.running.length ? 1 : 0), 0)
+  // Abas ocultas (as fixas que você não usa já começam ocultas, menos a do modo atual): vão para o menu "+N"
+  const [hidden, setHidden] = useState<string[]>(() => {
+    try {
+      const v = JSON.parse(localStorage.getItem('helice.hiddenTabs') || 'null')
+      return Array.isArray(v) ? v : ['gemini', 'codex', 'system']
+    } catch {
+      return ['gemini', 'codex', 'system']
+    }
+  })
+  const saveHidden = (v: string[]) => {
+    setHidden(v)
+    try {
+      localStorage.setItem('helice.hiddenTabs', JSON.stringify(v))
+    } catch {
+      /* só nesta sessão */
+    }
+  }
+  // Visível: não oculta, ou é a ativa, ou está rodando, ou é a do modo atual
+  const isVisible = (k: string) => !hidden.includes(k) || k === active || !!tabs[k]?.running.length || k === mode
+  const hiddenTabs = order.filter((k) => tabs[k] && !isVisible(k))
+  const [hiddenOpen, setHiddenOpen] = useState(false)
 
   useEffect(() => {
     const el = scrollRef.current
@@ -405,7 +428,7 @@ export function TerminalsPanel({
             <div className="flex min-w-0 flex-1 items-stretch overflow-x-auto">
               {order.map((k) => {
                 const t = tabs[k]
-                if (!t) return null
+                if (!t || !isVisible(k)) return null
                 const fixed = (FIXED_TABS as readonly string[]).includes(k)
                 return (
                   <div
@@ -421,6 +444,19 @@ export function TerminalsPanel({
                     <StatusDot t={t} />
                     <span className="truncate">{t.title}</span>
                     {t.unread && k !== active && <span className="h-1.5 w-1.5 rounded-full bg-purple" />}
+                    {k !== active && !t.running.length && k !== mode && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          saveHidden([...hidden.filter((x) => x !== k), k])
+                        }}
+                        title="Ocultar esta aba (fica no menu +N ao lado)"
+                        className="cursor-pointer rounded p-0.5 opacity-0 hover:bg-white/10 group-hover:opacity-100"
+                      >
+                        <EyeOff size={11} />
+                      </button>
+                    )}
                     {!fixed && (
                       <button
                         type="button"
@@ -437,6 +473,45 @@ export function TerminalsPanel({
                   </div>
                 )
               })}
+              {hiddenTabs.length > 0 && (
+                <div className="relative flex shrink-0 items-stretch">
+                  <button
+                    type="button"
+                    data-testid="hidden-tabs"
+                    title={`Abas ocultas: ${hiddenTabs.map((k) => tabs[k]?.title).join(', ')}`}
+                    onClick={() => setHiddenOpen(!hiddenOpen)}
+                    className="cursor-pointer px-3 text-xs text-zinc-500 hover:text-zinc-200"
+                  >
+                    +{hiddenTabs.length}
+                  </button>
+                  {hiddenOpen && (
+                    <div className="fixed z-50 mt-9 min-w-[200px] rounded-lg border border-line bg-card p-1 shadow-2xl" onMouseLeave={() => setHiddenOpen(false)}>
+                      {hiddenTabs.map((k) => (
+                        <div key={k} className="flex items-center gap-1 rounded px-2 py-1 text-xs text-zinc-300 hover:bg-white/5">
+                          <button
+                            type="button"
+                            className="min-w-0 flex-1 cursor-pointer truncate text-left"
+                            onClick={() => {
+                              setHiddenOpen(false)
+                              onActivate(k)
+                            }}
+                          >
+                            {tabs[k]?.title}
+                          </button>
+                          <button
+                            type="button"
+                            title="Mostrar sempre"
+                            className="cursor-pointer text-zinc-500 hover:text-zinc-200"
+                            onClick={() => saveHidden(hidden.filter((x) => x !== k))}
+                          >
+                            <Eye size={12} />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
             <div className="flex shrink-0 items-center gap-0.5 px-2">
               {mode !== 'terminal' && active === mode && hasChat && (

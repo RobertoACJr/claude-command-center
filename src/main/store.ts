@@ -370,6 +370,7 @@ function normProject(p: Project): Project {
     remoteEnabled: bool(p.remoteEnabled, false),
     createdAt: typeof p.createdAt === 'number' ? p.createdAt : Date.now(),
     runCommand: str(p.runCommand).trim(),
+    runExternal: p.runExternal === true,
     port: Number.isInteger(port) && port > 0 && port < 65536 ? port : null,
     vars: Array.isArray(p.vars)
       ? p.vars

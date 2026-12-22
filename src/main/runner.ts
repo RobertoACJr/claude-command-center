@@ -55,11 +55,24 @@ export class RunManager {
 
   constructor(private emitRaw: Emit) {}
 
+  /** Últimas linhas de cada execução (a janela flutuante mostra o terminal desde antes de abrir) */
+  private recent = new Map<string, Array<{ kind: string; text: string }>>()
+  tail(runId: string): Array<{ kind: string; text: string }> {
+    return this.recent.get(runId) ?? []
+  }
+
   private emit(e: EventNoTab): void {
+    if (e.type === 'lines') {
+      const buf = this.recent.get(e.runId) ?? []
+      buf.push(...e.lines.map((l) => ({ kind: l.kind, text: l.text })))
+      this.recent.set(e.runId, buf.slice(-300))
+    }
     this.emitRaw({ ...e, tab: this.tabs.get(e.runId) ?? 'console' } as RunEvent)
     if (e.type === 'exit') {
       this.tabs.delete(e.runId)
       this.titles.delete(e.runId)
+      // Guarda um pouco depois de terminar (para ver como acabou) e esquece
+      setTimeout(() => this.recent.delete(e.runId), 10 * 60_000).unref?.()
     }
   }
 

@@ -1,4 +1,4 @@
-import { Activity, AlertTriangle, AppWindow, Boxes, Braces, Camera, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, Code2, Copy, ExternalLink, FlaskConical, FolderGit2, GitBranch, History, Link2, Loader2, Pencil, Play, Plus, Radio, RefreshCw, RotateCcw, RotateCw, ScrollText, Smartphone, Square, SquareTerminal, Trash2, X, ArrowUp, ArrowDown, Pause } from 'lucide-react'
+import { Activity, AlertTriangle, AppWindow, Boxes, Braces, Camera, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, Code2, Copy, ExternalLink, FlaskConical, FolderGit2, GitBranch, History, Link2, Loader2, Pencil, Play, Plus, Radio, RefreshCw, RotateCcw, RotateCw, ScrollText, Smartphone, Square, SquareTerminal, Trash2, X, ArrowUp, ArrowDown, Pause, PictureInPicture2 } from 'lucide-react'
 import { sortDemands } from '@shared/order'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { AccountProfile, Demand, DemandBusy, JiraSuggestion, GitInfo, OpResult, Project, ProjectRunState, RemoteSession, Script, WorkProfile } from '@shared/types'
@@ -488,6 +488,11 @@ function ProjectCard({
           {busy === 'stop' || stopping ? <Loader2 size={11} className="animate-spin" /> : <Square size={10} fill="currentColor" />}
           {busy === 'stop' || stopping ? 'Parando…' : 'Parar'}
         </Button>
+        {alive && run?.runId && !collapsed && (
+          <IconButton title="Acompanhar o terminal deste projeto numa janela flutuante (fica por cima das outras)" onClick={() => void window.api.miniOpen(`run:${run.runId}`)}>
+            <PictureInPicture2 size={13} />
+          </IconButton>
+        )}
         {links.length > 0 && !stopping && (
           <Button
             size="sm"
@@ -510,8 +515,17 @@ function ProjectCard({
           title={links.length ? `Só ${p.name}: ${p.runCommand}` : p.runCommand}
         >
           {busy === 'start' ? <Loader2 size={12} className="animate-spin" /> : <Play size={12} />}
-          {busy === 'start' ? 'Iniciando…' : 'Executar'}
+          {busy === 'start' ? 'Iniciando…' : p.runExternal ? 'Executar ↗' : 'Executar'}
         </Button>
+        {!p.runExternal && !collapsed && p.runCommand && (
+          <IconButton
+            title="Executar num terminal do sistema (não para quando o Hélice fecha ou atualiza). Para sempre ser assim, marque no cadastro do projeto."
+            data-testid="start-external"
+            onClick={() => act('start', () => window.api.projectStart(p.id, { external: true }))}
+          >
+            <ExternalLink size={13} />
+          </IconButton>
+        )}
         {links.length > 0 && !collapsed && p.runCommand && (
           <Button
             size="sm"

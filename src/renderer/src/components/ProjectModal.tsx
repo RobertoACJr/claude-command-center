@@ -54,6 +54,7 @@ export function ProjectModal({
   const [path, setPath] = useState('')
   const [remoteEnabled, setRemoteEnabled] = useState(false)
   const [runCommand, setRunCommand] = useState('')
+  const [runExternal, setRunExternal] = useState(false)
   const [port, setPort] = useState('')
   const [vars, setVars] = useState<ProjectVar[]>([])
   const [perms, setPerms] = useState<ClaudePerms>({ claudeMode: 'ask', allowedTools: [] })
@@ -79,6 +80,7 @@ export function ProjectModal({
     setPath(initial?.path ?? '')
     setRemoteEnabled(initial?.remoteEnabled ?? false)
     setRunCommand(initial?.runCommand ?? '')
+    setRunExternal(initial?.runExternal === true)
     setPort(initial?.port ? String(initial.port) : '')
     setVars(initial?.vars ?? [])
     setPerms({ claudeMode: initial?.claudeMode ?? 'ask', allowedTools: initial?.allowedTools ?? [] })
@@ -144,6 +146,7 @@ export function ProjectModal({
       path: path.trim(),
       remoteEnabled,
       runCommand: runCommand.trim(),
+      runExternal,
       port: port ? portNum : null,
       vars: vars
         .map((v) => ({ key: v.key.trim().replace(/[^\w.-]/g, '_'), value: v.value }))
@@ -252,6 +255,10 @@ export function ProjectModal({
           />
         </Field>
       </div>
+      <label className="-mt-1 flex items-center gap-2 text-xs text-zinc-400" data-testid="project-run-external">
+        <input type="checkbox" checked={runExternal} onChange={(e) => setRunExternal(e.target.checked)} />
+        Executar num terminal do sistema: continua rodando quando o Hélice fecha ou atualiza (para parar: Ctrl+C no terminal)
+      </label>
 
       <RuntimeFields value={runtime} onChange={setRuntime} path={path} />
 
