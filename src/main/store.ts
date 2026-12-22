@@ -684,7 +684,7 @@ class ConfigStore {
    */
   editAlert(
     id: string,
-    patch: { projectId?: string; environment?: string; card?: string; branch?: string },
+    patch: { projectId?: string; environment?: string; card?: string; branch?: string; alsoProjectIds?: string[] },
     remember?: string
   ): AppConfig {
     const stamp = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
@@ -709,6 +709,7 @@ class ConfigStore {
           n.branch = patch.branch.trim().slice(0, 200)
           if (n.branch) cut(/branch/i)
         }
+        if (Array.isArray(patch.alsoProjectIds)) n.alsoProjectIds = patch.alsoProjectIds.filter((x) => x !== n.projectId && d.projects.some((p) => p.id === x))
         n.ruleId = findRule(n, d.rules)?.id ?? ''
         const what = [n.card || n.branch, n.environment && `→ ${n.environment}`, d.projects.find((p) => p.id === n.projectId)?.name].filter(Boolean).join(' ')
         n.history = [...a.history, `${stamp} ajustado no app: ${what}`].slice(-30)

@@ -169,3 +169,22 @@ export function guessScript(a: Pick<DeployAlert, 'projectId' | 'environment'>, s
   if (own.length === 1) return own[0]
   return hits.length === 1 ? hits[0] : undefined
 }
+
+/**
+ * "front e back", "os dois", "ambos", "web e api": o pedido vale também para os projetos
+ * vinculados ao projeto identificado (ex: hubvendas-web ↔ hubvendas-api).
+ */
+export function alsoProjects(a: Pick<DeployAlert, 'environment' | 'projectHint' | 'summary' | 'projectId'>, projects: Project[]): string[] {
+  const p = projects.find((x) => x.id === a.projectId)
+  if (!p?.linkedProjectIds?.length) return []
+  const w = new Set(words(`${a.environment} ${a.projectHint} ${a.summary}`))
+  const both =
+    (w.has('front') && (w.has('back') || w.has('backend') || w.has('api'))) ||
+    (w.has('web') && w.has('api')) ||
+    w.has('ambos') ||
+    w.has('ambas') ||
+    ((w.has('dois') || w.has('duas')) && ['os', 'nos', 'as', 'nas'].some((x) => w.has(x))) ||
+    (w.has('frontend') && w.has('backend'))
+  if (!both) return []
+  return p.linkedProjectIds.filter((id) => id !== p.id && projects.some((x) => x.id === id))
+}

@@ -518,6 +518,8 @@ export interface DeployAlert {
   /** Projeto/repo citado na mensagem, como a IA entendeu */
   projectHint: string
   /** Projeto cadastrado que o app associou (vazio = nenhum) */
+  /** Projetos a mais do mesmo pedido ("front e back": os vinculados ao projeto) */
+  alsoProjectIds?: string[]
   projectId: string
   /** IDs para responder na conversa certa */
   spaceId: string
@@ -1795,7 +1797,7 @@ export interface CommandCenterApi {
   setWatcherEnabled(enabled: boolean): Promise<AppConfig>
   setAlertStatus(id: string, status: AlertStatus): Promise<AppConfig>
   /** Corrige projeto/ambiente/card/branch do pedido; `remember` grava a frase como atalho do Vigia */
-  editAlert(id: string, patch: { projectId?: string; environment?: string; card?: string; branch?: string }, remember?: string): Promise<AppConfig>
+  editAlert(id: string, patch: { projectId?: string; environment?: string; card?: string; branch?: string; alsoProjectIds?: string[] }, remember?: string): Promise<AppConfig>
   clearResolvedAlerts(): Promise<AppConfig>
 
   getConfig(): Promise<AppConfig>

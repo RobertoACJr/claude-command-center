@@ -24,7 +24,7 @@ export function AlertsBar({
   rules: AutomationRule[]
   onApprove: (a: DeployAlert) => void
   onDismiss: (a: DeployAlert) => void
-  onApproveAndRun: (a: DeployAlert, s: Script) => void
+  onApproveAndRun: (a: DeployAlert, s: Script, extra?: Array<{ projectId: string; script: Script }>) => void
   onEdit: (id: string, patch: AlertPatch, remember?: string) => Promise<void>
   onClearResolved: () => void
 }) {
@@ -126,11 +126,12 @@ export function AlertsBar({
   )
 }
 
-type AlertPatch = { projectId?: string; environment?: string; card?: string; branch?: string }
+type AlertPatch = { projectId?: string; environment?: string; card?: string; branch?: string; alsoProjectIds?: string[] }
 
 /** Corrigir o que o Vigia entendeu (e, se quiser, lembrar a frase do time como atalho) */
 function AlertEditor({ a, projects, onSave, onClose }: { a: DeployAlert; projects: Project[]; onSave: (p: AlertPatch, remember?: string) => Promise<void>; onClose: () => void }) {
-  const [f, setF] = useState({ projectId: a.projectId, environment: a.environment, card: a.card, branch: a.branch })
+  const [f, setF] = useState({ projectId: a.projectId, environment: a.environment, card: a.card, branch: a.branch, alsoProjectIds: a.alsoProjectIds ?? [] })
+  const linked = projects.find((p) => p.id === f.projectId)?.linkedProjectIds ?? []
   // A frase original que o time usou (ex: "beta hub") vira atalho se marcar
   const original = [a.environment, a.projectHint].filter(Boolean).join(' ').trim()
   const [remember, setRemember] = useState(false)
@@ -164,6 +165,22 @@ function AlertEditor({ a, projects, onSave, onClose }: { a: DeployAlert; project
           <input className={inp + ' mt-0.5 font-mono'} value={f.branch} onChange={(e) => setF({ ...f, branch: e.target.value })} placeholder="ex: MAS-7692" />
         </label>
       </div>
+      {linked.length > 0 && (
+        <div className="flex flex-wrap items-center gap-3 text-[11px] text-zinc-400">
+          Rodar também em:
+          {linked.map((pid) => {
+            const p = projects.find((x) => x.id === pid)
+            if (!p) return null
+            const on = f.alsoProjectIds.includes(pid)
+            return (
+              <label key={pid} className="flex items-center gap-1">
+                <input type="checkbox" checked={on} onChange={() => setF({ ...f, alsoProjectIds: on ? f.alsoProjectIds.filter((x) => x !== pid) : [...f.alsoProjectIds, pid] })} />
+                {p.name}
+              </label>
+            )
+          })}
+        </div>
+      )}
       <label className="flex flex-wrap items-center gap-2 text-[11px] text-zinc-400">
         <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
         Lembrar: quando falarem
@@ -210,7 +227,7 @@ function AlertCard({
   rule: AutomationRule | undefined
   onApprove: (a: DeployAlert) => void
   onDismiss: (a: DeployAlert) => void
-  onApproveAndRun: (a: DeployAlert, s: Script) => void
+  onApproveAndRun: (a: DeployAlert, s: Script, extra?: Array<{ projectId: string; script: Script }>) => void
   onEdit: (id: string, patch: AlertPatch, remember?: string) => Promise<void>
 }) {
   // A regra que casou já deixa o script escolhido (e troca se o ajuste fizer outra regra casar)
@@ -221,6 +238,10 @@ function AlertCard({
     if (auto) setScriptId(auto)
   }, [auto])
   const [editing, setEditing] = useState(false)
+  // "front e back": um script para cada projeto a mais (o que cita o ambiente, se só um citar)
+  const also = (a.alsoProjectIds ?? []).map((pid) => projects.find((p) => p.id === pid)).filter((p): p is Project => !!p)
+  const [alsoScripts, setAlsoScripts] = useState<Record<string, string>>({})
+  const alsoPick = (pid: string) => alsoScripts[pid] ?? guessScript({ projectId: pid, environment: a.environment }, scripts.filter((s) => s.target.kind === 'project' && s.target.projectId === pid))?.id ?? ''
   const [replyId, setReplyId] = useState(replies[0]?.id ?? '')
   const [sending, setSending] = useState(false)
   const [replyMsg, setReplyMsg] = useState<string | null>(null)
@@ -370,16 +391,39 @@ function AlertCard({
               </option>
             ))}
           </select>
+          {also.map((p) => (
+            <span key={p.id} className="flex items-center gap-1 text-[11px] text-zinc-500">
+              + {p.name}:
+              <select
+                value={alsoPick(p.id)}
+                onChange={(e) => setAlsoScripts((x) => ({ ...x, [p.id]: e.target.value }))}
+                className="h-7 max-w-[180px] cursor-pointer rounded-md border border-line bg-bg px-2 text-xs text-zinc-300 focus:outline-none"
+                title={`Também roda em ${p.name} (o pedido fala dos dois)`}
+              >
+                <option value="">não rodar</option>
+                {scripts
+                  .filter((s) => (s.target.kind === 'project' && s.target.projectId === p.id) || s.target.kind === 'ask')
+                  .map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name}
+                    </option>
+                  ))}
+              </select>
+            </span>
+          ))}
           <Button
             size="sm"
             variant="primary"
             disabled={!scriptId}
             onClick={() => {
               const s = scripts.find((x) => x.id === scriptId)
-              if (s) onApproveAndRun(a, s)
+              const extra = also
+                .map((p) => ({ projectId: p.id, script: scripts.find((x) => x.id === alsoPick(p.id)) }))
+                .filter((x): x is { projectId: string; script: Script } => !!x.script)
+              if (s) onApproveAndRun(a, s, extra)
             }}
           >
-            <Play size={12} /> Aprovar e executar
+            <Play size={12} /> Aprovar e executar{also.length ? ` (${1 + also.filter((p) => alsoPick(p.id)).length})` : ''}
           </Button>
           <Button size="sm" onClick={() => onApprove(a)}>
             <Check size={12} /> Só aprovar

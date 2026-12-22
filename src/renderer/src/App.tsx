@@ -39,7 +39,7 @@ import {
   type LineKind,
   type TabState
 } from './components/TerminalsPanel'
-import { ConfirmModal } from './components/ui'
+import { Button, ConfirmModal } from './components/ui'
 import { ApprovalModal } from './components/ApprovalModal'
 import { HistoryModal } from './components/HistoryModal'
 import { CommandPalette, type PaletteItem } from './components/CommandPalette'
@@ -114,6 +114,8 @@ export default function App() {
     item: null
   })
   const [runPrompt, setRunPrompt] = useState<{ script: Script; initial?: Record<string, string>; projectId?: string } | null>(null)
+  /** Próximas confirmações de execução (pedido para front e back: uma por projeto) */
+  const [runQueue, setRunQueue] = useState<Array<{ script: Script; initial?: Record<string, string>; projectId?: string }>>([])
   const [confirm, setConfirm] = useState<Confirm>(null)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [settingsAt, setSettingsAt] = useState<{ tab?: SettingsTab; focus?: string }>({})
@@ -206,6 +208,10 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKey)
   }, [])
   const [toast, setToast] = useState<string | null>(null)
+  /** Scripts que você rodou à mão (aba → nome): ao terminar, se você estiver Online, pergunta se fecha o terminal */
+  const manualScripts = useRef(new Map<string, string>())
+  const [scriptDone, setScriptDone] = useState<Array<{ tab: string; title: string; code: number | null }>>([])
+  const onlineRef = useRef(true)
   const [toastOk, setToastOk] = useState(false)
   const [update, setUpdate] = useState<UpdateState | null>(null)
   /** Pedidos de permissão do Claude esperando resposta */
@@ -339,6 +345,11 @@ export default function App() {
             break
           case 'exit': {
             chatRuns.current.delete(e.runId)
+            // Script que você rodou terminou (não foi você que parou) e você está Online: avisa e oferece fechar a aba
+            const title = manualScripts.current.get(e.tab)
+            if (title && !e.killed && onlineRef.current) {
+              setScriptDone((list) => [...list.filter((x) => x.tab !== e.tab), { tab: e.tab, title, code: e.code ?? null }].slice(-4))
+            }
             append(e.tab, [
               e.killed
                 ? { kind: 'info', text: '■ Interrompido' }
@@ -375,6 +386,9 @@ export default function App() {
   )
 
   useEffect(() => window.api.onConfigChanged(setConfig), [])
+  useEffect(() => {
+    onlineRef.current = config?.status !== 'off'
+  }, [config?.status])
   useEffect(() => {
     window.api.updateState().then(setUpdate)
     return window.api.onUpdateState(setUpdate)
@@ -523,13 +537,13 @@ export default function App() {
   const doRun = (s: Script, values: Record<string, string>, askedProjectId: string | undefined) => {
     if (!config) return
     const cwd = resolveTargetPath(s.target, config.projects, home, askedProjectId)
-    const asked = askedProjectId ? config.projects.find((p) => p.id === askedProjectId) : undefined
     const projectId = s.target.kind === 'project' ? s.target.projectId : askedProjectId
-    execute(s.type, s.content, values, cwd, {
-      tab: `script:${s.id}`,
-      title: asked ? `${s.name} · ${asked.name}` : s.name,
-      projectId
-    })
+    const proj = projectId ? config.projects.find((p) => p.id === projectId) : undefined
+    // Aba identificada por projeto e script ("hubvendas-web · att beta"); o mesmo script em outro projeto abre outra aba
+    const tab = `script:${s.id}${s.target.kind === 'ask' && askedProjectId ? `:${askedProjectId}` : ''}`
+    const title = proj ? `${proj.name} · ${s.name}` : s.name
+    manualScripts.current.set(tab, title)
+    execute(s.type, s.content, values, cwd, { tab, title, projectId })
   }
 
   const stopTab = (key: string) => {
@@ -639,11 +653,12 @@ export default function App() {
     setConfig(await window.api.setAlertStatus(a.id, 'dismissed'))
     log('info', `Pedido descartado: ${a.card || a.branch || a.summary}`)
   }
-  const approveAndRun = async (a: DeployAlert, s: Script) => {
+  const approveAndRun = async (a: DeployAlert, s: Script, extra: Array<{ projectId: string; script: Script }> = []) => {
     await approveAlert(a)
     // Com alerta, sempre confirma (mostra a prévia com os valores sugeridos)
-    // O projeto do pedido (ajustado ou do atalho) já vem escolhido
+    // O projeto do pedido (ajustado ou do atalho) já vem escolhido; "front e back": um depois do outro
     setRunPrompt({ script: s, initial: alertValues(a), projectId: a.projectId || undefined })
+    setRunQueue(extra.map((x) => ({ script: x.script, initial: alertValues(a), projectId: x.projectId })))
   }
 
   // ---------- console ----------
@@ -983,6 +998,39 @@ export default function App() {
         cwdLabel={shortPath(consoleCwd, 60)}
       />
 
+      {scriptDone.length > 0 && (
+        <div className="fixed right-4 bottom-4 z-[70] flex w-80 flex-col gap-2" data-testid="script-done">
+          {scriptDone.map((x) => (
+            <div key={x.tab} className="animate-modal rounded-xl border border-line bg-card p-3 shadow-2xl">
+              <div className="flex items-start gap-2 text-xs">
+                <span className={x.code === 0 ? 'text-purple' : 'text-red-300'}>{x.code === 0 ? '✔' : '✖'}</span>
+                <div className="min-w-0 flex-1">
+                  <div className="truncate font-medium text-zinc-100" title={x.title}>
+                    {x.title}
+                  </div>
+                  <div className="text-[11px] text-zinc-500">{x.code === 0 ? 'Script finalizado' : `Terminou com erro (código ${x.code ?? '?'})`}</div>
+                </div>
+              </div>
+              <div className="mt-2 flex justify-end gap-2">
+                <Button size="sm" variant="ghost" onClick={() => setScriptDone((l) => l.filter((y) => y.tab !== x.tab))}>
+                  Manter o terminal
+                </Button>
+                <Button
+                  size="sm"
+                  variant={x.code === 0 ? 'primary' : 'outline'}
+                  onClick={() => {
+                    closeTab(x.tab)
+                    manualScripts.current.delete(x.tab)
+                    setScriptDone((l) => l.filter((y) => y.tab !== x.tab))
+                  }}
+                >
+                  Fechar o terminal
+                </Button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
       {toast && (
         <div
           className={cn(
@@ -1111,7 +1159,15 @@ export default function App() {
         projects={config.projects}
         initialValues={runPrompt?.initial}
         initialProjectId={runPrompt?.projectId ?? (consoleTarget !== 'global' ? consoleTarget : undefined)}
-        onClose={() => setRunPrompt(null)}
+        onClose={() => {
+          setRunPrompt(null)
+          // Tem outro projeto do mesmo pedido: abre a confirmação dele em seguida
+          if (runQueue.length) {
+            const [next, ...rest] = runQueue
+            setRunQueue(rest)
+            setTimeout(() => setRunPrompt(next), 80)
+          }
+        }}
         onRun={(values, projectId) => runPrompt && doRun(runPrompt.script, values, projectId)}
       />
       <ApprovalModal

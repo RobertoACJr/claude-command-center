@@ -100,3 +100,16 @@ test('pedido sem regra: escolhe o script do projeto que cita o ambiente, só se 
   assert.equal(guessScript({ projectId: '', environment: 'beta' }, [sc('9', 'att beta', { kind: 'project', projectId: 'hub' })])?.id, '9')
   assert.equal(guessScript({ projectId: 'web', environment: 'prod' }, scripts), undefined)
 })
+
+test('"front e back" no pedido: também os projetos vinculados', async () => {
+  const { alsoProjects } = await import('../src/shared/vars')
+  const projects = [
+    { ...proj('web'), linkedProjectIds: ['api'] },
+    { ...proj('api'), linkedProjectIds: ['web'] }
+  ] as any
+  const a = { environment: 'HMG', projectHint: 'hub front e back', summary: 'sobe o MAS-7667 em HMG', projectId: 'web' }
+  assert.deepEqual(alsoProjects(a, projects), ['api'])
+  assert.deepEqual(alsoProjects({ ...a, projectHint: 'hub', summary: 'sobe nos dois' }, projects), ['api'])
+  assert.deepEqual(alsoProjects({ ...a, projectHint: 'hub front' }, projects), [])
+  assert.deepEqual(alsoProjects({ ...a, projectId: '' }, projects), [])
+})

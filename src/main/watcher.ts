@@ -2,7 +2,7 @@ import { homedir } from 'os'
 import { claudeTierArgs } from './limits'
 import { createHash, randomUUID } from 'crypto'
 import { MCP_NAMES, type AppConfig, type AppLog, type DeployAlert, type OpResult, type WatcherCycle, type WatcherScanItem, type WatcherState } from '../shared/types'
-import { applyShortcuts, findRule, matchProject } from '../shared/vars'
+import { alsoProjects, applyShortcuts, findRule, matchProject } from '../shared/vars'
 import { GCHAT_OFFICIAL_READ_TOOLS, GCHAT_OFFICIAL_WRITE_TOOLS, gchatSecretEnv } from './mcp'
 import { runClaudeCapture, runGeminiCapture } from './proc'
 import { costs } from './costs'
@@ -456,7 +456,7 @@ export function buildPrompt(cfg: AppConfig, now: number, sinceArg?: number, resc
     'Em "scanned" liste TODAS as mensagens que você leu nesse período (até 40, as mais recentes), inclusive as que ignorou, com o veredito curto',
     '(ex: "pedido", "pergunta", "ignorada: conversa sem pedido", "ignorada: já respondida", "ignorada: fora do foco"). Isso serve para o dev conferir o que você viu.',
     'Responda SOMENTE com um JSON neste formato, sem texto antes ou depois e sem bloco de código:',
-    '{"notes":"uma frase: o que você conseguiu ler e o que não conseguiu (ex: ferramenta negada, sem acesso às conversas diretas)","scanned":[{"space":"nome do espaço","from":"quem","time":"data/hora","text":"começo da mensagem (até 150 caracteres)","verdict":"pedido|pergunta|ignorada: motivo"}],"requests":[{"kind":"deploy|pergunta","draft":"rascunho de resposta (só perguntas) ou vazio","messageId":"identificador único da mensagem","requester":"quem pediu","card":"card/ticket (ex: PROJ-123) ou vazio","branch":"branch ou vazio","environment":"ambiente ou vazio","project":"projeto/repo citado ou vazio","summary":"resumo de uma frase","missing":["o que faltou"],"urgency":"baixa|normal|alta","space":"nome do espaço/conversa","spaceId":"spaces/…","threadId":"spaces/…/threads/… ou vazio","link":"link da mensagem ou vazio","messageTime":"data/hora da mensagem"}]}',
+    '{"notes":"uma frase: o que você conseguiu ler e o que não conseguiu (ex: ferramenta negada, sem acesso às conversas diretas)","scanned":[{"space":"nome do espaço","from":"quem","time":"data/hora","text":"começo da mensagem (até 150 caracteres)","verdict":"pedido|pergunta|ignorada: motivo"}],"requests":[{"kind":"deploy|pergunta","draft":"rascunho de resposta (só perguntas) ou vazio","messageId":"identificador único da mensagem","requester":"quem pediu","card":"card/ticket (ex: PROJ-123) ou vazio","branch":"branch ou vazio","environment":"ambiente ou vazio","project":"projeto/repo citado ou vazio (se pedirem front e back, ou os dois, escreva isso aqui junto, ex: hub front e back)","summary":"resumo de uma frase","missing":["o que faltou"],"urgency":"baixa|normal|alta","space":"nome do espaço/conversa","spaceId":"spaces/…","threadId":"spaces/…/threads/… ou vazio","link":"link da mensagem ou vazio","messageTime":"data/hora da mensagem"}]}',
     'Se não houver pedidos, responda {"scanned":[…],"requests":[]}.'
   ]
     .filter((l) => l !== '')
@@ -543,7 +543,12 @@ export function toAlert(raw: unknown, cfg: AppConfig): DeployAlert | null {
     telegram: 'off'
   }
   // Atalhos do time ("beta hub" = projeto + ambiente) e branch deduzida do card
-  if (kind === 'deploy') Object.assign(alert, applyShortcuts(alert, cfg.watcher.shortcuts ?? [], cfg.projects, cfg.watcher.cardBranch ?? '{{card}}'))
+  if (kind === 'deploy') {
+    Object.assign(alert, applyShortcuts(alert, cfg.watcher.shortcuts ?? [], cfg.projects, cfg.watcher.cardBranch ?? '{{card}}'))
+    // "front e back": roda também nos projetos vinculados
+    const also = alsoProjects(alert, cfg.projects)
+    if (also.length) alert.alsoProjectIds = also
+  }
   // Perguntas não passam pelas regras de deploy
   alert.ruleId = kind === 'deploy' ? findRule(alert, cfg.rules)?.id ?? '' : ''
   return alert
