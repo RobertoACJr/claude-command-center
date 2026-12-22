@@ -214,9 +214,11 @@ export class ApprovalServer {
   private scriptPath = ''
   private pending = new Map<string, Pending>()
   /** runId → projeto (para nome e regras) */
-  private runs = new Map<string, { projectId: string; scopeName: string; configPath: string; readOnly?: boolean }>()
+  private runs = new Map<string, { projectId: string; scopeName: string; configPath: string; readOnly?: boolean; demandId?: string }>()
   /** Execuções em que você mandou "permitir tudo até terminar" */
   private runAllowAll = new Set<string>()
+  /** Demandas com plano rodando em que você mandou "tudo até terminar": vale para as próximas fases também */
+  private demandAllowAll = new Set<string>()
 
   constructor(
     private hooks: {
@@ -224,6 +226,8 @@ export class ApprovalServer {
       onResolved: (id: string) => void
       /** Regras "sempre permitir" atuais do projeto (o Claude só lê as dele ao começar; estas valem na hora) */
       allowedRules?: (projectId: string) => string[]
+      /** A demanda está com o plano por fases rodando? ("tudo até terminar" vale até o plano acabar) */
+      planRunning?: (demandId: string) => boolean
     }
   ) {}
 
@@ -310,7 +314,8 @@ export class ApprovalServer {
       }),
       { encoding: 'utf-8', mode: 0o600 }
     )
-    this.runs.set(runId, { projectId: project?.id ?? '', scopeName: project?.name ?? 'Global', configPath, readOnly })
+    const demandId = typeof req.tab === 'string' && req.tab.startsWith('demand:') ? req.tab.slice(7) : undefined
+    this.runs.set(runId, { projectId: project?.id ?? '', scopeName: project?.name ?? 'Global', configPath, readOnly, demandId })
     return ['--mcp-config', configPath, '--permission-prompt-tool', TOOL]
   }
 
@@ -329,6 +334,16 @@ export class ApprovalServer {
     for (const [id, p] of this.pending) if (p.req.runId === runId) this.finish(id, { decision: 'deny', message: 'Execução encerrada.' })
   }
 
+  /** Tira o "tudo até terminar" do plano desta demanda (você pausou ou cancelou o plano) */
+  clearDemand(demandId: string): void {
+    this.demandAllowAll.delete(demandId)
+  }
+
+  /** O "tudo até terminar" vale para o plano desta demanda? */
+  demandAllowed(demandId: string): boolean {
+    return this.demandAllowAll.has(demandId) && !!this.hooks.planRunning?.(demandId)
+  }
+
   list(): ApprovalRequest[] {
     return [...this.pending.values()].map((p) => p.req)
   }
@@ -345,6 +360,11 @@ export class ApprovalServer {
     if (info?.readOnly) return Promise.resolve({ decision: 'deny', message: 'Esta execução é só leitura (análise, conversa, revisão): essa ferramenta não está liberada.' })
     // Já liberado: "permitir tudo nesta execução" ou uma regra gravada depois que o Claude começou
     if (this.runAllowAll.has(runId)) return Promise.resolve({ decision: 'allow' })
+    // "Tudo até terminar" numa fase do plano vale para as fases seguintes, enquanto o plano estiver rodando
+    if (info?.demandId && this.demandAllowAll.has(info.demandId)) {
+      if (this.hooks.planRunning?.(info.demandId)) return Promise.resolve({ decision: 'allow' })
+      this.demandAllowAll.delete(info.demandId)
+    }
     const rules = this.hooks.allowedRules?.(info?.projectId ?? '') ?? []
     if (rules.some((r) => ruleMatches(r, toolName, input))) return Promise.resolve({ decision: 'allow' })
     const { summary, rule } = describeTool(toolName, input)
@@ -373,8 +393,11 @@ export class ApprovalServer {
     this.finish(id, decision === 'deny' ? { decision: 'deny' } : { decision: 'allow' })
     if (decision === 'run') {
       this.runAllowAll.add(p.req.runId)
-      // Os outros pedidos da mesma execução que estavam esperando também passam
-      for (const [other, q] of [...this.pending]) if (q.req.runId === p.req.runId) this.finish(other, { decision: 'allow' })
+      const dm = this.runs.get(p.req.runId)?.demandId
+      if (dm && this.hooks.planRunning?.(dm)) this.demandAllowAll.add(dm)
+      // Os outros pedidos da mesma execução (ou do mesmo plano) que estavam esperando também passam
+      for (const [other, q] of [...this.pending])
+        if (q.req.runId === p.req.runId || (dm && this.runs.get(q.req.runId)?.demandId === dm && this.demandAllowAll.has(dm))) this.finish(other, { decision: 'allow' })
     }
     if (decision === 'always') {
       // Pedidos parecidos já na fila passam junto

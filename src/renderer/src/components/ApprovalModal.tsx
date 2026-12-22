@@ -32,7 +32,7 @@ export function ApprovalModal({
           <Button variant="ghost" onClick={() => answer('deny')}>
             <ShieldX size={14} /> Negar
           </Button>
-          <Button variant="ghost" onClick={() => answer('run')} title="Não pergunta mais nada até esta tarefa do Claude terminar (não grava regra)">
+          <Button variant="ghost" onClick={() => answer('run')} title="Não pergunta mais nada até terminar. Numa fase do plano por fases, vale para todas as fases seguintes até o plano acabar ou ser pausado (não grava regra)">
             <FastForward size={14} /> Tudo até terminar
           </Button>
           <Button onClick={() => answer('always')} title={`Grava a regra ${r.rule} em ${r.scopeName} e vale na hora`}>

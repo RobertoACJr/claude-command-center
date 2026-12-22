@@ -572,6 +572,7 @@ const automation = new Automation(runs, appLog)
 /** Mensagens do Telegram de cada pedido de permissão (para editar com a resposta) */
 const approvalTelegram = new Map<string, number>()
 const approvals = new ApprovalServer({
+  planRunning: (demandId) => !!demands.get(demandId)?.plan?.running,
   allowedRules: (projectId) => {
     const cfg = store.get()
     return (cfg.projects.find((p) => p.id === projectId) ?? cfg.claudeGlobal).allowedTools
@@ -624,7 +625,7 @@ function respondApproval(id: string, decision: ApprovalDecision, via: string): s
   if (!r) return 'Esse pedido já foi respondido.'
   if (decision === 'always') store.addAllowedTool(r.projectId, r.rule)
   const label =
-    decision === 'deny' ? 'negado' : decision === 'always' ? `permitido sempre (${r.rule})` : decision === 'run' ? 'tudo permitido até esta execução terminar' : 'permitido'
+    decision === 'deny' ? 'negado' : decision === 'always' ? `permitido sempre (${r.rule})` : decision === 'run' ? 'tudo permitido até terminar (se for fase de um plano, vale para as próximas fases também)' : 'permitido'
   appLog({ kind: decision === 'deny' ? 'info' : 'success', text: `[Permissão] ${r.scopeName}: ${r.toolName} ${label} ${via}` })
   const chat = store.get().telegram.chatId
   if (tgMsg && chat) {
