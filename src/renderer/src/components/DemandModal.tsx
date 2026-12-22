@@ -21,6 +21,7 @@ import { planningMarkdown } from '@shared/planning'
 import { SummaryTab } from './demand/SummaryTab'
 import { DemandTabs, type DemandTabItem } from './demand/DemandTabs'
 import { TestTab } from './demand/TestTab'
+import { GitTab } from './demand/GitTab'
 import { ContractTab } from './demand/ContractTab'
 import { ClaudeSessionsList } from './ClaudeSessions'
 import { DevTab } from './demand/DevTab'
@@ -233,6 +234,7 @@ export function DemandModal({
     { id: 'desenho', label: 'Desenho', title: 'Desenho e plano por fases', icon: <PenLine size={I} />, group: 'planejar', state: d.design ? 'done' : undefined },
     { id: 'contrato', label: 'Contrato', title: 'Contrato de API (front e back)', icon: <Braces size={I} />, group: 'planejar', badge: d.contract?.endpoints.length ? String(d.contract.endpoints.length) : undefined },
     { id: 'dev', label: 'Implementação', title: 'Implementação (branch, Claude, commit, PR)', icon: <Hammer size={I} />, group: 'fazer', state: d.devLog?.length ? 'done' : undefined },
+    { id: 'git', label: 'Git', title: 'Git: branch, alterações, commits, puxar e enviar (este projeto e os vinculados)', icon: <GitBranch size={I} />, group: 'fazer', badge: git?.changed ? String(git.changed) : undefined },
     { id: 'testar', label: 'Testar', title: 'Testes, ajustes e teste no navegador', icon: <FlaskConical size={I} />, group: 'fazer', badge: openFindings.length ? String(openFindings.length) : undefined, state: openFindings.length ? 'alert' : undefined },
     { id: 'revisao', label: 'Revisão', title: 'Revisão de código e do PR', icon: <GitPullRequest size={I} />, group: 'fazer' },
     { id: 'conversa', label: 'Conversa', title: 'Conversa sobre a demanda (só leitura)', icon: <MessageSquare size={I} />, group: 'apoio', badge: d.chat?.length ? String(Math.ceil(d.chat.length / 2)) : undefined, state: d.chatPending ? 'running' : undefined },
@@ -451,6 +453,10 @@ export function DemandModal({
       )}
 
       {!isNew && tab === 'testar' && <TestTab {...tabProps} />}
+
+      {!isNew && tab === 'git' && (
+        <GitTab {...tabProps} onShowDiff={onShowDiff ? (pid, mode) => onShowDiff(pid, mode, { key: d.key, title: d.title || d.jira?.summary || '' }) : undefined} />
+      )}
 
       {!isNew && tab === 'dev' && project && <LearnBox projectId={project.id} memoryFile={project.memoryFile} suggestion={looksLikeRule(lastSent) ? lastSent : ''} onResult={setResult} />}
 
