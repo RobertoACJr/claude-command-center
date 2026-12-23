@@ -131,6 +131,8 @@ export function applyOpenAtLogin(enabled: boolean): string | null {
         'Name=Hélice',
         `Exec="${exec}" --hidden`,
         'X-GNOME-Autostart-enabled=true',
+        // Espera o painel/bandeja subir (abrir cedo demais no login derrubava o app às vezes)
+        'X-GNOME-Autostart-Delay=8',
         'Terminal=false',
         ''
       ].join('\n')

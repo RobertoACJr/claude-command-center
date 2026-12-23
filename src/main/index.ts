@@ -29,6 +29,7 @@ import { checkGuides, guidesInstruction } from './guides'
 import { RunManager } from './runner'
 import { RemoteManager } from './remote'
 import { secrets } from './secrets'
+import { crashLog, crashReport, installCrashLog } from './crashlog'
 import { applyIntegration, gchatSecretEnv, integrationCheck, integrationLogin, integrationStatus } from './mcp'
 import { detectChatId, editTelegramMessage, escapeHtml, formatAlert, registerBot, sendTelegram, sendTelegramMessage, sendTelegramPhoto, TelegramBot } from './telegram'
 import { Automation } from './automation'
@@ -1098,6 +1099,13 @@ function createWindow(): void {
 
 function registerIpc(): void {
   registerDemandsIpc({ demands, queue, costs, shots, history, dailyText })
+  ipcMain.handle('crash:report', () => crashReport())
+  ipcMain.handle('crash:openDir', () => shell.openPath(crashReport().file.replace(/[\\/][^\\/]+$/, '')))
+  ipcMain.handle('crash:copy', () => {
+    const r = crashReport(400)
+    clipboard.writeText(`Relatório do Hélice ${app.getVersion()} (${process.platform})\n\n${r.log}\n\nDumps de travamento: ${r.dumps.length ? r.dumps.join(', ') : 'nenhum'}`)
+    return { ok: true, message: 'Relatório copiado. Cole aqui na conversa.' }
+  })
   ipcMain.handle('mini:open', (_e, demandId?: string) => openMini(typeof demandId === 'string' ? demandId : undefined))
   ipcMain.handle('mini:close', () => miniWindow?.close())
   ipcMain.handle('run:tail', (_e, runId: string) => runs.tail(String(runId)))
@@ -1380,8 +1388,12 @@ function registerIpc(): void {
   })
 }
 
+// Relatório de falhas: liga antes de tudo (pega erro já na abertura, ex.: ao iniciar com o PC)
+const crash = installCrashLog()
+
 const gotLock = app.requestSingleInstanceLock()
 if (!gotLock) {
+  crashLog('início', 'já tinha um Hélice aberto: este fechou e o outro foi mostrado')
   app.quit()
 } else {
   app.on('second-instance', () => showWindow())
@@ -1396,6 +1408,21 @@ if (!gotLock) {
     await approvals.start().catch((err) => console.error('[approval]', err))
     registerIpc()
     createWindow()
+    crashLog('início', 'janela criada')
+    // Linux: o atalho de abrir com o sistema ganha uma espera (a bandeja/painel ainda não está pronta no login)
+    if (cfg.general.openAtLogin && process.platform === 'linux') applyOpenAtLogin(true)
+    // Fechou de repente da última vez: avisa e aponta o relatório
+    if (crash.lastEndedBadly)
+      mainWindow?.webContents.once('did-finish-load', () =>
+        setTimeout(
+          () =>
+            appLog({
+              kind: 'error',
+              text: '[Hélice] Na última vez o app fechou de repente. O relatório está em Configurações → Geral → Relatório de falhas.'
+            }),
+          3000
+        )
+      )
     // Se o app abriu já em OFF, sobe as sessões remotas e o Vigia
     syncGeneral(cfg)
     projects.sync(cfg)

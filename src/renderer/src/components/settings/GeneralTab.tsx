@@ -125,6 +125,7 @@ export function GeneralTab({ config, save }: { config: AppConfig; save: SaveFn }
           label="Abrir junto com o sistema"
           hint="Abre escondido na bandeja. Só funciona no app instalado (não no npm run dev)."
         />
+        <CrashReportBox />
       </Section>
 
       <Section icon={<Bell size={15} />} title="Notificações">
@@ -238,6 +239,43 @@ export function GeneralTab({ config, save }: { config: AppConfig; save: SaveFn }
         </div>
         <Result r={io} />
       </Section>
+    </div>
+  )
+}
+
+/** Relatório de falhas: o que o app registrou ao abrir/fechar e os erros fatais (para investigar fechamentos) */
+function CrashReportBox() {
+  const [r, setR] = useState<{ log: string; file: string; dumps: string[] } | null>(null)
+  const [msg, setMsg] = useState('')
+  const bad = r ? (r.log.match(/\[(erro fatal|janela morreu|processo morreu|promessa rejeitada)\]|não fechou direito/g) ?? []).length : 0
+  return (
+    <div className="rounded-lg border border-line bg-bg/50 p-3" data-testid="crash-report">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-sm text-zinc-100">Relatório de falhas</span>
+        <span className="text-[11px] text-zinc-500">o que o app registrou ao abrir, fechar e quando algo deu errado</span>
+        <div className="ml-auto flex gap-1.5">
+          <Button size="sm" onClick={async () => setR(r ? null : await window.api.crashReport())}>
+            {r ? 'Esconder' : 'Ver'}
+          </Button>
+          <Button size="sm" onClick={async () => setMsg((await window.api.crashCopy()).message)}>
+            Copiar
+          </Button>
+          <Button size="sm" variant="ghost" onClick={() => void window.api.crashOpenDir()}>
+            Abrir pasta
+          </Button>
+        </div>
+      </div>
+      {msg && <p className="mt-1 text-[11px] text-purple">{msg}</p>}
+      {r && (
+        <>
+          <p className="mt-2 text-[11px] text-zinc-500">
+            {bad ? `${bad} registro(s) de problema.` : 'Nenhum problema registrado.'} {r.dumps.length ? `${r.dumps.length} dump(s) de travamento nativo.` : ''} Arquivo: {r.file}
+          </p>
+          <pre className="mt-1.5 max-h-72 overflow-auto rounded-md border border-line bg-[#0c0c10] p-2 font-mono text-[10.5px] leading-relaxed whitespace-pre-wrap text-zinc-400">
+            {r.log || '(vazio)'}
+          </pre>
+        </>
+      )}
     </div>
   )
 }

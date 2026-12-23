@@ -1645,6 +1645,10 @@ export interface CommandCenterApi {
   /** Janela flutuante (fica por cima) para acompanhar uma demanda */
   miniOpen(demandId?: string): Promise<void>
   miniClose(): Promise<void>
+  /** Relatório de falhas (log do que aconteceu ao abrir/fechar e erros fatais) */
+  crashReport(): Promise<{ log: string; file: string; dumps: string[]; dumpsDir: string }>
+  crashOpenDir(): Promise<void>
+  crashCopy(): Promise<OpResult>
   /** Últimas linhas de uma execução (até 300) */
   runTail(runId: string): Promise<Array<{ kind: string; text: string }>>
   /** O que está rodando agora */
