@@ -84,6 +84,7 @@ export function normDemand(r: Partial<Demand>): Demand {
     findings: Array.isArray(r.findings)
       ? (r.findings as DemandFinding[]).filter((x) => x && typeof x.id === 'string' && typeof x.text === 'string').slice(-200)
       : [],
+    chatCanEdit: r.chatCanEdit === true,
     devSummary: r.devSummary && typeof r.devSummary.text === 'string' ? r.devSummary : null,
     chatSummary: r.chatSummary && typeof r.chatSummary.text === 'string' ? r.chatSummary : null,
     priority: r.priority === 'alta' || r.priority === 'baixa' ? r.priority : 'normal',
@@ -193,6 +194,12 @@ export function chatTranscript(msgs: ChatMsg[]): string {
   const name: Record<DemandAi, string> = { claude: 'Claude', codex: 'ChatGPT (Codex)', gemini: 'Gemini' }
   return msgs.map((m) => `**${m.role === 'user' ? 'Dev' : name[m.ai]}:** ${m.text.length > 6000 ? m.text.slice(0, 6000) + '…' : m.text}`).join('\n\n')
 }
+
+const CHAT_EDIT_RULES =
+  'Isto é uma conversa sobre a demanda: responda direto e curto, em português, como um colega. ' +
+  'Nesta conversa você PODE alterar arquivos e rodar comandos quando for pedido: faça mudanças pontuais (ajustes, correções pequenas), na branch atual da demanda, ' +
+  'sem criar nem trocar de branch, sem commit e sem push (isso fica com a pessoa). No fim, diga em tópicos quais arquivos mudou e por quê. ' +
+  'Se o pedido for grande (uma tela nova, várias partes), sugira fazer pela implementação/plano em vez de sair mexendo. Cite arquivo e linha quando falar de código.'
 
 const CHAT_RULES =
   'Isto é uma conversa para tirar dúvidas sobre a demanda: responda direto e curto, em português, como um colega. ' +
@@ -1680,11 +1687,16 @@ Não repita o card nem o desenho (eles vêm no contexto da sessão nova). Respon
     const summaryPart = !sid && d.chatSummary?.text ? `## Resumo da conversa até aqui (compactada)\n${d.chatSummary.text}\n\n` : ''
     const recap = summaryPart + (unseen.length ? `## Conversa até aqui (o que você ainda não viu)\n${chatTranscript(unseen.slice(-20))}\n\n` : '')
     const branch = `A branch da demanda é ${d.key}${d.sessionId ? ' (já tem implementação: use git diff para ver o que mudou)' : ''}.`
+    // Só o Claude altera arquivos daqui (os outros agentes continuam só lendo)
+    const canEdit = !!d.chatCanEdit && ai === 'claude'
+    const modeNote = canEdit
+      ? '(Modo desta mensagem: você PODE alterar arquivos; mudanças pontuais, sem commit/push, e diga o que mudou.)\n'
+      : '(Modo desta mensagem: só leitura; não altere arquivos.)\n'
     const cards = extra.trim() ? `## Cards do Jira citados na mensagem (o app já buscou; não precisa ir ao Jira)\n${extra.trim()}\n\n` : ''
     const content =
       sid && lastOwn >= 0
-        ? `${recap}${cards}## Nova mensagem\n${q}`
-        : `${demandContext({ ...d, chat: [] }, p, this.refs(d))}\n\n## Como responder\n${CHAT_RULES} ${branch}\n\n${recap}${cards}## Mensagem\n${q}`
+        ? `${recap}${cards}## Nova mensagem\n${modeNote}${q}`
+        : `${demandContext({ ...d, chat: [] }, p, this.refs(d))}\n\n## Como responder\n${canEdit ? CHAT_EDIT_RULES : CHAT_RULES} ${branch}\n\n${recap}${cards}## Mensagem\n${modeNote}${q}`
     const runId = this.runs.start({
       kind: ai,
       tab: `demand:${d.id}`,
@@ -1694,10 +1706,13 @@ Não repita o card nem o desenho (eles vêm no contexto da sessão nova). Respon
       cwd: p.path,
       projectId: p.id,
       origin: 'demanda',
-      readOnly: true,
+      // Pode alterar: passa pelas aprovações do projeto (como na implementação); senão, só leitura
+      readOnly: !canEdit,
+      tier: canEdit ? 'heavy' : undefined,
       resumeSessionId: sid && lastOwn >= 0 ? sid : undefined,
       addDirs: this.extraDirs(d)
     })
+    if (canEdit) this.note(d, 'Conversa com permissão de alterar arquivos')
     d.chat = [...chat, { role: 'user' as const, ai, text: q.slice(0, 60_000), at: Date.now() }].slice(-200)
     d.chatPending = { runId, ai, at: Date.now() }
     this.running.set(runId, { demandId: id, what: 'chat', text: [], chatAi: ai })

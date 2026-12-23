@@ -89,9 +89,27 @@ export function ChatTab({ d, change, setResult }: Pick<DemandTabProps, 'd' | 'ch
         <span className="flex items-center gap-1 text-xs text-zinc-400">
           Conversa
           <HelpTip>
-            Dúvidas pontuais sobre a demanda e o código. Só leitura (lê arquivos, roda git diff/log): ninguém mexe em arquivo daqui. Para mudar, use o 🔨 numa resposta ou a aba Implementação. Cada agente continua a própria conversa e vê o que os outros responderam.
+            Dúvidas e ajustes rápidos sobre a demanda e o código. Em "Só leitura" ninguém mexe em arquivo. Em "Pode alterar", o Claude faz mudanças pontuais na branch da demanda (sem commit nem push), pedindo sua aprovação como na implementação. Cada agente continua a própria conversa e vê o que os outros responderam.
           </HelpTip>
         </span>
+        <div className="flex overflow-hidden rounded-md border border-line text-[11px]" data-testid="chat-mode" title="O ChatGPT e o Gemini continuam só lendo">
+          {[
+            [false, 'Só leitura'],
+            [true, 'Pode alterar']
+          ].map(([v, label]) => (
+            <button
+              key={String(v)}
+              type="button"
+              onClick={() => change({ chatCanEdit: v as boolean })}
+              className={cn(
+                'cursor-pointer px-2 py-0.5',
+                !!d.chatCanEdit === v ? (v ? 'bg-amber-400/15 text-amber-200' : 'bg-white/[0.06] text-zinc-200') : 'text-zinc-500 hover:text-zinc-300'
+              )}
+            >
+              {label as string}
+            </button>
+          ))}
+        </div>
         {turns.length > 0 && !all && (
           <div className="flex items-center gap-1 text-[11px] text-zinc-500" data-testid="chat-pager">
             <button type="button" title="Pergunta anterior" disabled={cur === 0} className="cursor-pointer rounded p-0.5 hover:text-zinc-200 disabled:cursor-default disabled:opacity-30" onClick={() => setPage(cur - 1)}>

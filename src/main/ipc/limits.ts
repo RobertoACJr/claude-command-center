@@ -168,6 +168,11 @@ export function registerLimitsIpc(d: {
     await demands.readyRefs(String(id), true)
     // Card citado na mensagem: o app busca e manda junto (a conversa é só leitura e pode não ter o Jira liberado)
     const cards = await demands.citedCards(String(id), String(text ?? '')).catch(() => '')
+    // Pode alterar: confere a branch antes (mudança fica na branch da demanda)
+    if (demands.get(String(id))?.chatCanEdit && (ai ?? 'claude') === 'claude') {
+      const br = await demands.onDemandBranch(String(id))
+      if (!br.ok) return br
+    }
     return demands.chat(String(id), String(text ?? ''), ai === 'codex' || ai === 'gemini' ? ai : 'claude', cards)
   })
   ipcMain.handle('demand:chatStop', (_e, id: string) => demands.chatStop(String(id)))

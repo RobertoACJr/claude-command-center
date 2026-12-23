@@ -1062,6 +1062,8 @@ export interface Demand {
   doubtsAnswers?: string
   /** Checklist do "Como testar" (sai do desenho; você marca o que já testou; vai para o PR) */
   testChecklist?: Array<{ text: string; done: boolean }>
+  /** Conversa pode alterar arquivos (só o Claude; cada mudança passa pela sua aprovação como na implementação) */
+  chatCanEdit?: boolean
   /** Erros, inconsistências e melhorias achados nos testes (corrigidos na branch da demanda) */
   findings?: DemandFinding[]
   /** Prioridade (padrão normal); "baixa" = deixar para depois */
