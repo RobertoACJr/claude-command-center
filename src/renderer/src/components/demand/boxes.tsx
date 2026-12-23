@@ -10,7 +10,7 @@ import { DemandWorkBar } from '../Worklog'
 import { Button, Modal } from '../ui'
 import { mergeChecklist, testItems } from '@shared/checklist'
 import { lineDiff } from '@shared/linediff'
-import { DEMAND_STATUS, AI_LABEL, statusInfo, newDemand, days, Md, areaCls, inputCls, realDays, fmtBytes, REVIEW_LABEL, type Tab, FullText, Collapse } from './shared'
+import { DEMAND_STATUS, AI_LABEL, statusInfo, newDemand, days, Md, areaCls, inputCls, realDays, fmtBytes, REVIEW_LABEL, type Tab, FullText, Collapse, ClampLines } from './shared'
 
 export function DemandImages({ d }: { d: Demand }) {
   const [srcs, setSrcs] = useState<Record<string, string>>({})
@@ -938,7 +938,7 @@ export function DevThread({ d, working }: { d: Demand; working: boolean }) {
                 você · {fmt(m.at)}
                 {m.origin && m.origin !== 'app' ? ` · ${m.origin}` : ''}
               </div>
-              {m.text.length > 1200 ? m.text.slice(0, 1200) + '…' : m.text}
+              <ClampLines text={m.text} />
             </div>
           </div>
         ) : (

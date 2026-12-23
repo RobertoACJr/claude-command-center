@@ -4,7 +4,7 @@ import type { ChatMsg, DemandAi } from '@shared/types'
 import { Button } from '../ui'
 import { cn } from '../../lib/utils'
 import { onlyEnabled, useAis } from '../../lib/ais'
-import { AI_LABEL, Collapse, FullText, Md, areaCls } from './shared'
+import { AI_LABEL, Collapse, FullText, Md, areaCls, ClampLines } from './shared'
 import type { DemandTabProps } from './tabProps'
 import { ClaudeSessionsList } from '../ClaudeSessions'
 import { CompactButton, DocsBox } from './boxes'
@@ -205,7 +205,7 @@ export function ChatTab({ d, change, setResult }: Pick<DemandTabProps, 'd' | 'ch
             <div key={i} className="flex justify-end">
               <div className="max-w-[80%] rounded-xl rounded-br-sm bg-violet/15 px-3 py-2 text-xs whitespace-pre-wrap text-zinc-100 selectable">
                 <div className="mb-0.5 text-[10px] text-purple/80">para {AI_LABEL[m.ai]}</div>
-                {m.text}
+                <ClampLines text={m.text} />
               </div>
             </div>
           ) : (

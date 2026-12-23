@@ -392,3 +392,36 @@ export function FullText({ title, text, onSave, label = 'Tela cheia' }: { title:
     </>
   )
 }
+
+/**
+ * Texto curto: mostra só as primeiras ~2,5 linhas (com um esmaecer) e um "mostrar tudo".
+ * Para as suas mensagens na Conversa e na Implementação, que costumam ser longas.
+ */
+export function ClampLines({ text, lines = 2.5, lineHeight = 16, fade = 'rgba(124,58,237,0.15)' }: { text: string; lines?: number; lineHeight?: number; fade?: string }) {
+  const box = useRef<HTMLDivElement>(null)
+  const [open, setOpen] = useState(false)
+  const [tall, setTall] = useState(false)
+  const max = Math.round(lines * lineHeight)
+  useEffect(() => {
+    const el = box.current
+    if (!el) return
+    const check = () => setTall(el.scrollHeight > max + 4)
+    check()
+    const ro = new ResizeObserver(check)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [max, text])
+  return (
+    <div>
+      <div ref={box} className="relative overflow-hidden" style={!open && tall ? { maxHeight: max } : undefined}>
+        {text}
+        {!open && tall && <div className="pointer-events-none absolute inset-x-0 bottom-0 h-3" style={{ background: `linear-gradient(transparent, ${fade})` }} />}
+      </div>
+      {tall && (
+        <button type="button" className="mt-0.5 cursor-pointer text-[10px] text-purple hover:underline" onClick={() => setOpen(!open)}>
+          {open ? 'mostrar menos' : 'mostrar tudo'}
+        </button>
+      )}
+    </div>
+  )
+}
