@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { ArrowDownToLine, ArrowUpFromLine, CircleDot, FileDiff, GitBranch, GitCommitHorizontal, GitMerge, Loader2, RefreshCw } from 'lucide-react'
+import { Archive, ArchiveRestore, ArrowDownToLine, ArrowUpFromLine, CircleDot, FileDiff, GitBranch, GitCommitHorizontal, GitMerge, Loader2, RefreshCw, Trash2 } from 'lucide-react'
 import type { GitInfo, GitLogEntry, OpResult, Project } from '@shared/types'
 import { Button } from '../ui'
 import { cn } from '../../lib/utils'
@@ -153,6 +153,16 @@ function ProjectGit({
 }) {
   const [log, setLog] = useState<GitLogEntry[] | null>(null)
   const [more, setMore] = useState(false)
+  const [stashes, setStashes] = useState<Array<{ ref: string; branch: string; message: string; when: string }>>([])
+  const [branches, setBranches] = useState<string[] | null>(null)
+  const [target, setTarget] = useState('')
+  useEffect(() => {
+    let alive = true
+    void window.api.gitStashList(p.id).then((s) => alive && setStashes(s))
+    return () => {
+      alive = false
+    }
+  }, [p.id, g?.branch, g?.changed])
   useEffect(() => {
     let alive = true
     void window.api.gitLog(p.id).then((r) => alive && setLog(r.entries ?? []))
@@ -197,9 +207,20 @@ function ProjectGit({
 
       {g && (
         <div className="mt-2.5 flex flex-wrap gap-1.5">
-          {!onBranch && (
+          {!onBranch && !g.changed && (
             <Button size="sm" variant="primary" disabled={disabled} onClick={onGoBranch}>
               {busy === 'branch' || busy === 'checkout' ? <Loader2 size={12} className="animate-spin" /> : <GitBranch size={12} />} Ir para {demandKey}
+            </Button>
+          )}
+          {!onBranch && g.changed > 0 && (
+            <Button
+              size="sm"
+              variant="primary"
+              disabled={disabled}
+              title={`Guarda as ${g.changed} alteração(ões) de ${g.branch} (stash, com os arquivos novos) e troca para ${demandKey}. Depois dá para recuperar na lista de guardados.`}
+              onClick={() => onRun('stash', (x) => window.api.gitStashCheckout(x.id, demandKey))}
+            >
+              <Archive size={12} /> Guardar e ir para {demandKey}
             </Button>
           )}
           {onDiff && (
@@ -218,11 +239,99 @@ function ProjectGit({
           <Button size="sm" disabled={disabled || (!!g.upstream && !g.ahead)} title="Envia para o seu fork" onClick={() => onRun('push', (x) => window.api.pushBranch(x.id))}>
             <ArrowUpFromLine size={12} /> Enviar{g.ahead ? ` (${g.ahead})` : ''}
           </Button>
+          {/* Trocar para qualquer branch (guarda as alterações antes, se tiver) */}
+          {branches === null ? (
+            <Button size="sm" variant="ghost" disabled={disabled} title="Trocar para outra branch" onClick={() => void window.api.gitBranches(p.id).then(setBranches)}>
+              <GitBranch size={12} /> Trocar…
+            </Button>
+          ) : (
+            <span className="flex items-center gap-1">
+              <select
+                value={target}
+                onChange={(e) => setTarget(e.target.value)}
+                className="h-7 max-w-[180px] cursor-pointer rounded-md border border-line bg-bg px-2 font-mono text-xs text-zinc-300"
+                autoFocus
+              >
+                <option value="">branch…</option>
+                {branches
+                  .filter((b) => b !== g.branch)
+                  .map((b) => (
+                    <option key={b} value={b}>
+                      {b}
+                    </option>
+                  ))}
+              </select>
+              <Button
+                size="sm"
+                disabled={disabled || !target}
+                title={g.changed ? 'Guarda as alterações (stash) e troca' : 'Troca de branch'}
+                onClick={async () => {
+                  const t = target
+                  setBranches(null)
+                  setTarget('')
+                  await onRun('checkout', (x) => (g.changed ? window.api.gitStashCheckout(x.id, t) : window.api.gitCheckout(x.id, t)))
+                }}
+              >
+                {g.changed ? 'Guardar e trocar' : 'Trocar'}
+              </Button>
+              <button type="button" className="cursor-pointer text-[11px] text-zinc-500 hover:text-zinc-300" onClick={() => setBranches(null)}>
+                cancelar
+              </button>
+            </span>
+          )}
           {onUpdateBase && onBranch && (
             <Button size="sm" disabled={disabled} title={`Traz o que entrou na ${g.base} para a branch (merge)`} onClick={onUpdateBase}>
               <GitMerge size={12} /> Atualizar com a {g.base}
             </Button>
           )}
+        </div>
+      )}
+
+      {stashes.length > 0 && (
+        <div className="mt-3 space-y-1 border-t border-line pt-2" data-testid="git-stashes">
+          <div className="text-[11px] text-zinc-500">Guardados (stash)</div>
+          {stashes.map((s) => {
+            const here = s.branch === g?.branch
+            return (
+              <div key={s.ref} className="flex items-center gap-2 text-[11px]">
+                <Archive size={11} className={here ? 'text-amber-200/80' : 'text-zinc-600'} />
+                <span className="min-w-0 flex-1 truncate text-zinc-300" title={`${s.ref} · guardado em ${s.branch}`}>
+                  {s.message.replace(/^helice:\s*/, '')}
+                  {here && <span className="ml-1 text-amber-200/80">· desta branch</span>}
+                </span>
+                <span className="shrink-0 text-zinc-600">{s.when}</span>
+                <button
+                  type="button"
+                  disabled={disabled}
+                  title="Trazer de volta para a branch atual e tirar da lista"
+                  className="flex shrink-0 cursor-pointer items-center gap-0.5 text-purple hover:underline disabled:opacity-40"
+                  onClick={() => onRun('stash', (x) => window.api.gitStashApply(x.id, s.ref, true))}
+                >
+                  <ArchiveRestore size={11} /> recuperar
+                </button>
+                <button
+                  type="button"
+                  disabled={disabled}
+                  title="Aplicar e continuar guardado (para usar em mais de uma branch)"
+                  className="shrink-0 cursor-pointer text-zinc-500 hover:text-zinc-200 disabled:opacity-40"
+                  onClick={() => onRun('stash', (x) => window.api.gitStashApply(x.id, s.ref, false))}
+                >
+                  aplicar
+                </button>
+                <button
+                  type="button"
+                  disabled={disabled}
+                  title="Apagar este guardado (as alterações somem)"
+                  className="shrink-0 cursor-pointer text-zinc-600 hover:text-zinc-300 disabled:opacity-40"
+                  onClick={() => {
+                    if (window.confirm(`Apagar o guardado "${s.message}"? As alterações dele somem.`)) void onRun('stash', (x) => window.api.gitStashDrop(x.id, s.ref))
+                  }}
+                >
+                  <Trash2 size={11} />
+                </button>
+              </div>
+            )
+          })}
         </div>
       )}
 

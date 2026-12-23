@@ -253,6 +253,73 @@ export async function gitCheckout(p: Project, branch: string): Promise<OpResult>
   return { ok: false, message: 'O git recusou: ' + r.out.split('\n').slice(-2).join(' ') }
 }
 
+// ---------- Stash: guardar as alterações para trocar de branch ----------
+
+export interface StashEntry {
+  /** stash@{0} */
+  ref: string
+  /** Branch onde foi guardado */
+  branch: string
+  message: string
+  when: string
+}
+
+/** Guarda tudo (inclusive arquivos novos) e troca de branch. A mensagem diz de onde veio, para achar depois */
+export async function stashAndCheckout(p: Project, branch: string): Promise<OpResult> {
+  if (!SAFE_BRANCH.test(branch)) return { ok: false, message: 'Nome de branch inválido.' }
+  const cur = (await git(p.path, ['rev-parse', '--abbrev-ref', 'HEAD'], 5000)).out.trim()
+  const st = await git(p.path, ['status', '--porcelain'], 10_000)
+  let stashed = false
+  if (st.ok && st.out.trim()) {
+    const msg = `helice: ${cur} → ${branch} (${new Date().toLocaleString('pt-BR')})`
+    const s = await git(p.path, ['stash', 'push', '--include-untracked', '-m', msg], 30_000)
+    if (!s.ok) return { ok: false, message: 'Não consegui guardar (stash): ' + s.out.split('\n').slice(-2).join(' ') }
+    stashed = true
+  }
+  const c = await gitCheckout(p, branch)
+  if (!c.ok) {
+    // Não trocou: devolve o que guardou, para nada ficar escondido
+    if (stashed) await git(p.path, ['stash', 'pop'], 30_000)
+    return c
+  }
+  return { ok: true, message: stashed ? `Guardei as alterações de ${cur} (stash) e agora estou em ${branch}. Para trazer de volta: "Recuperar" na lista de guardados.` : c.message }
+}
+
+export async function stashList(p: Project): Promise<StashEntry[]> {
+  const r = await git(p.path, ['stash', 'list', '--format=%gd%x1f%gs%x1f%cr'], 10_000)
+  if (!r.ok) return []
+  return r.out
+    .split('\n')
+    .filter(Boolean)
+    .map((l) => {
+      const [ref, subject, when] = l.split('\x1f')
+      // "On main: msg" ou "WIP on main: ..."
+      const m = subject.match(/^(?:WIP )?[Oo]n ([^:]+):\s*(.*)$/)
+      return { ref, branch: m?.[1] ?? '', message: m?.[2] ?? subject, when: when ?? '' }
+    })
+    .slice(0, 30)
+}
+
+const STASH_REF = /^stash@\{\d{1,3}\}$/
+
+/** Traz de volta um guardado (na branch atual). pop = tira da lista se der certo */
+export async function stashApply(p: Project, ref: string, pop: boolean): Promise<OpResult & { conflicts?: string[] }> {
+  if (!STASH_REF.test(ref)) return { ok: false, message: 'Stash inválido.' }
+  const r = await git(p.path, ['stash', pop ? 'pop' : 'apply', ref], 30_000)
+  if (r.ok) return { ok: true, message: pop ? 'Alterações de volta (e tirei da lista de guardados).' : 'Alterações aplicadas (continuam guardadas também).' }
+  const conflicts = [...r.out.matchAll(/CONFLICT[^:]*:.*? in (.+)$/gm)].map((m) => m[1].trim())
+  if (conflicts.length || /conflict/i.test(r.out))
+    return { ok: false, conflicts, message: `Deu conflito ao trazer de volta${conflicts.length ? ` em: ${conflicts.join(', ')}` : ''}. O guardado continua na lista; resolva os conflitos e depois apague.` }
+  if (/would be overwritten|local changes/i.test(r.out)) return { ok: false, message: 'Você tem alterações que conflitam com o guardado. Faça commit ou guarde essas antes.' }
+  return { ok: false, message: 'O git recusou: ' + r.out.split('\n').slice(-2).join(' ') }
+}
+
+export async function stashDrop(p: Project, ref: string): Promise<OpResult> {
+  if (!STASH_REF.test(ref)) return { ok: false, message: 'Stash inválido.' }
+  const r = await git(p.path, ['stash', 'drop', ref], 10_000)
+  return r.ok ? { ok: true, message: 'Apaguei o guardado.' } : { ok: false, message: 'O git recusou: ' + r.out.split('\n').slice(-1).join(' ') }
+}
+
 /**
  * Atualiza a branch atual com o remoto da empresa: no fluxo com fork, primeiro o que entrou em
  * empresa/<branch da demanda> (ex.: PR aceito), depois a principal (empresa/master). Merge, sem push.

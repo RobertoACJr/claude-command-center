@@ -1565,6 +1565,12 @@ export interface CommandCenterApi {
   gitPull(projectId: string): Promise<OpResult>
   gitBranches(projectId: string): Promise<string[]>
   gitCheckout(projectId: string, branch: string): Promise<OpResult>
+  /** Guarda as alterações (stash, com os arquivos novos) e troca de branch; se não trocar, devolve */
+  gitStashCheckout(projectId: string, branch: string): Promise<OpResult>
+  gitStashList(projectId: string): Promise<Array<{ ref: string; branch: string; message: string; when: string }>>
+  /** Traz de volta um guardado; pop = tira da lista se der certo */
+  gitStashApply(projectId: string, ref: string, pop: boolean): Promise<OpResult & { conflicts?: string[] }>
+  gitStashDrop(projectId: string, ref: string): Promise<OpResult>
   demandUpdateBase(id: string): Promise<OpResult>
 
   // Demandas

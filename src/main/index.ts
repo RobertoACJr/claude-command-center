@@ -24,7 +24,7 @@ import { randomUUID } from 'crypto'
 import appIcon from '../../build/icons/512x512.png?asset'
 import trayIcon from '../../build/icons/64x64.png?asset'
 import { configFilePath, isReadToolName, store } from './store'
-import { getGitBranch, gitBranches, gitCheckout, gitInfo, gitPull, linkedProjectsOf, syncWithRemote } from './git'
+import { getGitBranch, gitBranches, gitCheckout, gitInfo, gitPull, linkedProjectsOf, syncWithRemote, stashAndCheckout, stashList, stashApply, stashDrop } from './git'
 import { checkGuides, guidesInstruction } from './guides'
 import { RunManager } from './runner'
 import { RemoteManager } from './remote'
@@ -1130,6 +1130,22 @@ function registerIpc(): void {
   ipcMain.handle('git:checkout', (_e, id: string, branch: string) => {
     const p = proj(String(id))
     return p ? gitCheckout(p, String(branch)) : { ok: false, message: 'Projeto não encontrado.' }
+  })
+  ipcMain.handle('git:stashCheckout', (_e, id: string, branch: string) => {
+    const p = proj(String(id))
+    return p ? stashAndCheckout(p, String(branch)) : { ok: false, message: 'Projeto não encontrado.' }
+  })
+  ipcMain.handle('git:stashList', (_e, id: string) => {
+    const p = proj(String(id))
+    return p ? stashList(p) : []
+  })
+  ipcMain.handle('git:stashApply', (_e, id: string, ref: string, pop: boolean) => {
+    const p = proj(String(id))
+    return p ? stashApply(p, String(ref), pop === true) : { ok: false, message: 'Projeto não encontrado.' }
+  })
+  ipcMain.handle('git:stashDrop', (_e, id: string, ref: string) => {
+    const p = proj(String(id))
+    return p ? stashDrop(p, String(ref)) : { ok: false, message: 'Projeto não encontrado.' }
   })
   ipcMain.handle('project:checkGuides', (_e, path: string, guides: string[]) =>
     checkGuides(String(path), Array.isArray(guides) ? guides.map(String) : [])
