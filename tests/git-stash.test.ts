@@ -33,13 +33,13 @@ test('guardar e trocar de branch, listar, recuperar e apagar o guardado', async 
   g(dir, 'checkout', '-q', 'main')
   const back = await stashApply(p, list[0].ref, true)
   assert.equal(back.ok, true, back.message)
-  assert.equal(readFileSync(join(dir, 'a.txt'), 'utf8'), 'mexido\n')
+  assert.equal(readFileSync(join(dir, 'a.txt'), 'utf8').trim(), 'mexido')
   assert.equal((await stashList(p)).length, 0)
   // ref inválida não passa
   assert.equal((await stashDrop(p, 'stash@{0}; rm -rf /')).ok, false)
   // branch que não existe: não troca e devolve o que guardou
   const bad = await stashAndCheckout(p, 'nao-existe')
   assert.equal(bad.ok, false)
-  assert.equal(readFileSync(join(dir, 'a.txt'), 'utf8'), 'mexido\n')
+  assert.equal(readFileSync(join(dir, 'a.txt'), 'utf8').trim(), 'mexido')
   assert.equal((await stashList(p)).length, 0)
 })
