@@ -127,6 +127,45 @@ export function PlanBox({ d, working, act }: { d: Demand; working: boolean; act:
             </span>
           </div>
 
+          {/* Ações sempre à mão: grudam no topo ao rolar as fases */}
+          <div
+            className="sticky z-[5] -mx-3 mt-2 flex flex-wrap items-center gap-2 border-b border-line/60 bg-card-2/95 px-3 py-2 backdrop-blur"
+            style={{ top: 'calc(var(--demand-tabs-h, 0px) - 1rem)' }}
+            data-testid="plan-actions"
+          >
+            {plan.running ? (
+              <Button size="sm" data-testid="plan-pause" onClick={() => act(() => window.api.planPause(d.id))}>
+                <Pause size={12} /> Pausar plano
+              </Button>
+            ) : (
+              <Button size="sm" variant="primary" data-testid="plan-start" disabled={working || !total} onClick={() => act(() => window.api.planStart(d.id))}>
+                <Play size={12} /> {plan.phases.some((p) => p.status === 'feita') ? 'Continuar plano' : 'Iniciar plano'}
+              </Button>
+            )}
+            {waiting && (
+              <Button size="sm" variant="primary" data-testid="plan-release" onClick={() => act(() => window.api.planRelease(d.id))}>
+                <Play size={12} /> Liberar fase {plan.phases.indexOf(waiting) + 1}
+              </Button>
+            )}
+            {!plan.running && (
+              <>
+                <Button
+                  size="sm"
+                  onClick={() =>
+                    edit({
+                      ...plan,
+                      phases: [...plan.phases, { id: uid(), title: 'Nova fase', prompt: 'Descreva o que fazer nesta fase.', tier: 'heavy', estPct: 15, status: 'pendente' }]
+                    })
+                  }
+                >
+                  <Plus size={12} /> Fase
+                </Button>
+                <Button size="sm" onClick={() => window.confirm('Apagar o plano por fases desta demanda?') && edit(null)}>
+                  <Trash2 size={12} /> Apagar plano
+                </Button>
+              </>
+            )}
+          </div>
           <ol className="mt-3 space-y-1.5">
             {plan.phases.map((p, i) => {
               const st = STATUS[p.status]
@@ -249,40 +288,6 @@ export function PlanBox({ d, working, act }: { d: Demand; working: boolean; act:
             })}
           </ol>
 
-          <div className="mt-3 flex flex-wrap items-center gap-2">
-            {plan.running ? (
-              <Button size="sm" data-testid="plan-pause" onClick={() => act(() => window.api.planPause(d.id))}>
-                <Pause size={12} /> Pausar plano
-              </Button>
-            ) : (
-              <Button size="sm" variant="primary" data-testid="plan-start" disabled={working || !total} onClick={() => act(() => window.api.planStart(d.id))}>
-                <Play size={12} /> {plan.phases.some((p) => p.status === 'feita') ? 'Continuar plano' : 'Iniciar plano'}
-              </Button>
-            )}
-            {waiting && (
-              <Button size="sm" variant="primary" data-testid="plan-release" onClick={() => act(() => window.api.planRelease(d.id))}>
-                <Play size={12} /> Liberar fase {plan.phases.indexOf(waiting) + 1}
-              </Button>
-            )}
-            {!plan.running && (
-              <>
-                <Button
-                  size="sm"
-                  onClick={() =>
-                    edit({
-                      ...plan,
-                      phases: [...plan.phases, { id: uid(), title: 'Nova fase', prompt: 'Descreva o que fazer nesta fase.', tier: 'heavy', estPct: 15, status: 'pendente' }]
-                    })
-                  }
-                >
-                  <Plus size={12} /> Fase
-                </Button>
-                <Button size="sm" onClick={() => window.confirm('Apagar o plano por fases desta demanda?') && edit(null)}>
-                  <Trash2 size={12} /> Apagar plano
-                </Button>
-              </>
-            )}
-          </div>
           <p className="mt-2 text-[11px] text-zinc-600">
             As fases rodam pela fila na hora agendada, mesmo com você Online (na cópia separada da demanda, se ela estiver ligada na fila).
             Bateu no limite no meio de uma fase? Ela volta sozinha depois do reset.

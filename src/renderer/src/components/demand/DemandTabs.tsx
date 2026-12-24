@@ -62,8 +62,18 @@ export function DemandTabs({ tabs, tab, setTab }: { tabs: DemandTabItem[]; tab: 
     bar.current?.querySelector<HTMLElement>('[data-active="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
   }, [tab])
 
+  // Altura da barra de abas: as barras de ação fixas (ex: do plano) grudam logo abaixo dela
+  const root = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const el = root.current
+    if (!el) return
+    const ro = new ResizeObserver(() => document.documentElement.style.setProperty('--demand-tabs-h', `${el.offsetHeight}px`))
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
+
   return (
-    <div className="sticky -top-4 z-10 -mx-5 border-b border-line bg-card/95 px-5 pt-1 backdrop-blur" data-testid="demand-tabs">
+    <div ref={root} className="sticky -top-4 z-10 -mx-5 border-b border-line bg-card/95 px-5 pt-1 backdrop-blur" data-testid="demand-tabs">
       <div ref={bar} className="no-scrollbar flex items-end gap-0.5 overflow-x-auto">
         {tabs.map((t, i) => {
           const first = i === 0 || tabs[i - 1].group !== t.group
