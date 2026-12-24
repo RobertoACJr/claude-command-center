@@ -107,7 +107,7 @@ export function SettingsModal({
       {tab === 'integrations' && <IntegrationsTab config={config} sec={sec} save={save} />}
       {tab === 'telegram' && <TelegramTab config={config} sec={sec} save={save} />}
       {tab === 'watcher' && <WatcherTab config={config} watcher={watcher} save={save} />}
-      {tab === 'ai' && <AiTab config={config} save={save} />}
+      {tab === 'ai' && <AiTab config={config} sec={sec} save={save} />}
       {tab === 'automation' && <AutomationTab config={config} save={save} />}
     </Modal>
   )

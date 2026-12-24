@@ -169,6 +169,7 @@ const api: CommandCenterApi = {
   crashOpenDir: () => ipcRenderer.invoke('crash:openDir'),
   crashCopy: () => ipcRenderer.invoke('crash:copy'),
   displaysOff: () => ipcRenderer.invoke('display:off'),
+  transcribe: (wav) => ipcRenderer.invoke('dictation:transcribe', wav),
   miniClose: () => ipcRenderer.invoke('mini:close'),
   runTail: (runId) => ipcRenderer.invoke('run:tail', runId),
   runActive: () => ipcRenderer.invoke('run:active'),

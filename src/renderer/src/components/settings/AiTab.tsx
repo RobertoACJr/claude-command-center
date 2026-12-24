@@ -28,6 +28,7 @@ import { Copy, SetupTab, TOOLS, type Os } from '../SetupTab'
 import { useAis } from '../../lib/ais'
 import { ClaudeUsage } from './ClaudeUsage'
 import { AccountsSection } from './AccountsSection'
+import { DictationSection } from './DictationSection'
 import { HelpTip, Section, SecretInput, Result, useBusy, Spin, CHECK_STYLE, fmtWhen, CheckList, CheckBadge, Switch, IconBtn, type SaveFn } from './shared'
 
 export const AI_ROWS: Array<{ id: AiId; name: string; what: string }> = [
@@ -159,7 +160,7 @@ export function AiPicker({ config }: { config: AppConfig }) {
 }
 
 
-export function AiTab({ config, save }: { config: AppConfig; save: SaveFn }) {
+export function AiTab({ config, sec, save }: { config: AppConfig; sec: SecretsStatus; save: SaveFn }) {
   const [codexCmd, setCodexCmd] = useState(config.ai.codexCommand)
   const [cmd, setCmd] = useState(config.ai.geminiCommand)
   const [result, setResult] = useState<OpResult | null>(null)
@@ -179,6 +180,7 @@ export function AiTab({ config, save }: { config: AppConfig; save: SaveFn }) {
         </Field>
         <p className="text-[11px] text-zinc-600">Cada projeto tem as próprias permissões no cadastro dele.</p>
       </Section>
+      <DictationSection config={config} sec={sec} save={save} />
       <AccountsSection config={config} save={save} />
       <ClaudeUsage config={config} save={save} />
       <Section icon={<Gem size={15} />} title="Gemini CLI">

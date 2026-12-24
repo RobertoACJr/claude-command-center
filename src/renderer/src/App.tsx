@@ -40,6 +40,7 @@ import {
   type TabState
 } from './components/TerminalsPanel'
 import { Button, ConfirmModal } from './components/ui'
+import { Dictation } from './components/Dictation'
 import { ApprovalModal } from './components/ApprovalModal'
 import { HistoryModal } from './components/HistoryModal'
 import { CommandPalette, type PaletteItem } from './components/CommandPalette'
@@ -998,6 +999,7 @@ export default function App() {
         cwdLabel={shortPath(consoleCwd, 60)}
       />
 
+      <Dictation enabled={config.ai.dictation?.enabled !== false} />
       {scriptDone.length > 0 && (
         <div className="fixed right-4 bottom-4 z-[70] flex w-80 flex-col gap-2" data-testid="script-done">
           {scriptDone.map((x) => (

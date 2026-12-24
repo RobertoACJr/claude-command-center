@@ -406,7 +406,7 @@ export const MCP_NAMES: Record<IntegrationId, string> = {
 }
 
 /** Chaves do cofre de segredos (valores nunca voltam para a interface) */
-export type SecretKey = 'github.pat' | 'jira.token' | 'gchat.clientSecret' | 'gchat.customJson' | 'telegram.token'
+export type SecretKey = 'github.pat' | 'jira.token' | 'gchat.clientSecret' | 'gchat.customJson' | 'telegram.token' | 'openai.key'
 
 export interface IntegrationsConfig {
   github: { enabled: boolean; readOnly: boolean }
@@ -579,6 +579,17 @@ export interface AutomationRule {
   replyOnApproveId: string
 }
 
+/** Ditado: falar em vez de digitar em qualquer campo de texto */
+export interface DictationConfig {
+  enabled: boolean
+  /** local = um comando no seu PC (whisper.cpp, whisper do Python); openai = API da OpenAI (manda o áudio para fora) */
+  engine: 'local' | 'openai'
+  /** Comando local; {arquivo} = o áudio (.wav 16 kHz), {pasta} = pasta temporária */
+  command: string
+  /** Idioma (ex: pt) */
+  language: string
+}
+
 export interface AiConfig {
   /** Comando do Gemini CLI (ex: gemini, ou um caminho completo) */
   geminiCommand: string
@@ -598,6 +609,8 @@ export interface AiConfig {
   paceWarnPct: number
   /** Linha de status do Claude ligada pelo Hélice (lê os limites também das sessões interativas) */
   statusLine: boolean
+  /** Ditado (microfone nos campos de texto) */
+  dictation: DictationConfig
   /** Modelo/esforço por ação (vazio = segue o geral/economia) */
   actionModels: Partial<Record<AiAction, ActionModel>>
 }
@@ -1657,6 +1670,8 @@ export interface CommandCenterApi {
   crashCopy(): Promise<OpResult>
   /** Desliga os monitores agora (o PC continua ligado) */
   displaysOff(): Promise<OpResult>
+  /** Transcreve um áudio (.wav 16 kHz mono) com o motor do ditado */
+  transcribe(wav: ArrayBuffer): Promise<OpResult & { text?: string }>
   /** Últimas linhas de uma execução (até 300) */
   runTail(runId: string): Promise<Array<{ kind: string; text: string }>>
   /** O que está rodando agora */

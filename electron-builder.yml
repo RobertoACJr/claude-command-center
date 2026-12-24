@@ -66,6 +66,7 @@ mac:
   darkModeSupport: true
   extendInfo:
     CFBundleDisplayName: Hélice
+    NSMicrophoneUsageDescription: O Hélice usa o microfone para o ditado (falar em vez de digitar).
 dmg:
   artifactName: ${name}-${version}-${arch}.dmg
   # Sem acento: o gerador do .dmg quebra com caractere fora do ASCII no nome do volume

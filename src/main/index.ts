@@ -31,6 +31,7 @@ import { RemoteManager } from './remote'
 import { secrets } from './secrets'
 import { crashLog, crashReport, installCrashLog } from './crashlog'
 import { displaysOff } from './display'
+import { transcribe } from './dictation'
 import { applyIntegration, gchatSecretEnv, integrationCheck, integrationLogin, integrationStatus } from './mcp'
 import { detectChatId, editTelegramMessage, escapeHtml, formatAlert, registerBot, sendTelegram, sendTelegramMessage, sendTelegramPhoto, TelegramBot } from './telegram'
 import { Automation } from './automation'
@@ -1041,7 +1042,7 @@ function syncGeneral(cfg: AppConfig) {
 }
 
 const INTEGRATIONS: IntegrationId[] = ['github', 'jira', 'gchat']
-const SECRET_KEYS: SecretKey[] = ['github.pat', 'jira.token', 'gchat.clientSecret', 'gchat.customJson', 'telegram.token']
+const SECRET_KEYS: SecretKey[] = ['github.pat', 'jira.token', 'gchat.clientSecret', 'gchat.customJson', 'telegram.token', 'openai.key']
 
 function preloadPath(): string {
   const dir = join(__dirname, '../preload')
@@ -1111,6 +1112,9 @@ function createWindow(): void {
 function registerIpc(): void {
   registerDemandsIpc({ demands, queue, costs, shots, history, dailyText })
   ipcMain.handle('crash:report', () => crashReport())
+  ipcMain.handle('dictation:transcribe', (_e, wav: ArrayBuffer) =>
+    transcribe(Buffer.from(wav ?? new ArrayBuffer(0)), store.get().ai.dictation, secrets.get('openai.key'))
+  )
   ipcMain.handle('display:off', () => displaysOff(store.get().general.lockOnDisplaysOff))
   ipcMain.handle('crash:openDir', () => shell.openPath(crashReport().file.replace(/[\\/][^\\/]+$/, '')))
   ipcMain.handle('crash:copy', () => {

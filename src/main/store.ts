@@ -89,7 +89,8 @@ function defaults(): AppConfig {
       sessionCapPct: 90,
       paceWarnPct: 80,
       statusLine: false,
-      actionModels: {}
+      actionModels: {},
+      dictation: { enabled: true, engine: 'local', command: 'whisper-cli -m ~/whisper/ggml-base.bin -l {idioma} -nt -f {arquivo}', language: 'pt' }
     },
     claudeGlobal: { claudeMode: 'ask', allowedTools: [] },
     replies: [
@@ -288,7 +289,13 @@ function normalize(raw: unknown): AppConfig {
       sessionCapPct: pctOr(r.ai?.sessionCapPct, 90, 10),
       paceWarnPct: pctOr(r.ai?.paceWarnPct, 80, 0),
       statusLine: r.ai?.statusLine === true,
-      actionModels: normActionModels(r.ai?.actionModels)
+      actionModels: normActionModels(r.ai?.actionModels),
+      dictation: {
+        enabled: r.ai?.dictation?.enabled !== false,
+        engine: r.ai?.dictation?.engine === 'openai' ? 'openai' : 'local',
+        command: typeof r.ai?.dictation?.command === 'string' && r.ai.dictation.command.trim() ? r.ai.dictation.command.trim().slice(0, 500) : 'whisper-cli -m ~/whisper/ggml-base.bin -l {idioma} -nt -f {arquivo}',
+        language: typeof r.ai?.dictation?.language === 'string' && /^[a-z]{2}$/.test(r.ai.dictation.language) ? r.ai.dictation.language : 'pt'
+      }
     },
     claudeGlobal: normPerms(r.claudeGlobal),
     replies: Array.isArray(r.replies) ? (r.replies as ReplyTemplate[]).filter((x) => x && x.id).map(normReply) : d.replies,
@@ -630,7 +637,13 @@ class ConfigStore {
       if (patch.integrations?.gchat) d.integrations.gchat = { ...d.integrations.gchat, ...patch.integrations.gchat }
       if (patch.telegram) d.telegram = { ...d.telegram, ...patch.telegram, call: { ...d.telegram.call, ...(patch.telegram.call ?? {}) } }
       if (patch.watcher) d.watcher = { ...d.watcher, ...patch.watcher }
-      if (patch.ai) d.ai = { ...d.ai, ...patch.ai, actionModels: patch.ai.actionModels ? normActionModels(patch.ai.actionModels) : d.ai.actionModels }
+      if (patch.ai)
+        d.ai = {
+          ...d.ai,
+          ...patch.ai,
+          actionModels: patch.ai.actionModels ? normActionModels(patch.ai.actionModels) : d.ai.actionModels,
+          dictation: patch.ai.dictation ? { ...d.ai.dictation, ...patch.ai.dictation } : d.ai.dictation
+        }
       if (patch.claudeGlobal) d.claudeGlobal = { ...d.claudeGlobal, ...patch.claudeGlobal }
       if (patch.replies) d.replies = patch.replies
       if (patch.rules) d.rules = patch.rules
