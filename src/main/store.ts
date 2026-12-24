@@ -186,6 +186,8 @@ function normalize(raw: unknown): AppConfig {
       closeToTray: bool(r.general?.closeToTray, true),
       openAtLogin: bool(r.general?.openAtLogin, false),
       trayHintShown: bool(r.general?.trayHintShown, false),
+      displaysOffOnAway: bool(r.general?.displaysOffOnAway, false),
+      lockOnDisplaysOff: bool(r.general?.lockOnDisplaysOff, false),
       miniBounds:
         r.general?.miniBounds && ['x', 'y', 'width', 'height'].every((k) => typeof (r.general!.miniBounds as Record<string, unknown>)[k] === 'number')
           ? r.general.miniBounds

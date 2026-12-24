@@ -30,6 +30,7 @@ import { RunManager } from './runner'
 import { RemoteManager } from './remote'
 import { secrets } from './secrets'
 import { crashLog, crashReport, installCrashLog } from './crashlog'
+import { displaysOff } from './display'
 import { applyIntegration, gchatSecretEnv, integrationCheck, integrationLogin, integrationStatus } from './mcp'
 import { detectChatId, editTelegramMessage, escapeHtml, formatAlert, registerBot, sendTelegram, sendTelegramMessage, sendTelegramPhoto, TelegramBot } from './telegram'
 import { Automation } from './automation'
@@ -797,6 +798,12 @@ const bot = new TelegramBot({
           await say('🟣 Modo <b>Online</b>.')
         }
         break
+      case 'monitores':
+      case 'tela': {
+        const r = await displaysOff(store.get().general.lockOnDisplaysOff)
+        await say(r.ok ? '🖥 Monitores desligados (o PC continua ligado).' : '⚠️ ' + escapeHtml(r.message))
+        break
+      }
       case 'ultimo':
       case 'último': {
         await say('🔎 Lendo as últimas mensagens do Chat atrás do pedido mais recente… (leva um minutinho)')
@@ -910,6 +917,9 @@ function setPresence(status: PresenceStatus, keepRemote = true): AppConfig {
   const before = store.get().status
   const cfg = store.setStatus(status)
   if (status === 'off' && before !== 'off') {
+    // Ausente: apaga os monitores (se você marcou), o PC continua ligado
+    if (store.get().general.displaysOffOnAway)
+      void displaysOff(store.get().general.lockOnDisplaysOff).then((r) => !r.ok && appLog({ kind: 'error', text: `[Monitores] ${r.message}` }))
     const w = worklog.state().active
     if (w) {
       worklog.stop('Ausente')
@@ -976,6 +986,7 @@ const tray = new AppTray(trayIcon, {
     else setPresence('on', false)
   },
   toggleWatcher: () => store.setWatcherEnabled(watcher.getState().phase === 'off'),
+  displaysOff: () => void displaysOff(store.get().general.lockOnDisplaysOff).then((r) => !r.ok && appLog({ kind: 'error', text: `[Monitores] ${r.message}` })),
   quit: () => {
     if (!confirmQuit('fechar')) return
     quitting = true
@@ -1100,6 +1111,7 @@ function createWindow(): void {
 function registerIpc(): void {
   registerDemandsIpc({ demands, queue, costs, shots, history, dailyText })
   ipcMain.handle('crash:report', () => crashReport())
+  ipcMain.handle('display:off', () => displaysOff(store.get().general.lockOnDisplaysOff))
   ipcMain.handle('crash:openDir', () => shell.openPath(crashReport().file.replace(/[\\/][^\\/]+$/, '')))
   ipcMain.handle('crash:copy', () => {
     const r = crashReport(400)

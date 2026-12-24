@@ -208,7 +208,8 @@ export class TelegramControl {
     '/ultimo · pega o pedido mais recente do Chat agora (sem esperar o Vigia) e manda com os botões',
     '/limite · uso do Claude (janela de 5h e semana) e fases esperando liberação',
     '/vigia · liga o Vigia (ou mostra o estado, com Olhar agora / Desligar); /vigia off desliga',
-    '/ausente · /online'
+    '/ausente · /online',
+    '/monitores · desliga os monitores do PC (ele continua ligado)'
   ].join('\n')
 
   /** Devolve true se o comando é deste módulo */

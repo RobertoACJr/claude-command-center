@@ -10,7 +10,8 @@ export interface TrayActions {
   showAlerts: () => void
   setAway: () => void
   goOnline: () => void
-  toggleWatcher: () => void
+  displaysOff: () => void
+      toggleWatcher: () => void
   quit: () => void
 }
 
@@ -87,6 +88,8 @@ export class AppTray {
       { label: 'Online (no PC)', type: 'radio', checked: !away, click: () => away && this.actions.goOnline() },
       { label: 'Ausente', type: 'radio', checked: away, click: () => !away && this.actions.setAway() },
       { label: 'Monitorar Google Chat', type: 'checkbox', checked: cfg.watcher.enabled, click: () => this.actions.toggleWatcher() },
+      { type: 'separator' },
+      { label: 'Desligar os monitores (o PC continua)', click: () => this.actions.displaysOff() },
       ...(pending
         ? [{ type: 'separator' as const }, { label: `🔔 ${pending} pedido(s) de deploy pendente(s)`, click: () => this.actions.showAlerts() }]
         : []),

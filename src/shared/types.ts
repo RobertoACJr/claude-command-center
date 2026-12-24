@@ -277,6 +277,10 @@ export interface GeneralPrefs {
   openAtLogin: boolean
   /** Já mostrou o aviso "continuo rodando na bandeja" */
   trayHintShown: boolean
+  /** Ao ficar Ausente, desligar os monitores (o PC continua ligado) */
+  displaysOffOnAway?: boolean
+  /** Bloquear a tela antes de desligar os monitores */
+  lockOnDisplaysOff?: boolean
   /** Posição e tamanho da janela flutuante */
   miniBounds?: { x: number; y: number; width: number; height: number }
   /** Notificação do sistema (canto da tela) além do sino do app */
@@ -1651,6 +1655,8 @@ export interface CommandCenterApi {
   crashReport(): Promise<{ log: string; file: string; dumps: string[]; dumpsDir: string }>
   crashOpenDir(): Promise<void>
   crashCopy(): Promise<OpResult>
+  /** Desliga os monitores agora (o PC continua ligado) */
+  displaysOff(): Promise<OpResult>
   /** Últimas linhas de uma execução (até 300) */
   runTail(runId: string): Promise<Array<{ kind: string; text: string }>>
   /** O que está rodando agora */

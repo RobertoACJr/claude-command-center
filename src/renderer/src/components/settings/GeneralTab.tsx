@@ -91,6 +91,7 @@ export function GeneralTab({ config, save }: { config: AppConfig; save: SaveFn }
   const g = config.general
   const [up, setUp] = useState<UpdateState | null>(null)
   const [io, setIo] = useState<OpResult | null>(null)
+  const [dispMsg, setDispMsg] = useState('')
   useEffect(() => {
     window.api.updateState().then(setUp)
     return window.api.onUpdateState(setUp)
@@ -125,6 +126,24 @@ export function GeneralTab({ config, save }: { config: AppConfig; save: SaveFn }
           label="Abrir junto com o sistema"
           hint="Abre escondido na bandeja. Só funciona no app instalado (não no npm run dev)."
         />
+        <Toggle
+          checked={!!g.displaysOffOnAway}
+          onChange={(v) => save({ general: { displaysOffOnAway: v } })}
+          label="Ao ficar Ausente, desligar os monitores"
+          hint="O PC continua ligado (projetos, fila, Vigia e Remote Control seguem). Mexer no mouse ou no teclado acende de novo. Também dá pelo ícone da bandeja ou pelo /monitores no Telegram."
+        />
+        <Toggle
+          checked={!!g.lockOnDisplaysOff}
+          onChange={(v) => save({ general: { lockOnDisplaysOff: v } })}
+          label="Bloquear a tela antes de desligar os monitores"
+          hint="Quem mexer no mouse vê a tela de senha, não o seu trabalho."
+        />
+        <div className="flex items-center gap-2">
+          <Button size="sm" onClick={async () => setDispMsg((await window.api.displaysOff()).message)} data-testid="displays-off">
+            Desligar os monitores agora
+          </Button>
+          {dispMsg && <span className="text-[11px] text-zinc-500">{dispMsg}</span>}
+        </div>
         <CrashReportBox />
       </Section>
 
