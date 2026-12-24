@@ -16,7 +16,7 @@ export async function transcribe(wav: Buffer, cfg: DictationConfig, openaiKey: s
     if (!openaiKey) return { ok: false, message: 'Informe a chave da OpenAI em Configurações → IAs → Ditado.' }
     try {
       const form = new FormData()
-      form.append('file', new Blob([wav], { type: 'audio/wav' }), 'ditado.wav')
+      form.append('file', new Blob([new Uint8Array(wav)], { type: 'audio/wav' }), 'ditado.wav')
       form.append('model', 'gpt-4o-mini-transcribe')
       form.append('language', cfg.language)
       const r = await fetch('https://api.openai.com/v1/audio/transcriptions', { method: 'POST', headers: { Authorization: `Bearer ${openaiKey}` }, body: form })
