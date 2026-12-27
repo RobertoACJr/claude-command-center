@@ -132,7 +132,7 @@ export function ContextTab(props: DemandTabProps) {
               ))}
             </div>
             {isBugLike(d.type) && (
-              <span className="text-[11px] text-zinc-500">A análise procura a causa; a correção começa por um teste que reproduz o bug.</span>
+              <span className="hint text-[11px] text-zinc-500">A análise procura a causa; a correção começa por um teste que reproduz o bug.</span>
             )}
           </div>
           <div className="block space-y-1">

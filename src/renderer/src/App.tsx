@@ -79,8 +79,15 @@ import {
   Search,
   Square,
   SquareTerminal,
-  Sun
+  Sun,
+  Rocket,
+  Archive,
+  Pause,
+  EyeOff,
+  Wand2
 } from 'lucide-react'
+import { parseIntent } from '@shared/intent'
+import { WAIT_LABEL } from '@shared/order'
 import { installWithCheck, restartWithCheck } from './lib/restart'
 import {
   extractUserVariables,
@@ -726,6 +733,47 @@ export default function App() {
   const focusConsole = () =>
     setTimeout(() => (document.querySelector('[data-testid="console-input"]') as HTMLInputElement | null)?.focus(), 60)
   const projectName = (id?: string) => config.projects.find((p) => p.id === id)?.name
+  /** Comandos em texto livre (digitados ou ditados com Ctrl+Shift+Espaço na paleta) */
+  const commandItems = (q: string): PaletteItem[] =>
+    parseIntent(q).flatMap((it, i): PaletteItem[] => {
+      const group = 'Comando'
+      if (it.kind === 'deploy')
+        return [
+          {
+            id: `cmd:${i}`,
+            group,
+            label: `Criar pedido: ${it.card || '?'} em ${it.environment || '?'}${it.project ? ` (${it.project})` : ''}`,
+            hint: 'vai para a barra de alertas; você aprova antes de rodar',
+            icon: <Rocket size={14} />,
+            run: async () => {
+              const r = await window.api.alertFromCommand(it)
+              showToast(r.message, r.ok)
+            }
+          }
+        ]
+      const d = demands.find((x) => x.key.toUpperCase() === it.key)
+      if (!d) return [{ id: `cmd:${i}`, group, label: `Nenhuma demanda ${it.key}`, icon: <Wand2 size={14} />, run: () => showToast(`Não achei a demanda ${it.key}.`) }]
+      const save = async (patch: Partial<Demand>, msg: string) => {
+        await window.api.saveDemand({ ...d, ...patch })
+        showToast(msg, true)
+      }
+      const label = `${d.key}${d.title ? ` · ${d.title}` : ''}`
+      if (it.kind === 'open') return [{ id: `cmd:${i}`, group, label: `Abrir ${label}`, icon: <ClipboardList size={14} />, run: () => setDemandOpen({ id: d.id }) }]
+      if (it.kind === 'archive') return [{ id: `cmd:${i}`, group, label: `Arquivar ${label}`, icon: <Archive size={14} />, run: () => save({ archived: { at: Date.now() } }, `${d.key} arquivada.`) }]
+      if (it.kind === 'hide') return [{ id: `cmd:${i}`, group, label: `Ocultar ${label} do painel`, icon: <EyeOff size={14} />, run: () => save({ hidden: true }, `${d.key} oculta do painel.`) }]
+      if (it.kind === 'pause') return [{ id: `cmd:${i}`, group, label: `Pausar ${label}`, icon: <Pause size={14} />, run: () => save({ paused: { at: Date.now() } }, `${d.key} pausada.`) }]
+      if (it.kind !== 'wait') return []
+      return [
+        {
+          id: `cmd:${i}`,
+          group,
+          label: `${label}: ${WAIT_LABEL[it.reason].toLowerCase()}`,
+          icon: <Clock size={14} />,
+          run: () => save({ waiting: { reason: it.reason, at: Date.now() } }, `${d.key}: ${WAIT_LABEL[it.reason].toLowerCase()}.`)
+        }
+      ]
+    })
+
   const paletteItems = buildPaletteItems({
     config, away, demands, remote, runStates, activate, focusConsole, log, showToast, openProjectTerminal, openSettings,
     projectName, runScript, togglePresence, setConfig, setConsoleTarget, setMode, setProjectModal, setScriptModal,
@@ -1128,8 +1176,9 @@ export default function App() {
         open={paletteOpen}
         onClose={() => setPaletteOpen(false)}
         items={paletteItems}
-        search={(q) =>
-          searchDemands(demands, q, 15).map((h) => ({
+        search={(q) => [
+          ...commandItems(q),
+          ...searchDemands(demands, q, 15).map((h) => ({
             id: `found:${h.demandId}`,
             group: 'Achado nas demandas',
             label: `${h.key}: ${h.title}`,
@@ -1138,7 +1187,7 @@ export default function App() {
             icon: <Search size={14} />,
             run: () => setDemandOpen({ id: h.demandId })
           }))
-        }
+        ]}
       />
 
       <ProjectModal

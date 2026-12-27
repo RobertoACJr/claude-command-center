@@ -1359,6 +1359,15 @@ export interface JiraTransition {
 export type DemandPriority = 'alta' | 'normal' | 'baixa'
 
 /** Algo achado testando a demanda: vai para o Claude corrigir na mesma branch */
+/** Patch local guardado pelo app (ajuste só seu, fora do git) */
+export interface LocalPatch {
+  name: string
+  files: string[]
+  at: number
+  /** Está aplicado no código agora */
+  applied: boolean
+}
+
 export interface DemandFinding {
   id: string
   at: number
@@ -1599,6 +1608,11 @@ export interface CommandCenterApi {
   /** Traz de volta um guardado; pop = tira da lista se der certo */
   gitStashApply(projectId: string, ref: string, pop: boolean): Promise<OpResult & { conflicts?: string[] }>
   gitStashDrop(projectId: string, ref: string): Promise<OpResult>
+  /** Patches locais do projeto (ajustes só seus, fora do git) */
+  patchList(projectId: string): Promise<LocalPatch[]>
+  patchSave(projectId: string, name: string, files: string[], remove: boolean): Promise<OpResult>
+  patchToggle(projectId: string, name: string, on: boolean): Promise<OpResult>
+  patchDelete(projectId: string, name: string): Promise<OpResult>
   demandUpdateBase(id: string): Promise<OpResult>
 
   // Demandas
@@ -1757,6 +1771,10 @@ export interface CommandCenterApi {
   jiraTransition(demandId: string, transitionId: string, key?: string): Promise<OpResult & { status?: string }>
   /** Resumo para a daily (texto pronto para colar) */
   daily(): Promise<string>
+  /** Resumo do fim do dia: o que andou hoje, o que espera você e o que espera outros */
+  dayEnd(): Promise<string>
+  /** Comando "sobe o card X em Y" vira um pedido na barra de alertas (você aprova antes de rodar) */
+  alertFromCommand(c: { card: string; environment: string; project: string; summary: string }): Promise<OpResult>
 
   // Telas (front) e checagem da API (back)
   shots(scope: { projectId?: string; demandId?: string }): Promise<ShotSet[]>

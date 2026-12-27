@@ -59,7 +59,7 @@ export function PlanBox({ d, working, act }: { d: Demand; working: boolean; act:
           <div className="flex items-center gap-1.5 text-sm font-semibold text-zinc-100">
             <Layers size={14} /> Plano por fases
           </div>
-          <div className="text-[11px] text-zinc-500">
+          <div className="hint text-[11px] text-zinc-500">
             Divide a implementação em fases com custo estimado da janela de 5h do Claude e executa aos poucos, respeitando o limite.
           </div>
         </div>
@@ -288,7 +288,7 @@ export function PlanBox({ d, working, act }: { d: Demand; working: boolean; act:
             })}
           </ol>
 
-          <p className="mt-2 text-[11px] text-zinc-600">
+          <p className="hint mt-2 text-[11px] text-zinc-600">
             As fases rodam pela fila na hora agendada, mesmo com você Online (na cópia separada da demanda, se ela estiver ligada na fila).
             Bateu no limite no meio de uma fase? Ela volta sozinha depois do reset.
           </p>

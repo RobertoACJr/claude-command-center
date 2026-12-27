@@ -16,8 +16,9 @@ export function registerDemandsIpc(deps: {
   shots: ShotManager
   history: History
   dailyText: () => string
+  dayEndText: () => string
 }): void {
-  const { demands, queue, costs, shots, history, dailyText } = deps
+  const { demands, queue, costs, shots, history, dailyText, dayEndText } = deps
   ipcMain.handle('demands:updateBase', (_e, id: string) => demands.updateBase(String(id)))
   ipcMain.handle('demands:list', () => demands.all())
   ipcMain.handle('demands:busy', () => demands.busyList())
@@ -93,6 +94,7 @@ export function registerDemandsIpc(deps: {
   )
   ipcMain.handle('demands:timings', () => demands.timings())
   ipcMain.handle('daily:text', () => dailyText())
+  ipcMain.handle('dayend:text', () => dayEndText())
   ipcMain.handle('shots:list', (_e, scope: { projectId?: string; demandId?: string }) => shots.list(scope ?? {}))
   ipcMain.handle('shots:take', async (_e, req: { projectId: string; demandId?: string; label: string }) => {
     const p = store.get().projects.find((x) => x.id === req?.projectId)

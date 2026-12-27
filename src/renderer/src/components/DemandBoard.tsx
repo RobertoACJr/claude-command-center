@@ -190,7 +190,7 @@ export function DemandBoard({
         <ArchivedList list={archivedList} name={name} onOpen={onOpen} doneOld={demands.filter((d) => !d.archived && d.status === 'feita' && now - d.updatedAt > 14 * DAY)} />
       ) : (
       <>
-      <p className="-mt-2 text-[11px] text-zinc-600">
+      <p className="hint -mt-2 text-[11px] text-zinc-600">
         Arraste um card para outra coluna para mudar a etapa{sortBy === 'prioridade' ? ', ou para cima de outro card da mesma coluna para mudar a ordem' : ''}. Prioridade e pausa ficam no topo da demanda.
       </p>
       <div className="grid gap-2" style={{ gridTemplateColumns: `repeat(${DEMAND_STATUS.length}, minmax(170px, 1fr))` }} data-testid="demand-board">

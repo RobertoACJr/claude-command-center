@@ -123,7 +123,7 @@ function BrowserTestBox({
         >
           {running ? <Loader2 size={12} className="animate-spin" /> : <Globe size={12} />} {running ? 'Testando…' : 'Testar no navegador'}
         </Button>
-        <span className="text-[11px] text-zinc-500">Na 1ª vez baixa o Playwright (npx). Login que você fizer na janela fica salvo para os próximos testes.</span>
+        <span className="hint text-[11px] text-zinc-500">Na 1ª vez baixa o Playwright (npx). Login que você fizer na janela fica salvo para os próximos testes.</span>
       </div>
       {tests.map((t, i) => (
         <BrowserTestResult key={t.id} d={d} t={t} open={i === 0} />
@@ -337,7 +337,8 @@ function FindingsBox({ d, working, act, onRetest }: { d: Demand; working: boolea
           ))}
         </div>
       )}
-      <div className="flex flex-wrap items-center gap-2">
+      {/* Com ajustes marcados, as ações grudam no pé ao rolar a lista */}
+      <div className={cn('flex flex-wrap items-center gap-2', chosen.length > 0 && 'sticky -bottom-4 z-[5] -mx-1 rounded-lg border border-line bg-card/95 px-2 py-2 backdrop-blur')}>
         {pickable.length > 0 && (
           <>
             <Button

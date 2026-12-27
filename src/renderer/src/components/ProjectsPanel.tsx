@@ -1,4 +1,4 @@
-import { Activity, AlertTriangle, AppWindow, Boxes, Braces, Camera, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, Code2, Copy, ExternalLink, FlaskConical, FolderGit2, GitBranch, History, Link2, Loader2, Pencil, Play, Plus, Radio, RefreshCw, RotateCcw, RotateCw, ScrollText, Smartphone, Square, SquareTerminal, Trash2, X, ArrowUp, ArrowDown, Pause, PictureInPicture2 } from 'lucide-react'
+import { Activity, AlertTriangle, AppWindow, Boxes, Braces, Camera, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, Code2, Copy, ExternalLink, FlaskConical, FolderGit2, GitBranch, History, Link2, Loader2, Pencil, Play, Plus, Radio, RefreshCw, RotateCcw, RotateCw, ScrollText, Smartphone, Square, SquareTerminal, Trash2, X, ArrowUp, ArrowDown, Pause, PictureInPicture2, Minimize2 } from 'lucide-react'
 import { sortDemands } from '@shared/order'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { AccountProfile, Demand, DemandBusy, JiraSuggestion, GitInfo, OpResult, Project, ProjectRunState, RemoteSession, Script, WorkProfile } from '@shared/types'
@@ -108,6 +108,18 @@ export function ProjectsPanel({
       return n
     })
   const allCollapsed = projects.length > 0 && projects.every((p) => collapsed.has(p.id))
+  /** Recolhe só os que não estão fazendo nada (parados, sem Remote Control, sem demanda rodando) */
+  const isBusy = (p: Project) =>
+    ['running', 'starting', 'external'].includes(runStates[p.id]?.state ?? '') ||
+    ['active', 'starting'].includes(remote[p.id]?.state ?? '') ||
+    demandsBusy.some((b) => demands.find((d) => d.id === b.demandId)?.projectId === p.id)
+  const idle = visible.filter((p) => !isBusy(p) && !collapsed.has(p.id))
+  const collapseIdle = () => {
+    const n = new Set(collapsed)
+    for (const p of idle) n.add(p.id)
+    saveCollapsed(n)
+    setCollapsed(n)
+  }
   const toggleAll = () => {
     const n = allCollapsed ? new Set<string>() : new Set(projects.map((p) => p.id))
     saveCollapsed(n)
@@ -152,6 +164,11 @@ export function ProjectsPanel({
         </div>
         <div className="flex items-center gap-1">
           <ProfilesMenu profiles={profiles} projects={projects} onResult={toolResult} />
+          {projects.length > 1 && idle.length > 0 && idle.length < visible.length && (
+            <IconButton title={`Recolher os ${idle.length} parado(s) e deixar aberto só o que está rodando`} onClick={collapseIdle} data-testid="collapse-idle">
+              <Minimize2 size={14} />
+            </IconButton>
+          )}
           {projects.length > 1 && (
             <IconButton title={allCollapsed ? 'Expandir todos os projetos' : 'Recolher todos os projetos'} onClick={toggleAll} data-testid="collapse-all">
               {allCollapsed ? <ChevronsUpDown size={14} /> : <ChevronsDownUp size={14} />}

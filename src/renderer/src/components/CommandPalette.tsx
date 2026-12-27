@@ -70,7 +70,9 @@ export function CommandPalette({
       .map((x) => x.it)
     const extra = search && q.trim().length >= 3 ? search(q) : []
     const seen = new Set(base.map((x) => x.id))
-    return [...base, ...extra.filter((x) => !seen.has(x.id))]
+    // Comandos em texto livre vêm primeiro (Enter já executa o que você disse)
+    const cmds = extra.filter((x) => x.group === 'Comando')
+    return [...cmds, ...base, ...extra.filter((x) => x.group !== 'Comando' && !seen.has(x.id))]
   }, [items, q, search])
 
   useEffect(() => setIdx(0), [q])
@@ -116,7 +118,7 @@ export function CommandPalette({
                 onClose()
               }
             }}
-            placeholder="Rodar script, abrir projeto, procurar nas demandas…"
+            placeholder="Rodar script, abrir projeto, procurar… ou um comando: &quot;sobe o MAS-7667 em beta&quot; (Ctrl+Shift+Espaço para falar)"
             className="h-12 min-w-0 flex-1 bg-transparent text-sm text-zinc-100 outline-none placeholder:text-zinc-600"
           />
           <kbd className="rounded border border-line px-1.5 text-[10px] text-zinc-500">Esc</kbd>

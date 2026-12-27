@@ -32,6 +32,7 @@ import { secrets } from './secrets'
 import { crashLog, crashReport, installCrashLog } from './crashlog'
 import { displaysOff } from './display'
 import { transcribe } from './dictation'
+import { patchDelete, patchList, patchSave, patchToggle } from './patches'
 import { applyIntegration, gchatSecretEnv, integrationCheck, integrationLogin, integrationStatus } from './mcp'
 import { detectChatId, editTelegramMessage, escapeHtml, formatAlert, registerBot, sendTelegram, sendTelegramMessage, sendTelegramPhoto, TelegramBot } from './telegram'
 import { Automation } from './automation'
@@ -42,7 +43,7 @@ import { ApprovalServer } from './approval'
 import { checkTools } from './setup'
 import { Updater } from './updater'
 import { readFileSync, writeFileSync } from 'fs'
-import { Watcher } from './watcher'
+import { Watcher, toAlert } from './watcher'
 import { ProjectProcesses } from './projects'
 import { AppTray, applyOpenAtLogin } from './tray'
 import { History } from './history'
@@ -1110,7 +1111,7 @@ function createWindow(): void {
 }
 
 function registerIpc(): void {
-  registerDemandsIpc({ demands, queue, costs, shots, history, dailyText })
+  registerDemandsIpc({ demands, queue, costs, shots, history, dailyText, dayEndText })
   ipcMain.handle('crash:report', () => crashReport())
   ipcMain.handle('dictation:transcribe', (_e, wav: ArrayBuffer) =>
     transcribe(Buffer.from(wav ?? new ArrayBuffer(0)), store.get().ai.dictation, secrets.get('openai.key'))
@@ -1170,6 +1171,22 @@ function registerIpc(): void {
   ipcMain.handle('git:stashDrop', (_e, id: string, ref: string) => {
     const p = proj(String(id))
     return p ? stashDrop(p, String(ref)) : { ok: false, message: 'Projeto não encontrado.' }
+  })
+  ipcMain.handle('patch:list', (_e, id: string) => {
+    const p = proj(String(id))
+    return p ? patchList(app.getPath('userData'), p) : []
+  })
+  ipcMain.handle('patch:save', (_e, id: string, name: string, files: string[], remove: boolean) => {
+    const p = proj(String(id))
+    return p ? patchSave(app.getPath('userData'), p, String(name ?? ''), Array.isArray(files) ? files.map(String) : [], remove === true) : { ok: false, message: 'Projeto não encontrado.' }
+  })
+  ipcMain.handle('patch:toggle', (_e, id: string, name: string, on: boolean) => {
+    const p = proj(String(id))
+    return p ? patchToggle(app.getPath('userData'), p, String(name ?? ''), on === true) : { ok: false, message: 'Projeto não encontrado.' }
+  })
+  ipcMain.handle('patch:delete', (_e, id: string, name: string) => {
+    const p = proj(String(id))
+    return p ? patchDelete(app.getPath('userData'), p, String(name ?? '')) : { ok: false, message: 'Projeto não encontrado.' }
   })
   ipcMain.handle('project:checkGuides', (_e, path: string, guides: string[]) =>
     checkGuides(String(path), Array.isArray(guides) ? guides.map(String) : [])
@@ -1391,6 +1408,18 @@ function registerIpc(): void {
   ipcMain.handle('run:input', (_e, runId: string, text: string) => runs.sendInput(runId, String(text)))
   ipcMain.handle('sys:openTerminal', (_e, cwd: string, preset?: TerminalPreset) => openSystemTerminal(cwd, preset))
   ipcMain.handle('gemini:setup', () => geminiSetup(store.get()))
+  // Comando "sobe o card X em Y" (paleta/ditado): vira um pedido na barra, que você aprova como os do Vigia
+  ipcMain.handle('alert:fromCommand', (_e, c: { card?: string; environment?: string; project?: string; summary?: string }) => {
+    const cfg = store.get()
+    const a = toAlert(
+      { requester: 'você (comando)', card: String(c?.card ?? ''), environment: String(c?.environment ?? ''), project: String(c?.project ?? ''), summary: String(c?.summary ?? ''), messageId: `cmd:${Date.now()}` },
+      cfg
+    )
+    if (!a) return { ok: false, message: 'Não entendi o pedido.' }
+    a.history = ['criado por você pela paleta']
+    send('config:changed', store.addAlert(a))
+    return { ok: true, message: `Pedido criado: ${a.card || a.branch} → ${a.environment || '?'}${a.projectId ? '' : ' (escolha o projeto no card)'}. Confira e aprove na barra de alertas.` }
+  })
   ipcMain.handle('alerts:clearResolved', () => store.clearResolvedAlerts())
 
   ipcMain.handle('dialog:pickFolder', async (_e, defaultPath?: string) => {

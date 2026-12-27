@@ -114,7 +114,7 @@ export function DoubtsBox({
           data-testid="doubts-answers"
         />
         <div className="flex items-center justify-between gap-2">
-          <span className="text-[11px] text-zinc-500">As respostas entram na análise e no desenho (e na conversa do Claude, se ela começar depois).</span>
+          <span className="hint text-[11px] text-zinc-500">As respostas entram na análise e no desenho (e na conversa do Claude, se ela começar depois).</span>
           <Button size="sm" variant="primary" disabled={!d.doubtsAnswers?.trim()} onClick={() => void reanalyze()} data-testid="doubts-reanalyze">
             <RotateCcw size={12} /> Refazer a análise com as respostas
           </Button>
@@ -208,7 +208,7 @@ export function LearnBox({ projectId, memoryFile, suggestion, onResult }: { proj
       </div>
       <textarea rows={2} className={areaCls} value={text} onChange={(e) => setText(e.target.value)} placeholder="Ex: aqui não usamos axios; use o cliente http de src/lib/api.ts" />
       <div className="flex items-center justify-between gap-2">
-        <span className="text-[11px] text-zinc-500">Vai para {memoryFile || 'CLAUDE.md'}, que o Claude lê em toda tarefa neste projeto.</span>
+        <span className="hint text-[11px] text-zinc-500">Vai para {memoryFile || 'CLAUDE.md'}, que o Claude lê em toda tarefa neste projeto.</span>
         <div className="flex gap-2">
           <Button
             size="sm"

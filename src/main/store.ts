@@ -678,6 +678,13 @@ class ConfigStore {
     })
   }
 
+  /** Pedido criado por você (comando na paleta): entra na barra de alertas como os do Vigia */
+  addAlert(a: DeployAlert): AppConfig {
+    return this.update((d) => {
+      d.alerts = [...d.alerts, a].slice(-200)
+    })
+  }
+
   patchAlert(
     id: string,
     patch: Partial<Pick<DeployAlert, 'status' | 'telegram' | 'telegramMessageId' | 'draft'>>,

@@ -169,6 +169,8 @@ export function DevTab(props: DemandTabProps) {
               </p>
             )}
             <DevThread d={d} working={busy?.what === 'dev'} />
+            {/* Caixa de mensagem sempre à mão: gruda no pé ao rolar a conversa */}
+            <div className="sticky -bottom-4 z-[5] -mx-3 space-y-2 border-t border-line/60 bg-card/95 px-3 pt-2 pb-3 backdrop-blur" data-testid="dev-composer">
             <textarea
               data-testid="demand-msg"
               rows={3}
@@ -234,6 +236,7 @@ export function DevTab(props: DemandTabProps) {
                   </>
                 )}
               </Button>
+            </div>
             </div>
             <p className="text-right text-[11px] text-zinc-500">
               Perguntar vai para a aba{' '}

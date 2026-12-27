@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Archive, ArchiveRestore, ArrowDownToLine, ArrowUpFromLine, CircleDot, FileDiff, GitBranch, GitCommitHorizontal, GitMerge, Loader2, RefreshCw, Trash2 } from 'lucide-react'
-import type { GitInfo, GitLogEntry, OpResult, Project } from '@shared/types'
+import { Bandage, Archive, ArchiveRestore, ArrowDownToLine, ArrowUpFromLine, CircleDot, FileDiff, GitBranch, GitCommitHorizontal, GitMerge, Loader2, RefreshCw, Trash2 } from 'lucide-react'
+import type { DiffFile, GitInfo, GitLogEntry, LocalPatch, OpResult, Project } from '@shared/types'
 import { Button } from '../ui'
 import { cn } from '../../lib/utils'
 import type { DemandTabProps } from './tabProps'
@@ -53,7 +53,7 @@ export function GitTab(props: DemandTabProps & { onShowDiff?: (projectId: string
     <div className="space-y-3" data-testid="git-tab">
       {/* Tudo de uma vez (front e back) */}
       {all.length > 1 && (
-        <div className="flex flex-wrap items-center gap-2 rounded-xl border border-line bg-card-2 px-3 py-2.5">
+        <div className="sticky z-[5] flex flex-wrap items-center gap-2 rounded-xl border border-line bg-card-2/95 px-3 py-2.5 backdrop-blur" style={{ top: 'calc(var(--demand-tabs-h, 0px) - 1rem + 4px)' }}>
           <span className="text-xs font-semibold text-zinc-200">{all.map((p) => p.name).join(' + ')}</span>
           <span className="text-[11px] text-zinc-500">na branch {d.key}</span>
           <div className="ml-auto flex flex-wrap gap-1.5">
@@ -335,6 +335,8 @@ function ProjectGit({
         </div>
       )}
 
+      <PatchesBox p={p} changed={g?.changed ?? 0} disabled={disabled} onRun={onRun} />
+
       {commits.length > 0 && (
         <div className="mt-3 space-y-0.5 border-t border-line pt-2" data-testid="git-commits">
           {commits.map((c) => (
@@ -355,6 +357,110 @@ function ProjectGit({
           )}
         </div>
       )}
+    </div>
+  )
+}
+
+/**
+ * Patches locais: ajustes só seus (API local, login desligado…) guardados fora do git.
+ * Tire antes de commitar e ponha de volta depois, sem misturar com a demanda.
+ */
+function PatchesBox({ p, changed, disabled, onRun }: { p: Project; changed: number; disabled: boolean; onRun: (label: string, fn: (p: Project) => Promise<OpResult>) => Promise<void> }) {
+  const [list, setList] = useState<LocalPatch[]>([])
+  const [form, setForm] = useState<{ name: string; files: DiffFile[]; pick: string[]; remove: boolean } | null>(null)
+  const load = useCallback(() => void window.api.patchList(p.id).then(setList), [p.id])
+  useEffect(() => load(), [load, changed])
+  const run = async (fn: (x: Project) => Promise<OpResult>) => {
+    await onRun('patch', fn)
+    load()
+  }
+  const openForm = async () => {
+    const s = await window.api.diffSummary(p.id, 'local')
+    const files = (s.files ?? []).filter((f) => f.status !== '?')
+    setForm({ name: '', files, pick: [], remove: true })
+  }
+  if (!list.length && !changed) return null
+  return (
+    <div className="mt-3 space-y-1 border-t border-line pt-2" data-testid="git-patches">
+      <div className="flex items-center gap-2 text-[11px] text-zinc-500">
+        <Bandage size={11} /> Patches locais (ajustes só seus, fora do git)
+        {changed > 0 && !form && (
+          <button type="button" disabled={disabled} className="ml-auto cursor-pointer text-purple hover:underline disabled:opacity-40" onClick={() => void openForm()} data-testid="patch-new">
+            guardar mudanças como patch
+          </button>
+        )}
+      </div>
+      {form && (
+        <div className="space-y-2 rounded-lg border border-line bg-card p-2 text-[11px]">
+          <input
+            autoFocus
+            value={form.name}
+            onChange={(e) => setForm({ ...form, name: e.target.value })}
+            placeholder="Nome (ex: api local)"
+            className="h-7 w-full rounded-md border border-line bg-bg px-2 text-xs text-zinc-200 outline-none focus:border-violet/60"
+          />
+          <div className="max-h-32 space-y-0.5 overflow-y-auto">
+            {form.files.length === 0 && <div className="text-zinc-500">Só há arquivos novos (sem git add); eles não entram em patch.</div>}
+            {form.files.map((f) => (
+              <label key={f.path} className="flex cursor-pointer items-center gap-1.5 font-mono text-zinc-300">
+                <input
+                  type="checkbox"
+                  checked={form.pick.includes(f.path)}
+                  onChange={(e) => setForm({ ...form, pick: e.target.checked ? [...form.pick, f.path] : form.pick.filter((x) => x !== f.path) })}
+                />
+                {f.path}
+              </label>
+            ))}
+          </div>
+          <label className="flex cursor-pointer items-center gap-1.5 text-zinc-400">
+            <input type="checkbox" checked={form.remove} onChange={(e) => setForm({ ...form, remove: e.target.checked })} /> tirar do código depois de guardar
+          </label>
+          <div className="flex gap-2">
+            <Button
+              size="sm"
+              variant="primary"
+              disabled={disabled || !form.name.trim() || !form.pick.length}
+              onClick={async () => {
+                const f = form
+                setForm(null)
+                await run((x) => window.api.patchSave(x.id, f.name, f.pick, f.remove))
+              }}
+            >
+              Guardar {form.pick.length ? `${form.pick.length} arquivo(s)` : ''}
+            </Button>
+            <button type="button" className="cursor-pointer text-zinc-500 hover:text-zinc-300" onClick={() => setForm(null)}>
+              cancelar
+            </button>
+          </div>
+        </div>
+      )}
+      {list.map((x) => (
+        <div key={x.name} className="flex items-center gap-2 text-[11px]">
+          <span className={cn('h-1.5 w-1.5 shrink-0 rounded-full', x.applied ? 'bg-violet' : 'bg-zinc-600')} />
+          <span className="min-w-0 flex-1 truncate text-zinc-300" title={x.files.join('\n')}>
+            {x.name} <span className="text-zinc-600">· {x.files.length} arquivo(s){x.applied ? ' · aplicado' : ''}</span>
+          </span>
+          <button
+            type="button"
+            disabled={disabled}
+            data-testid="patch-toggle"
+            title={x.applied ? 'Tira do código (continua guardado). Bom antes de commitar.' : 'Põe de volta no código'}
+            className="shrink-0 cursor-pointer text-purple hover:underline disabled:opacity-40"
+            onClick={() => void run((pp) => window.api.patchToggle(pp.id, x.name, !x.applied))}
+          >
+            {x.applied ? 'tirar' : 'aplicar'}
+          </button>
+          <button
+            type="button"
+            disabled={disabled}
+            title="Apagar o patch guardado"
+            className="shrink-0 cursor-pointer text-zinc-600 hover:text-zinc-300 disabled:opacity-40"
+            onClick={() => window.confirm(`Apagar o patch "${x.name}"? ${x.applied ? 'O que está no código fica.' : 'O ajuste some.'}`) && void run((pp) => window.api.patchDelete(pp.id, x.name))}
+          >
+            <Trash2 size={11} />
+          </button>
+        </div>
+      ))}
     </div>
   )
 }
