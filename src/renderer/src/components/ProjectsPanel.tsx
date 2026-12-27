@@ -201,7 +201,7 @@ export function ProjectsPanel({
             onOpenTerminal={onOpenTerminal}
             onError={onError}
             scriptActions={scriptActions}
-            demands={demands.filter((d) => d.projectId === p.id)}
+            demands={demands.filter((d) => d.projectId === p.id && !d.archived && !d.hidden)}
             demandsBusy={demandsBusy}
             onOpenDemand={onOpenDemand}
             onNewDemand={onNewDemand}

@@ -14,7 +14,7 @@ export function staleDemands(demands: Demand[], days: number, now = Date.now()):
   if (days <= 0) return []
   return demands
     // Pausada de propósito não é "parada"
-    .filter((d) => d.status !== 'feita' && d.status !== 'nova' && !d.paused)
+    .filter((d) => d.status !== 'feita' && d.status !== 'nova' && !d.paused && !d.waiting && !d.archived)
     .map((d) => ({ d, idle: Math.floor((now - lastActivity(d)) / DAY) }))
     .filter((x) => x.idle >= days)
     .sort((a, b) => b.idle - a.idle)

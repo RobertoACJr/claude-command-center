@@ -1118,6 +1118,7 @@ export default function App() {
         onClose={() => setBoardOpen(false)}
         demands={demands}
         busy={demandsBusy}
+        queued={queueState.tasks.filter((t) => t.status === 'pendente' && t.demandId).map((t) => t.demandId!)}
         projects={config.projects}
         staleDays={config.general.staleDays}
         onOpen={(id) => setDemandOpen({ id })}

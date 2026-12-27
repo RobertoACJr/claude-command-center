@@ -39,6 +39,7 @@ export const DEMAND_STATUS: Array<{ id: DemandStatus; label: string; cls: string
   { id: 'estimada', label: 'Estimada', cls: 'border-sky-500/50 text-sky-300' },
   { id: 'desenhada', label: 'Desenhada', cls: 'border-violet/60 text-purple' },
   { id: 'dev', label: 'Em dev', cls: 'border-amber-400/50 text-amber-300' },
+  { id: 'revisao', label: 'Em revisão', cls: 'border-indigo-400/50 text-indigo-300' },
   { id: 'teste', label: 'Em teste', cls: 'border-orange-400/50 text-orange-300' },
   { id: 'beta', label: 'Beta', cls: 'border-teal-400/50 text-teal-300' },
   { id: 'feita', label: 'Feita', cls: 'border-emerald-500/50 text-emerald-300' }

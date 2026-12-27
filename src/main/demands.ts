@@ -8,7 +8,8 @@ export { mergeChecklist, testItems } from '../shared/checklist'
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'fs'
 import { writeFileAtomic } from './fsutil'
 import { join, resolve } from 'path'
-import type { BrowserTest, ChatMsg, DemandFinding, ClaudeSessionMsg, Demand, DemandAi, DemandDoc, DevLogEntry, JiraRelated, DemandPlan, DemandBusy, DemandJira, DemandQueueCopy, DemandReview, DemandStatus, DemandTiming, DemandType, OpResult, PrComment, PrDraft, Project, RelatedBranch, ReviewAi, RunEvent, TaskTier, TestResult } from '../shared/types'
+import { isBugLike } from '../shared/order'
+import type { BrowserTest, ChatMsg, DemandFinding, ClaudeSessionMsg, Demand, DemandAi, DemandDoc, DevLogEntry, JiraRelated, DemandPlan, DemandBusy, DemandJira, DemandQueueCopy, DemandReview, DemandStatus, DemandTiming, DemandType, OpResult, PrComment, PrDraft, Project, RelatedBranch, ReviewAi, RunEvent, TaskTier, TestResult, DemandWaitReason } from '../shared/types'
 import { mockInitScript, mocksFrom, type ApiMock } from '../shared/mockscript'
 import { spawn } from 'child_process'
 import { baseBranch, bringQueueToBranch, dirSize, fetchRemoteBranch, git, gitInfo, githubRepoOf, goToDemandBranch, linkedProjectsOf, queueAhead, remotesOf, remoteUrl, removeWorktree, updateWithBase, type DemandBranchResult } from './git'
@@ -19,7 +20,9 @@ import { secrets } from './secrets'
 import { jiraConfigured } from './jira'
 import { store } from './store'
 
-const STATUSES: DemandStatus[] = ['nova', 'estimada', 'desenhada', 'dev', 'teste', 'beta', 'feita']
+const STATUSES: DemandStatus[] = ['nova', 'estimada', 'desenhada', 'dev', 'revisao', 'teste', 'beta', 'feita']
+const WAIT_REASONS: DemandWaitReason[] = ['fila', 'resposta', 'review', 'deploy', 'dependencia', 'bloqueada']
+const TYPES: DemandType[] = ['feature', 'melhoria', 'bug', 'hotfix', 'refatoracao', 'tarefa', 'investigacao', 'suporte', 'documentacao', 'testes']
 const AIS: DemandAi[] = ['claude', 'codex', 'gemini']
 const REVIEW_AIS: ReviewAi[] = ['claude', 'codex', 'gemini', 'dupla']
 /** Diff máximo colado no prompt da revisão (o resto a IA lê nos arquivos) */
@@ -65,7 +68,7 @@ export function normDemand(r: Partial<Demand>): Demand {
     queueSessionId: str(r.queueSessionId) || null,
     prUrl: str(r.prUrl) || null,
     statusLog: Array.isArray(r.statusLog) ? r.statusLog.filter((x) => x && typeof x.at === 'number').slice(-100) : [],
-    type: (['feature', 'melhoria', 'bug', 'refatoracao', 'tarefa'] as const).includes(r.type as DemandType) ? (r.type as DemandType) : 'feature',
+    type: TYPES.includes(r.type as DemandType) ? (r.type as DemandType) : 'feature',
     doubtsText: typeof r.doubtsText === 'string' ? r.doubtsText.slice(0, 20_000) : '',
     doubtsAnswers: typeof r.doubtsAnswers === 'string' ? r.doubtsAnswers.slice(0, 20_000) : '',
     testChecklist: Array.isArray(r.testChecklist)
@@ -93,6 +96,12 @@ export function normDemand(r: Partial<Demand>): Demand {
       r.paused && typeof r.paused === 'object' && typeof (r.paused as { at?: unknown }).at === 'number'
         ? { at: (r.paused as { at: number }).at, note: typeof (r.paused as { note?: unknown }).note === 'string' ? (r.paused as { note: string }).note.slice(0, 300) : undefined }
         : null,
+    waiting:
+      r.waiting && WAIT_REASONS.includes(r.waiting.reason) && typeof r.waiting.at === 'number'
+        ? { reason: r.waiting.reason, at: r.waiting.at, ...(typeof r.waiting.note === 'string' && r.waiting.note.trim() ? { note: r.waiting.note.trim().slice(0, 300) } : {}) }
+        : null,
+    archived: r.archived && typeof r.archived.at === 'number' ? { at: r.archived.at } : null,
+    hidden: r.hidden === true,
     testUrl: typeof r.testUrl === 'string' ? r.testUrl.trim().slice(0, 500) : '',
     testMocks: typeof r.testMocks === 'string' ? r.testMocks.slice(0, 200_000) : '',
     testMock: r.testMock === true,
@@ -162,7 +171,17 @@ export const TYPE_NOTE: Record<DemandType, string> = {
   refatoracao:
     'Refatoração: mudar o código SEM mudar o comportamento. Mapeie onde o código é usado, o que pode quebrar e como provar que nada mudou (testes existentes, testes novos antes de mexer).',
   tarefa:
-    'Tarefa técnica (dependências, configuração, build, infra). Foque no impacto em quem usa o projeto, nos passos para aplicar e voltar atrás e em como validar.'
+    'Tarefa técnica (dependências, configuração, build, infra). Foque no impacto em quem usa o projeto, nos passos para aplicar e voltar atrás e em como validar.',
+  hotfix:
+    'Hotfix: correção urgente de algo quebrado em produção. Ache a causa, faça a menor mudança segura possível (nada de refatorar junto), diga como validar rápido e como voltar atrás.',
+  investigacao:
+    'Investigação (spike): o objetivo é ENTENDER e responder, não entregar código. Levante como funciona hoje, as opções com prós e contras, riscos e uma recomendação; código só se for uma prova de conceito pequena e pedida.',
+  suporte:
+    'Suporte: atendimento de um problema relatado (dados, configuração, dúvida de uso). Descubra o que aconteceu com o caso concreto, diga se é bug, dado ou uso, e o que responder; mude código só se for bug confirmado.',
+  documentacao:
+    'Documentação: escrever ou atualizar docs (README, guias, comentários, ADR). Confira no código que o que está escrito é verdade; não mude comportamento do código.',
+  testes:
+    'Testes automatizados: criar ou melhorar testes. Siga o padrão de testes que o projeto já usa, cubra os casos de borda e não mude o comportamento do código de produção (se achar bug, anote).'
 }
 
 /** Conversa da demanda; sem conversa ainda, as perguntas antigas (Perguntar) viram o começo dela */
@@ -301,7 +320,7 @@ export function demandContext(d: Demand, project?: Project, refs: Project[] = []
   }
   const tn = TYPE_NOTE[d.type]
   if (tn) parts.push(`## Tipo da demanda\n${tn}`)
-  if (d.context.trim()) parts.push(`## ${d.type === 'bug' ? 'Como reproduzir / erro' : 'Contexto extra (chat, anotações)'}\n` + d.context.trim())
+  if (d.context.trim()) parts.push(`## ${isBugLike(d.type) ? 'Como reproduzir / erro' : 'Contexto extra (chat, anotações)'}\n` + d.context.trim())
   if (d.doubtsAnswers?.trim()) {
     parts.push('## Respostas do refinamento (o time respondeu às dúvidas; vale mais que suposições)\n' + d.doubtsAnswers.trim())
   }
@@ -467,7 +486,7 @@ export function sameBranch(current: string, key: string): boolean {
 }
 
 export function implementPrompt(ctx: string, d: Demand): string {
-  if (d.type === 'bug') {
+  if (isBugLike(d.type)) {
     return `${ctx}
 
 ${d.analysis ? '## Investigação\n' + d.analysis + '\n' : ''}${d.design ? '## Plano aprovado\n' + d.design + '\n' : ''}
@@ -1326,7 +1345,7 @@ export class DemandManager {
       hist && Math.abs(hist.ratio - 1) >= 0.15
         ? `\n\nHistórico deste dev em demandas deste tipo: o tempo real ficou ${Math.round(hist.ratio * 100)}% do estimado (${hist.count} demandas). Leve isso em conta na estimativa.`
         : ''
-    const base = what === 'analysis' ? (d.type === 'bug' ? bugAnalysisPrompt(ctx + calib) : analysisPrompt(ctx + calib)) : designPrompt(ctx, d)
+    const base = what === 'analysis' ? (isBugLike(d.type) ? bugAnalysisPrompt(ctx + calib) : analysisPrompt(ctx + calib)) : designPrompt(ctx, d)
     const fb = feedback.trim().slice(0, 8000)
     const current = what === 'analysis' ? d.analysis : d.design
     // Já tem versão: o texto é um ajuste nela. Ainda não tem: são instruções para esta vez ("faça tal coisa e desenhe")

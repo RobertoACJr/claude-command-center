@@ -737,7 +737,7 @@ export class TelegramControl {
       if (rest.length) return this.sendToDemand(byKey.id, rest.join(' '))
       return this.demandMenu(byKey.id)
     }
-    const open = this.d.demands.all().filter((d) => d.status !== 'feita').slice(0, 20)
+    const open = this.d.demands.all().filter((d) => !d.archived && d.status !== 'feita').slice(0, 20)
     if (!open.length) return void (await this.say('Nenhuma demanda aberta. Crie com /nova ou /estudo.'))
     const buttons = open.map((d) => [
       this.btn(`${d.key} · ${d.title || d.jira?.summary || ''}`.slice(0, 50), async () => {

@@ -1,3 +1,5 @@
+import { isBugLike, TYPE_LABEL, TYPE_TIP } from '@shared/order'
+import type { DemandType } from '@shared/types'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { CheckCircle2, ClipboardList, Copy, Download, ExternalLink, GitBranch, GitMerge, GitPullRequest, Lightbulb, Link2, ListTodo, Loader2, MessageSquare, MessageSquarePlus, PenLine, Play, RotateCcw, Search, Send, Square, SquareTerminal, Trash2, Wrench } from 'lucide-react'
 import type { Demand, DemandAi, DemandBusy, DemandQueueCopy, DemandStatus, GitInfo, OpResult, PrComment, PrDraft, Project, ReviewAi } from '@shared/types'
@@ -117,37 +119,29 @@ export function ContextTab(props: DemandTabProps) {
           <div className="flex items-center gap-3">
             <span className="text-xs font-medium text-zinc-300">Tipo</span>
             <div className="flex flex-wrap overflow-hidden rounded-lg border border-line" data-testid="demand-type">
-              {(
-                [
-                  ['feature', 'Funcionalidade', 'Algo novo'],
-                  ['melhoria', 'Melhoria', 'Evolução de algo que já existe: a IA compara o comportamento atual com o desejado'],
-                  ['bug', 'Bug', 'Correção: a IA procura a causa e como reproduzir'],
-                  ['refatoracao', 'Refatoração', 'Muda o código sem mudar o comportamento: a IA mapeia o que pode quebrar e como provar'],
-                  ['tarefa', 'Tarefa técnica', 'Dependências, configuração, build, infra']
-                ] as const
-              ).map(([t, label, tip]) => (
+              {(Object.keys(TYPE_LABEL) as DemandType[]).map((t) => [t, TYPE_LABEL[t], TYPE_TIP[t]] as const).map(([t, label, tip]) => (
                 <button
                   key={t}
                   type="button"
                   title={tip}
                   onClick={() => change({ type: t })}
-                  className={cn('cursor-pointer px-3 py-1 text-xs', d.type === t ? (t === 'bug' ? 'bg-red-500/15 text-red-300' : 'bg-violet/20 text-purple') : 'text-zinc-400 hover:text-zinc-200')}
+                  className={cn('cursor-pointer px-3 py-1 text-xs', d.type === t ? (isBugLike(t) ? 'bg-red-500/15 text-red-300' : 'bg-violet/20 text-purple') : 'text-zinc-400 hover:text-zinc-200')}
                 >
                   {label}
                 </button>
               ))}
             </div>
-            {d.type === 'bug' && (
+            {isBugLike(d.type) && (
               <span className="text-[11px] text-zinc-500">A análise procura a causa; a correção começa por um teste que reproduz o bug.</span>
             )}
           </div>
           <div className="block space-y-1">
             <span className="flex items-center justify-between gap-2">
-              <span className="text-xs font-medium text-zinc-300">{d.type === 'bug' ? 'Como reproduzir / erro' : 'Contexto extra'}</span>
-              <FullText title={`${d.type === 'bug' ? 'Como reproduzir' : 'Contexto'} · ${d.key || 'nova demanda'}`} text={d.context} onSave={(t) => change({ context: t })} />
+              <span className="text-xs font-medium text-zinc-300">{isBugLike(d.type) ? 'Como reproduzir / erro' : 'Contexto extra'}</span>
+              <FullText title={`${isBugLike(d.type) ? 'Como reproduzir' : 'Contexto'} · ${d.key || 'nova demanda'}`} text={d.context} onSave={(t) => change({ context: t })} />
             </span>
             <span className="block text-[11px] text-zinc-500">
-              {d.type === 'bug'
+              {isBugLike(d.type)
                 ? 'Passo a passo, mensagem de erro, onde acontece. Cole prints aqui mesmo (Ctrl+V).'
                 : 'Mensagens do chat, anotações suas, links, o que mais ajudar. Prints: cole aqui (Ctrl+V).'}
             </span>
@@ -170,7 +164,7 @@ export function ContextTab(props: DemandTabProps) {
                 })
                 setResult(await window.api.demandAddImage(d.id, dataUrl))
               }}
-              placeholder={d.type === 'bug' ? 'Ex: ao filtrar por data, a lista fica vazia… (cole prints com Ctrl+V)' : 'Cole aqui o que chegou pelo chat…'}
+              placeholder={isBugLike(d.type) ? 'Ex: ao filtrar por data, a lista fica vazia… (cole prints com Ctrl+V)' : 'Cole aqui o que chegou pelo chat…'}
             />
           </div>
           {d.images.length > 0 && <DemandImages d={d} />}

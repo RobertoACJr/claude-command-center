@@ -215,7 +215,7 @@ async function syncJira(manual = false): Promise<OpResult> {
   if (!jiraConfigured()) return { ok: false, message: 'Configure o Jira (Configurações → Integrações) para sincronizar.' }
   const suggested = await refreshJiraSuggestions().catch(() => 0)
   const sugText = suggested ? ` · ${suggested} card(s) seu(s) ainda sem demanda` : ''
-  const open = demands.all().filter((d) => d.status !== 'feita' && !d.noCard && /^[A-Z][A-Z0-9_]*-\d+$/.test(d.key))
+  const open = demands.all().filter((d) => !d.archived && d.status !== 'feita' && !d.noCard && /^[A-Z][A-Z0-9_]*-\d+$/.test(d.key))
   if (!open.length) return { ok: true, message: 'Nenhuma demanda aberta para conferir' + sugText + '.' }
   const st = await jiraStatuses(open.map((d) => d.key))
   const finished: string[] = []
@@ -376,15 +376,15 @@ function recordRunCost(e: Extract<RunEvent, { type: 'usage' }>): void {
 // ---------- Daily ----------
 function dailyText(): string {
   const cfg = store.get()
-  return buildDaily({ now: Date.now(), demands: demands.all(), history: history.list(), queue: queue.state().tasks, projects: cfg.projects, sessions: worklog.state().sessions })
+  return buildDaily({ now: Date.now(), demands: demands.all().filter((d) => !d.archived), history: history.list(), queue: queue.state().tasks, projects: cfg.projects, sessions: worklog.state().sessions })
 }
 
 function dayEndText(): string {
-  return buildDayEnd({ now: Date.now(), demands: demands.all(), queue: queue.state().tasks, sessions: worklog.state().sessions, staleDays: store.get().general.staleDays })
+  return buildDayEnd({ now: Date.now(), demands: demands.all().filter((d) => !d.archived), queue: queue.state().tasks, sessions: worklog.state().sessions, staleDays: store.get().general.staleDays })
 }
 
 function weeklyText(): string {
-  return buildWeekly({ now: Date.now(), demands: demands.all(), sessions: worklog.state().sessions })
+  return buildWeekly({ now: Date.now(), demands: demands.all().filter((d) => !d.archived), sessions: worklog.state().sessions })
 }
 
 // ---------- Sincronizar entre PCs ----------

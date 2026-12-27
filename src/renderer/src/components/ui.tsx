@@ -1,5 +1,5 @@
-import { useEffect, useState, type ButtonHTMLAttributes, type ReactNode } from 'react'
-import { Maximize2, Minimize2, X } from 'lucide-react'
+import { useEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react'
+import { Maximize2, Minimize2, MoreHorizontal, X } from 'lucide-react'
 import { cn } from '../lib/utils'
 
 type Variant = 'primary' | 'ghost' | 'outline' | 'danger'
@@ -246,6 +246,62 @@ export function EmptyState({ icon, title, text }: { icon: ReactNode; title: stri
       <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-xl bg-violet/10 text-purple">{icon}</div>
       <div className="text-sm font-medium text-zinc-300">{title}</div>
       <div className="mt-1 max-w-xs text-xs text-zinc-500">{text}</div>
+    </div>
+  )
+}
+
+export type MenuItem = { label: string; icon?: ReactNode; onClick: () => void; danger?: boolean; hint?: string; testId?: string } | 'sep'
+
+/** Menu "⋯": ações secundárias e destrutivas ficam aqui em vez de soltas na tela */
+export function MoreMenu({ items, title = 'Mais ações', testId, className }: { items: MenuItem[]; title?: string; testId?: string; className?: string }) {
+  const [open, setOpen] = useState(false)
+  const box = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!open) return
+    const close = (e: MouseEvent) => box.current && !box.current.contains(e.target as Node) && setOpen(false)
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && (e.stopPropagation(), setOpen(false))
+    window.addEventListener('mousedown', close)
+    window.addEventListener('keydown', esc, true)
+    return () => {
+      window.removeEventListener('mousedown', close)
+      window.removeEventListener('keydown', esc, true)
+    }
+  }, [open])
+  return (
+    <div ref={box} className="relative">
+      <button
+        type="button"
+        title={title}
+        data-testid={testId}
+        onClick={() => setOpen(!open)}
+        className={cn('flex h-9 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-line px-2.5 text-zinc-300 hover:bg-white/5', className)}
+      >
+        <MoreHorizontal size={14} />
+      </button>
+      {open && (
+        <div className="absolute top-full right-0 z-50 mt-1 w-64 overflow-hidden rounded-xl border border-line bg-card py-1 text-xs shadow-2xl">
+          {items.map((it, i) =>
+            it === 'sep' ? (
+              <div key={i} className="my-1 border-t border-line" />
+            ) : (
+              <button
+                key={i}
+                type="button"
+                title={it.hint}
+                data-testid={it.testId}
+                onClick={() => {
+                  setOpen(false)
+                  it.onClick()
+                }}
+                className={cn('flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left hover:bg-white/5', it.danger ? 'text-rose-300' : 'text-zinc-200')}
+              >
+                <span className="flex w-4 justify-center text-zinc-500">{it.icon}</span>
+                {it.label}
+              </button>
+            )
+          )}
+        </div>
+      )}
     </div>
   )
 }

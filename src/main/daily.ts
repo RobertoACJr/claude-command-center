@@ -1,12 +1,14 @@
 import type { Demand, HistoryEntry, Project, QueueTask, WorkSession } from '../shared/types'
 import { demandTiming } from './demands'
 import { staleDemands } from '../shared/stale'
+import { WAIT_LABEL } from '../shared/order'
 
 const STATUS: Record<Demand['status'], string> = {
   nova: 'nova',
   estimada: 'estimada',
   desenhada: 'desenhada',
   dev: 'em dev',
+  revisao: 'em revisão',
   teste: 'em teste',
   beta: 'em beta',
   feita: 'feita'
@@ -234,6 +236,9 @@ export function buildDayEnd(input: { now: number; demands: Demand[]; queue: Queu
   const pend = queue.filter((q) => q.status === 'pendente').length
   if (pend) waiting.push(`- ${pend} tarefa(s) na fila esperando o modo Ausente`)
 
+  const others = demands
+    .filter((d) => d.waiting && d.status !== 'feita')
+    .map((d) => `- ${d.key}: ${WAIT_LABEL[d.waiting!.reason].toLowerCase()}${d.waiting!.note ? ` (${d.waiting!.note})` : ''} há ${Math.max(0, Math.floor((now - d.waiting!.at) / 86_400_000))} dia(s)`)
   const stale = staleDemands(demands, staleDays, now).map((x) => `- ${name(x.d)}: ${STATUS[x.d.status]}, parada há ${x.idle} dia(s)`)
   const total = sessions.reduce((t, s) => t + overlap(s, from, now, now), 0)
   const fmtDay = new Date(now).toLocaleDateString('pt-BR', { weekday: 'long', day: '2-digit', month: '2-digit' })
@@ -246,6 +251,7 @@ export function buildDayEnd(input: { now: number; demands: Demand[]; queue: Queu
     '',
     'Esperando você:',
     ...(waiting.length ? waiting : ['- nada']),
+    ...(others.length ? ['', 'Esperando outros:', ...others] : []),
     ...(stale.length ? ['', `Paradas (${staleDays}+ dias sem novidade):`, ...stale] : [])
   ].join('\n')
 }

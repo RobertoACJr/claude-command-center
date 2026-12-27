@@ -1,4 +1,4 @@
-import type { Demand, DemandPriority } from './types'
+import type { Demand, DemandPriority, DemandType, DemandWaitReason } from './types'
 
 export const PRIORITY_LABEL: Record<DemandPriority, string> = { alta: 'Alta', normal: 'Normal', baixa: 'Depois' }
 const PRI: Record<DemandPriority, number> = { alta: 0, normal: 1, baixa: 2 }
@@ -34,3 +34,44 @@ export function reorder<T extends Pick<Demand, 'id' | 'rank'>>(list: T[], id: st
   rest.splice(at < 0 ? rest.length : at, 0, moving)
   return rest.map((x, i) => ({ id: x.id, rank: (i + 1) * 10, old: x.rank })).filter((x) => x.old !== x.rank).map(({ id, rank }) => ({ id, rank }))
 }
+
+/** Bug e hotfix usam os prompts de investigação de causa */
+export const isBugLike = (t: string): boolean => t === 'bug' || t === 'hotfix'
+
+export const TYPE_LABEL: Record<DemandType, string> = {
+  feature: 'Funcionalidade',
+  melhoria: 'Melhoria',
+  bug: 'Bug',
+  hotfix: 'Hotfix',
+  refatoracao: 'Refatoração',
+  tarefa: 'Tarefa técnica',
+  investigacao: 'Investigação',
+  suporte: 'Suporte',
+  documentacao: 'Documentação',
+  testes: 'Testes'
+}
+
+export const TYPE_TIP: Record<DemandType, string> = {
+  feature: 'Algo novo',
+  melhoria: 'Evolução de algo que já existe: a IA compara o comportamento atual com o desejado',
+  bug: 'Correção: a IA procura a causa e como reproduzir',
+  hotfix: 'Correção urgente em produção: a menor mudança segura, com como validar e voltar atrás',
+  refatoracao: 'Muda o código sem mudar o comportamento: a IA mapeia o que pode quebrar e como provar',
+  tarefa: 'Dependências, configuração, build, infra',
+  investigacao: 'Spike: entender e recomendar, sem entregar código',
+  suporte: 'Caso relatado por alguém: descobrir se é bug, dado ou uso e o que responder',
+  documentacao: 'README, guias, ADR: confere no código que o texto é verdade',
+  testes: 'Criar ou melhorar testes automatizados sem mudar o código de produção'
+}
+
+export const WAIT_LABEL: Record<DemandWaitReason, string> = {
+  fila: 'Aguardando fila',
+  resposta: 'Aguardando resposta',
+  review: 'Aguardando code review',
+  deploy: 'Aguardando deploy',
+  dependencia: 'Depende de outro time',
+  bloqueada: 'Bloqueada'
+}
+
+/** Demanda ativa: nem arquivada (some de tudo) */
+export const isActive = (d: Pick<Demand, 'archived'>): boolean => !d.archived

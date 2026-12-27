@@ -79,7 +79,7 @@ export function MiniWindow() {
   }, [])
 
   // Sem demanda escolhida: a que está rodando, senão a mexida por último
-  const open = demands.filter((d) => d.status !== 'feita')
+  const open = demands.filter((d) => d.status !== 'feita' && !d.archived && !d.hidden)
   const d = demands.find((x) => x.id === id) ?? demands.find((x) => busy.some((b) => b.demandId === x.id)) ?? [...open].sort((a, b) => b.updatedAt - a.updatedAt)[0]
   const b = d ? busy.find((x) => x.demandId === d.id) : undefined
 

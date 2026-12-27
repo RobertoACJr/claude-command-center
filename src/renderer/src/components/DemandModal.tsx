@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { CheckCircle2, ClipboardList, Copy, Download, ExternalLink, GitBranch, GitMerge, GitPullRequest, Lightbulb, ListTodo, Loader2, MessageSquare, MessageSquarePlus, Pause, PenLine, PictureInPicture2, Play, RotateCcw, Search, Send, Square, SquareTerminal, Trash2, Upload, LayoutDashboard, FileText, Braces, Hammer, FlaskConical, Monitor, History } from 'lucide-react'
-import type { Demand, DemandAi, DemandBusy, DemandPriority, DemandQueueCopy, DemandStatus, GitInfo, OpResult, PrComment, PrDraft, Project, ReviewAi } from '@shared/types'
+import { Archive, ArchiveRestore, Clock, Eye, EyeOff, CheckCircle2, ClipboardList, Copy, Download, ExternalLink, GitBranch, GitMerge, GitPullRequest, Lightbulb, ListTodo, Loader2, MessageSquare, MessageSquarePlus, Pause, PenLine, PictureInPicture2, Play, RotateCcw, Search, Send, Square, SquareTerminal, Trash2, Upload, LayoutDashboard, FileText, Braces, Hammer, FlaskConical, Monitor, History } from 'lucide-react'
+import type { DemandWaitReason, Demand, DemandAi, DemandBusy, DemandPriority, DemandQueueCopy, DemandStatus, GitInfo, OpResult, PrComment, PrDraft, Project, ReviewAi } from '@shared/types'
 import { looksLikeRule } from '@shared/text'
 import { ShotsView } from './ShotsView'
 import { cn, uid } from '../lib/utils'
 import { onlyEnabled, useAis } from '../lib/ais'
 import { DemandWorkBar } from './Worklog'
-import { Button, Modal } from './ui'
+import { Button, Modal, MoreMenu } from './ui'
+import { WAIT_LABEL } from '@shared/order'
 
 import { AI_LABEL, DEMAND_STATUS, Md, areaCls, days, fmtBytes, inputCls, newDemand, realDays, statusInfo, REVIEW_LABEL, type Tab } from './demand/shared'
 import { AiRow, DemandImages, DoubtsBox, LearnBox, PrBox, PrCommentsBox, QueueCopyBox } from './demand/boxes'
@@ -265,16 +266,6 @@ export function DemandModal({
           </div>
         ) : (
           <div className="flex items-center justify-between gap-2">
-            <Button
-              size="sm"
-              onClick={async () => {
-                if (!confirm(`Excluir a demanda ${d.key}? A branch e o código não são tocados.`)) return
-                await window.api.deleteDemand(d.id)
-                onDeleted()
-              }}
-            >
-              <Trash2 size={12} /> Excluir
-            </Button>
             {/* Planejamento em .md: mandar para alguém revisar (com o Claude dele) e trazer de volta */}
             <div className="flex items-center gap-1" data-testid="planning-md">
               <span className="mr-1 text-[11px] text-zinc-500">Planejamento .md:</span>
@@ -314,7 +305,7 @@ export function DemandModal({
         </label>
       )}
       {/* Cabeçalho: número, título, etapa, IA */}
-      <div className={cn('grid gap-2', isNew ? 'grid-cols-[140px_minmax(0,1fr)_150px]' : 'grid-cols-[140px_minmax(0,1fr)_150px_110px_auto_auto]')}>
+      <div className={cn('grid gap-2', isNew ? 'grid-cols-[140px_minmax(0,1fr)_150px]' : 'grid-cols-[140px_minmax(0,1fr)_150px_110px_auto_auto_auto]')}>
         <input
           data-testid="demand-key"
           className={inputCls + ' font-mono uppercase'}
@@ -383,9 +374,88 @@ export function DemandModal({
               {d.paused ? <Play size={12} /> : <Pause size={12} />}
               <span className="hidden lg:inline">{d.paused ? 'Retomar' : 'Pausar'}</span>
             </button>
+            <MoreMenu
+              testId="demand-more"
+              title="Aguardando, ocultar, arquivar, excluir"
+              items={[
+                ...(Object.keys(WAIT_LABEL) as DemandWaitReason[]).map((r) => ({
+                  label: d.waiting?.reason === r ? `${WAIT_LABEL[r]} ✓` : WAIT_LABEL[r],
+                  icon: <Clock size={12} />,
+                  testId: `demand-wait-${r}`,
+                  onClick: () => {
+                    if (d.waiting?.reason === r) return change({ waiting: null })
+                    const note = window.prompt(`${WAIT_LABEL[r]}. Detalhe (opcional, ex: quem ou o quê):`, d.waiting?.note ?? '')
+                    if (note === null) return
+                    change({ waiting: { reason: r, at: Date.now(), note: note.trim() || undefined } })
+                  }
+                })),
+                ...(d.waiting ? [{ label: 'Não está mais esperando', icon: <Play size={12} />, onClick: () => change({ waiting: null }) }] : []),
+                'sep' as const,
+                {
+                  label: d.hidden ? 'Mostrar no painel principal' : 'Ocultar do painel principal',
+                  icon: d.hidden ? <Eye size={12} /> : <EyeOff size={12} />,
+                  hint: 'Some da lista do projeto e da janela flutuante, mas continua no quadro',
+                  testId: 'demand-hide',
+                  onClick: () => change({ hidden: !d.hidden })
+                },
+                {
+                  label: d.archived ? 'Desarquivar' : 'Arquivar',
+                  icon: d.archived ? <ArchiveRestore size={12} /> : <Archive size={12} />,
+                  hint: 'Arquivada sai do quadro e das listas (fica em Quadro → Arquivadas, dá para voltar)',
+                  testId: 'demand-archive',
+                  onClick: async () => {
+                    if (d.archived) return change({ archived: null })
+                    if (d.plan?.running) await window.api.planPause(d.id)
+                    await flush({ ...d, archived: { at: Date.now() } })
+                    onClose()
+                  }
+                },
+                'sep' as const,
+                {
+                  label: 'Excluir demanda',
+                  icon: <Trash2 size={12} />,
+                  danger: true,
+                  testId: 'demand-delete',
+                  onClick: async () => {
+                    if (!confirm(`Excluir a demanda ${d.key}? Isso apaga a análise, o desenho e as conversas dela e não dá para desfazer. A branch e o código não são tocados.`)) return
+                    await window.api.deleteDemand(d.id)
+                    onDeleted()
+                  }
+                }
+              ]}
+            />
           </>
         )}
       </div>
+      {!isNew && (d.waiting || d.archived || d.hidden) && (
+        <div className="flex flex-wrap items-center gap-2 text-[11px]" data-testid="demand-flags">
+          {d.waiting && (
+            <span className="inline-flex items-center gap-1 rounded-md border border-sky-400/40 bg-sky-400/5 px-1.5 py-0.5 text-sky-200">
+              <Clock size={11} /> {WAIT_LABEL[d.waiting.reason]}
+              {d.waiting.note ? ` · ${d.waiting.note}` : ''} · desde {new Date(d.waiting.at).toLocaleDateString()}
+              <button type="button" className="ml-1 cursor-pointer text-sky-300 hover:underline" onClick={() => change({ waiting: null })}>
+                liberar
+              </button>
+            </span>
+          )}
+          {d.archived && (
+            <span className="inline-flex items-center gap-1 rounded-md border border-line px-1.5 py-0.5 text-zinc-400">
+              <Archive size={11} /> Arquivada em {new Date(d.archived.at).toLocaleDateString()}
+              <button type="button" className="ml-1 cursor-pointer text-purple hover:underline" onClick={() => change({ archived: null })}>
+                desarquivar
+              </button>
+            </span>
+          )}
+          {d.hidden && (
+            <span className="inline-flex items-center gap-1 rounded-md border border-line px-1.5 py-0.5 text-zinc-400">
+              <EyeOff size={11} /> Oculta do painel
+              <button type="button" className="ml-1 cursor-pointer text-purple hover:underline" onClick={() => change({ hidden: false })}>
+                mostrar
+              </button>
+            </span>
+          )}
+        </div>
+      )}
       {!isNew && d.paused && (
         <p className="text-[11px] text-amber-200/80">
           Pausada desde {new Date(d.paused.at).toLocaleDateString()}
@@ -411,6 +481,7 @@ export function DemandModal({
       )}
       <div className="flex flex-wrap items-center gap-2 text-[11px] text-zinc-500">
         <span>Projeto: {project?.name ?? '?'}</span>
+        <StatusChips d={d} goTab={goTab} />
         {d.hours && <span>· estimativa {d.hours}h ({days(d.hours)})</span>}
         {realDays(d) !== null && (
           <span title="Dias úteis desde que entrou em Em dev (até Feita, ou até hoje)">
@@ -507,3 +578,41 @@ export function DemandModal({
 }
 
 /** Prints colados na demanda */
+
+/** Resumo de onde a demanda está, numa linha: fases, ajustes, checklist (clique leva à aba) */
+function StatusChips({ d, goTab }: { d: Demand; goTab: (t: Tab) => void }) {
+  const chips: Array<{ text: string; tab: Tab; tip: string; hot?: boolean }> = []
+  const ph = d.plan?.phases ?? []
+  if (ph.length) {
+    const done = ph.filter((p) => p.status === 'feita').length
+    const run = ph.findIndex((p) => p.status === 'rodando')
+    const wait = ph.findIndex((p) => p.status === 'aguardando')
+    const fail = ph.some((p) => p.status === 'falhou')
+    chips.push({
+      text: run >= 0 ? `fase ${run + 1}/${ph.length} rodando` : wait >= 0 ? `fase ${wait + 1}/${ph.length} esperando liberar` : fail ? `plano com falha (${done}/${ph.length})` : `plano ${done}/${ph.length}`,
+      tab: 'desenho',
+      tip: 'Plano por fases',
+      hot: run >= 0 || wait >= 0 || fail
+    })
+  }
+  const open = (d.findings ?? []).filter((f) => f.status === 'aberto' || f.status === 'conferir').length
+  if (open) chips.push({ text: `${open} ajuste(s) em aberto`, tab: 'testar', tip: 'Erros e melhorias anotados nos testes', hot: true })
+  const left = (d.testChecklist ?? []).filter((x) => !x.done).length
+  if (d.testChecklist?.length) chips.push({ text: left ? `checklist ${d.testChecklist.length - left}/${d.testChecklist.length}` : 'checklist ok', tab: 'testar', tip: 'Como testar' })
+  if (d.design.trim() && !d.designApproved) chips.push({ text: 'desenho esperando aprovação', tab: 'desenho', tip: 'Aprovar o desenho', hot: true })
+  return (
+    <>
+      {chips.map((c) => (
+        <button
+          key={c.text}
+          type="button"
+          title={c.tip}
+          onClick={() => goTab(c.tab)}
+          className={cn('cursor-pointer rounded-md border px-1.5 py-px hover:border-violet/50', c.hot ? 'border-violet/40 bg-violet/10 text-purple' : 'border-line text-zinc-400')}
+        >
+          {c.text}
+        </button>
+      ))}
+    </>
+  )
+}

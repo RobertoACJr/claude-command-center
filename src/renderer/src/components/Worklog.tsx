@@ -100,6 +100,7 @@ const STAGE_TO_JIRA: Partial<Record<DemandStatus, RegExp>> = {
   estimada: /refin|estim|an[aá]lis|to ?do|backlog|pronto para/i,
   desenhada: /refin|an[aá]lis|pronto para|ready|to ?do/i,
   dev: /andamento|progress|desenvolv|doing|\bdev\b|fazendo/i,
+  revisao: /review|revis|\bpr\b|aprova/i,
   teste: /test|qa|homolog|review|revis|valida/i,
   beta: /beta|homolog|staging|deploy|libera/i,
   feita: /done|conclu|feit|finaliz|closed|fechad|resolv|entreg/i

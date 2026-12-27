@@ -1,20 +1,14 @@
 import { useMemo, useState } from 'react'
-import { ArrowDown, ArrowUp, Columns3, GitPullRequest, Loader2, Pause, Plus, X } from 'lucide-react'
+import { Archive, ArchiveRestore, ArrowDown, ArrowUp, Clock, Columns3, EyeOff, GitPullRequest, Hourglass, Loader2, Pause, Plus, Trash2, X } from 'lucide-react'
 import type { Demand, DemandBusy, DemandStatus, DemandType, Project } from '@shared/types'
 import { Modal } from './ui'
 import { DEMAND_STATUS, newDemand } from './demand/shared'
 import { cn } from '../lib/utils'
 import { lastActivity } from '@shared/stale'
-import { reorder, sortDemands, type DemandSort } from '@shared/order'
+import { reorder, sortDemands, TYPE_LABEL, WAIT_LABEL, type DemandSort } from '@shared/order'
 import { useJiraSuggestions } from './ProjectsPanel'
 
-export const TYPE_LABEL: Record<DemandType, string> = {
-  feature: 'Funcionalidade',
-  melhoria: 'Melhoria',
-  bug: 'Bug',
-  refatoracao: 'Refatoração',
-  tarefa: 'Tarefa técnica'
-}
+export { TYPE_LABEL }
 
 const DAY = 86_400_000
 
@@ -24,6 +18,7 @@ export function DemandBoard({
   onClose,
   demands,
   busy,
+  queued = [],
   projects,
   staleDays,
   onOpen,
@@ -33,6 +28,8 @@ export function DemandBoard({
   onClose: () => void
   demands: Demand[]
   busy: DemandBusy[]
+  /** Demandas com tarefa esperando na fila do app */
+  queued?: string[]
   projects: Project[]
   staleDays: number
   onOpen: (id: string) => void
@@ -53,6 +50,7 @@ export function DemandBoard({
   })
   const [overCard, setOverCard] = useState<string | null>(null)
   const [showPaused, setShowPaused] = useState(true)
+  const [view, setView] = useState<'quadro' | 'arquivadas'>('quadro')
   const [prRef, setPrRef] = useState('')
   const [prBusy, setPrBusy] = useState(false)
   const [prMsg, setPrMsg] = useState('')
@@ -66,6 +64,7 @@ export function DemandBoard({
     const n = q.trim().toLowerCase()
     return demands.filter(
       (d) =>
+        !d.archived &&
         (!project || d.projectId === project) &&
         (!type || d.type === type) &&
         (!n || `${d.key} ${d.title} ${d.jira?.summary ?? ''}`.toLowerCase().includes(n))
@@ -85,10 +84,27 @@ export function DemandBoard({
     }
   }
 
+  const archivedList = demands.filter((d) => d.archived && (!project || d.projectId === project) && (!q.trim() || `${d.key} ${d.title} ${d.jira?.summary ?? ''}`.toLowerCase().includes(q.trim().toLowerCase())))
+  const archivedCount = demands.filter((d) => d.archived).length
   const now = Date.now()
   return (
     <Modal open={open} onClose={onClose} title="Quadro de demandas" icon={<Columns3 size={16} />} width="max-w-[min(1500px,96vw)]" maxKey="quadro">
       <div className="flex flex-wrap items-center gap-2">
+        <div className="inline-flex overflow-hidden rounded-lg border border-line text-xs" role="tablist">
+          <button type="button" role="tab" aria-selected={view === 'quadro'} onClick={() => setView('quadro')} className={cn('cursor-pointer px-2.5 py-1.5', view === 'quadro' ? 'bg-violet/20 text-white' : 'text-zinc-400 hover:text-white')}>
+            Quadro
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={view === 'arquivadas'}
+            data-testid="board-archived"
+            onClick={() => setView('arquivadas')}
+            className={cn('flex cursor-pointer items-center gap-1 px-2.5 py-1.5', view === 'arquivadas' ? 'bg-violet/20 text-white' : 'text-zinc-400 hover:text-white')}
+          >
+            <Archive size={12} /> Arquivadas{archivedCount ? ` (${archivedCount})` : ''}
+          </button>
+        </div>
         <input
           value={q}
           onChange={(e) => setQ(e.target.value)}
@@ -170,6 +186,10 @@ export function DemandBoard({
         </form>
       </div>
       {prMsg && <p className="text-[11px] text-rose-300">{prMsg}</p>}
+      {view === 'arquivadas' ? (
+        <ArchivedList list={archivedList} name={name} onOpen={onOpen} doneOld={demands.filter((d) => !d.archived && d.status === 'feita' && now - d.updatedAt > 14 * DAY)} />
+      ) : (
+      <>
       <p className="-mt-2 text-[11px] text-zinc-600">
         Arraste um card para outra coluna para mudar a etapa{sortBy === 'prioridade' ? ', ou para cima de outro card da mesma coluna para mudar a ordem' : ''}. Prioridade e pausa ficam no topo da demanda.
       </p>
@@ -255,6 +275,8 @@ export function DemandBoard({
                       {d.priority === 'alta' && <ArrowUp size={11} className="shrink-0 text-violet-200" aria-label="Prioridade alta" />}
                       {d.priority === 'baixa' && <ArrowDown size={11} className="shrink-0 text-zinc-500" aria-label="Deixar para depois" />}
                       {d.paused && <Pause size={10} className="shrink-0 text-amber-200" aria-label="Pausada" />}
+                      {d.hidden && <EyeOff size={10} className="shrink-0 text-zinc-500" aria-label="Oculta do painel" />}
+                      {queued.includes(d.id) && <Hourglass size={10} className="shrink-0 text-sky-300" aria-label="Na fila do app" />}
                       {working && <Loader2 size={11} className="shrink-0 animate-spin text-purple" />}
                       <span className="ml-auto shrink-0 text-[10px] text-zinc-500">{TYPE_LABEL[d.type]}</span>
                     </div>
@@ -262,6 +284,11 @@ export function DemandBoard({
                     <div className="mt-1 flex flex-wrap items-center gap-x-2 text-[10px] text-zinc-500">
                       <span className="truncate">{name(d.projectId)}</span>
                       {d.hours ? <span>{d.hours}h</span> : null}
+                      {d.waiting && (
+                        <span className="inline-flex items-center gap-0.5 text-sky-300" title={d.waiting.note || WAIT_LABEL[d.waiting.reason]}>
+                          <Clock size={9} /> {WAIT_LABEL[d.waiting.reason].replace(/^Aguardando /, '')}
+                        </span>
+                      )}
                       {stale && (
                         <span className="text-rose-300" title="Sem nada novo na linha do tempo">
                           parada há {idle}d
@@ -339,6 +366,63 @@ export function DemandBoard({
           )
         })}
       </div>
+      </>
+      )}
     </Modal>
+  )
+}
+
+/** Arquivadas: voltar para o quadro, abrir ou excluir de vez */
+function ArchivedList({ list, name, onOpen, doneOld }: { list: Demand[]; name: (id: string) => string; onOpen: (id: string) => void; doneOld: Demand[] }) {
+  const sorted = [...list].sort((a, b) => (b.archived?.at ?? 0) - (a.archived?.at ?? 0))
+  const archiveOld = async () => {
+    if (!confirm(`Arquivar ${doneOld.length} demanda(s) feita(s) há mais de 2 semanas? Dá para desarquivar depois.`)) return
+    const at = Date.now()
+    for (const d of doneOld) await window.api.saveDemand({ ...d, archived: { at } })
+  }
+  const bulk = doneOld.length > 0 && (
+    <button type="button" data-testid="archive-old-done" onClick={archiveOld} className="flex cursor-pointer items-center gap-1 rounded-md border border-line px-2 py-1 text-xs text-zinc-300 hover:border-violet/50">
+      <Archive size={12} /> Arquivar as {doneOld.length} feita(s) há mais de 2 semanas
+    </button>
+  )
+  if (!sorted.length)
+    return (
+      <div className="flex flex-col items-center gap-3 py-10 text-xs text-zinc-500">
+        Nenhuma demanda arquivada. Arquive pelo menu ⋯ no topo da demanda.
+        {bulk}
+      </div>
+    )
+  return (
+    <div className="space-y-2">
+    {bulk && <div className="flex justify-end">{bulk}</div>}
+    <div className="divide-y divide-line overflow-hidden rounded-xl border border-line" data-testid="archived-list">
+      {sorted.map((d) => (
+        <div key={d.id} className="flex items-center gap-3 px-3 py-2 text-xs hover:bg-white/[0.02]">
+          <button type="button" className="min-w-0 flex-1 cursor-pointer text-left" onClick={() => onOpen(d.id)}>
+            <span className="font-mono text-purple">{d.key}</span> <span className="text-zinc-200">{d.title || d.jira?.summary || 'Sem título'}</span>
+            <div className="text-[11px] text-zinc-500">
+              {name(d.projectId)} · {DEMAND_STATUS.find((s) => s.id === d.status)?.label} · {TYPE_LABEL[d.type]} · arquivada em {new Date(d.archived!.at).toLocaleDateString()}
+            </div>
+          </button>
+          <button
+            type="button"
+            title="Volta para o quadro"
+            className="flex cursor-pointer items-center gap-1 rounded-md border border-line px-2 py-1 text-zinc-300 hover:border-violet/50"
+            onClick={() => void window.api.saveDemand({ ...d, archived: null })}
+          >
+            <ArchiveRestore size={12} /> Desarquivar
+          </button>
+          <button
+            type="button"
+            title="Excluir de vez (não dá para desfazer)"
+            className="cursor-pointer rounded-md p-1.5 text-zinc-500 hover:bg-rose-500/10 hover:text-rose-300"
+            onClick={() => confirm(`Excluir a demanda ${d.key} de vez? A análise, o desenho e as conversas dela somem. A branch e o código não são tocados.`) && void window.api.deleteDemand(d.id)}
+          >
+            <Trash2 size={13} />
+          </button>
+        </div>
+      ))}
+    </div>
+    </div>
   )
 }

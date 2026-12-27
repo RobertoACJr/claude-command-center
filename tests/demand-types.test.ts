@@ -32,3 +32,26 @@ test('dúvidas editadas e respostas são gravadas; análise editada à mão fica
   assert.equal(m.get('x')!.analysis, '## Nova análise')
   assert.match(m.get('x')!.timeline.at(-1)!.text, /editada à mão/)
 })
+
+test('tipos novos, status em revisão, aguardando, arquivada e oculta', () => {
+  for (const t of ['hotfix', 'investigacao', 'suporte', 'documentacao', 'testes']) assert.equal(normDemand({ key: 'A-1', type: t as any }).type, t)
+  assert.equal(normDemand({ key: 'A-1', status: 'revisao' as any }).status, 'revisao')
+  const d = normDemand({ key: 'A-1', waiting: { reason: 'review', at: 5, note: '  o Zé  ' } as any, archived: { at: 9 } as any, hidden: true })
+  assert.deepEqual(d.waiting, { reason: 'review', at: 5, note: 'o Zé' })
+  assert.deepEqual(d.archived, { at: 9 })
+  assert.equal(d.hidden, true)
+  assert.equal(normDemand({ key: 'A-1', waiting: { reason: 'xpto', at: 1 } as any }).waiting, null)
+  // Hotfix usa a investigação de causa do bug
+  assert.match(demandContext(normDemand({ key: 'A-1', type: 'hotfix' as any, context: 'quebrou' })), /Como reproduzir/)
+  // Esperando outros não conta como parada; aparece no fim do dia
+  const { buildDayEnd } = require('../src/main/daily') as typeof import('../src/main/daily')
+  const now = Date.now()
+  const txt = buildDayEnd({
+    now,
+    staleDays: 3,
+    queue: [],
+    demands: [normDemand({ key: 'W-9', status: 'dev' as any, createdAt: now - 9 * 86_400_000, waiting: { reason: 'resposta', at: now - 2 * 86_400_000, note: 'PO' } as any })]
+  })
+  assert.match(txt, /Esperando outros:\n- W-9: aguardando resposta \(PO\) há 2 dia/)
+  assert.doesNotMatch(txt, /parada há/)
+})

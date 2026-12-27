@@ -672,7 +672,7 @@ export interface ProjectAccounts {
 }
 
 /** feature = funcionalidade nova · melhoria = evolução do que já existe · bug · refatoracao = muda o código sem mudar o comportamento · tarefa = técnica (dependências, configuração, infra) */
-export type DemandType = 'feature' | 'melhoria' | 'bug' | 'refatoracao' | 'tarefa'
+export type DemandType = 'feature' | 'melhoria' | 'bug' | 'hotfix' | 'refatoracao' | 'tarefa' | 'investigacao' | 'suporte' | 'documentacao' | 'testes'
 
 /** Uma janela de uso do Claude (5h ou semana) */
 export interface LimitWindow {
@@ -968,7 +968,10 @@ export interface GitInfo {
 // ---------------------------------------------------------------- Demandas
 
 /** Etapas de uma demanda (card do Jira) */
-export type DemandStatus = 'nova' | 'estimada' | 'desenhada' | 'dev' | 'teste' | 'beta' | 'feita'
+export type DemandStatus = 'nova' | 'estimada' | 'desenhada' | 'dev' | 'revisao' | 'teste' | 'beta' | 'feita'
+
+/** Por que a demanda está esperando (fica como selo, sem mudar a etapa) */
+export type DemandWaitReason = 'fila' | 'resposta' | 'review' | 'deploy' | 'dependencia' | 'bloqueada'
 
 /** IA que estima e desenha (a implementação é sempre com o Claude) */
 export type DemandAi = 'claude' | 'codex' | 'gemini'
@@ -1089,6 +1092,12 @@ export interface Demand {
   rank?: number
   /** Pausada: não está sendo feita agora (vai para o fim das listas) */
   paused?: { at: number; note?: string } | null
+  /** Esperando algo (fila do time, resposta, code review, deploy, outro time, bloqueio) */
+  waiting?: { reason: DemandWaitReason; at: number; note?: string } | null
+  /** Arquivada: sai do quadro e das listas (fica na lista de arquivadas, dá para voltar) */
+  archived?: { at: number } | null
+  /** Oculta: some do painel principal e da janela flutuante, mas continua no quadro */
+  hidden?: boolean
   /** Endereço para o teste no navegador (ex: http://localhost:4200) */
   testUrl?: string
   /** Mocks extras do teste no navegador (JSON) e se o mock está ligado */
