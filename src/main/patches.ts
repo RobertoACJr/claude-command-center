@@ -56,8 +56,9 @@ export async function patchToggle(root: string, p: Project, name: string, on: bo
   if (!SAFE.test(name)) return { ok: false, message: 'Nome inválido.' }
   const file = join(dirOf(root, p), `${name}.patch`)
   if (!existsSync(file)) return { ok: false, message: 'Patch não encontrado.' }
-  const args = on ? ['apply', '--3way', file] : ['apply', '--reverse', file]
-  const r = await git(p.path, args, 30_000)
+  // Aplica direto na pasta; se o código mudou em volta, tenta o merge de 3 vias
+  let r = await git(p.path, on ? ['apply', file] : ['apply', '--reverse', file], 30_000)
+  if (!r.ok && on) r = await git(p.path, ['apply', '--3way', file], 30_000)
   if (!r.ok) return { ok: false, message: `${on ? 'Não deu para aplicar' : 'Não deu para tirar'} "${name}": ${r.out.split('\n').slice(-3).join(' ')}` }
   return { ok: true, message: on ? `Patch "${name}" aplicado.` : `Patch "${name}" tirado do código (continua guardado).` }
 }
