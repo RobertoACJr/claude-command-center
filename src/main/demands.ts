@@ -15,7 +15,7 @@ import { spawn } from 'child_process'
 import { baseBranch, bringQueueToBranch, dirSize, fetchRemoteBranch, git, gitInfo, githubRepoOf, goToDemandBranch, linkedProjectsOf, queueAhead, remotesOf, remoteUrl, removeWorktree, updateWithBase, type DemandBranchResult } from './git'
 import { readGuides } from './guides'
 import type { RunManager } from './runner'
-import { normPlan, parsePlan, planPrompt, keptPhases, mergeReplan } from './plan'
+import { normPlan, parsePlan, planPrompt, keptPhases, mergeReplan, appendPhases, appendPrompt } from './plan'
 import { secrets } from './secrets'
 import { jiraConfigured } from './jira'
 import { store } from './store'
@@ -887,6 +887,8 @@ export class DemandManager {
     {
       demandId: string
       what: 'analysis' | 'design' | 'dev' | 'review' | 'review1' | 'plan' | 'ask' | 'chat' | 'contract' | 'plancheck' | 'browsertest' | 'compact'
+      /** Plano: só acrescentar fases (não replanejar) */
+      append?: boolean
       /** Compactar: qual conversa */
       compact?: 'dev' | 'chat'
       /** Teste no navegador: qual e onde ficam os prints */
@@ -1369,7 +1371,7 @@ export class DemandManager {
   }
 
   /** A IA divide a demanda em fases com custo estimado (plano por fases) */
-  planPhases(id: string, extra = ''): OpResult {
+  planPhases(id: string, extra = '', append = false): OpResult {
     const d = this.get(id)
     if (!d) return { ok: false, message: 'Demanda não encontrada.' }
     if (this.busy.has(id)) return { ok: false, message: 'Essa demanda já está com uma tarefa em andamento.' }
@@ -1384,14 +1386,14 @@ export class DemandManager {
       tab: `demand:${d.id}`,
       title: `${d.key} · plano por fases`,
       action: 'plan',
-      content: planPrompt(demandContext(d, p, this.refs(d)), d, extra),
+      content: append ? appendPrompt(demandContext(d, p, this.refs(d)), d, extra) : planPrompt(demandContext(d, p, this.refs(d)), d, extra),
       cwd: p.path,
       projectId: p.id,
       origin: 'demanda',
       readOnly: true,
       addDirs: this.extraDirs(d)
     })
-    this.running.set(runId, { demandId: id, what: 'plan', text: [] })
+    this.running.set(runId, { demandId: id, what: 'plan', text: [], append })
     this.setBusy(id, { demandId: id, what: 'plan', runId })
     return { ok: true, message: 'Dividindo a demanda em fases…' }
   }
@@ -2760,7 +2762,10 @@ ${q}`
     }
     if (r.what === 'plan') {
       const phases = ok ? parsePlan(text) : []
-      if (phases.length) {
+      if (phases.length && r.append) {
+        d.plan = appendPhases(d.plan, phases)
+        this.note(d, `Fase(s) acrescentada(s) ao plano: ${phases.map((x) => x.title).join('; ')} (~${phases.reduce((a, x) => a + x.estPct, 0)}% da janela de 5h)`)
+      } else if (phases.length) {
         const kept = keptPhases(d.plan).length
         d.plan = mergeReplan(d.plan, phases)
         this.note(

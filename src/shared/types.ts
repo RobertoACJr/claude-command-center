@@ -1677,7 +1677,8 @@ export interface CommandCenterApi {
   /** Liga/desliga a linha de status do Claude (mexe só na chave statusLine do ~/.claude/settings.json) */
   statuslineSet(on: boolean): Promise<OpResult>
   statuslineInstalled(): Promise<boolean>
-  planGenerate(demandId: string, extra?: string): Promise<OpResult>
+  /** append: só acrescenta as fases pedidas em `extra`, sem replanejar */
+  planGenerate(demandId: string, extra?: string, append?: boolean): Promise<OpResult>
   planEdit(demandId: string, plan: DemandPlan | null): Promise<OpResult>
   planStart(demandId: string): Promise<OpResult>
   planPause(demandId: string): Promise<OpResult>

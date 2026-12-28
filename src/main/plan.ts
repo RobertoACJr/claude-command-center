@@ -72,6 +72,32 @@ export function mergeReplan(old: DemandPlan | null | undefined, fresh: PlanPhase
   }
 }
 
+/** Acrescentar fases: o plano inteiro fica como está (inclusive as pendentes) e as novas entram no fim */
+export function appendPhases(old: DemandPlan | null | undefined, fresh: PlanPhase[], now = Date.now()): DemandPlan {
+  if (!old?.phases.length) return { phases: fresh.map((p) => ({ ...p, round: 1 })), mode: old?.mode ?? 'manual', running: false, createdAt: now }
+  const round = Math.max(...old.phases.map((p) => p.round ?? 1)) + 1
+  const { prev: _drop, ...snapshot } = old
+  return { ...old, phases: [...old.phases, ...fresh.map((p) => ({ ...p, round }))].slice(0, 30), running: false, prev: snapshot }
+}
+
+/** Pedido para a IA criar SÓ as fases novas pedidas, sem mexer no plano atual */
+export function appendPrompt(ctx: string, d: Pick<Demand, 'design' | 'plan'>, ask: string): string {
+  const cur = (d.plan?.phases ?? []).map((p, i) => `${i + 1}. [${p.status}] ${p.title}`).join('\n')
+  return planPrompt(ctx, { design: d.design }, '').replace(
+    /## Tarefa[\s\S]*?Para cada fase/,
+    `## Plano atual (NÃO mude, NÃO repita estas fases)
+${cur || '(vazio)'}
+
+## Pedido do dev: fase(s) a ACRESCENTAR no fim do plano
+${ask.trim()}
+
+## Tarefa
+Crie SÓ as fases novas para atender o pedido acima (normalmente 1 a 3), pequenas o bastante para rodar uma de cada vez
+(cada fase será executada pelo Claude Code numa sessão sem ninguém olhando, continuando a mesma conversa).
+Confira no código o que já existe. Para cada fase`
+  )
+}
+
 /** Pedido para a IA dividir a demanda em fases */
 export function planPrompt(ctx: string, d: Pick<Demand, 'design'> & Partial<Pick<Demand, 'analysis' | 'plan'>>, extra = ''): string {
   const kept = keptPhases(d.plan)

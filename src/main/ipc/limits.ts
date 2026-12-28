@@ -44,9 +44,9 @@ export function registerLimitsIpc(d: {
     return on ? enableStatusline() : disableStatusline()
   })
   ipcMain.handle('statusline:installed', () => statuslineInstalled())
-  ipcMain.handle('plan:generate', async (_e, id: string, extra?: string) => {
+  ipcMain.handle('plan:generate', async (_e, id: string, extra?: string, append?: boolean) => {
     await demands.readyRefs(String(id), true)
-    return demands.planPhases(String(id), typeof extra === 'string' ? extra.slice(0, 8000) : '')
+    return demands.planPhases(String(id), typeof extra === 'string' ? extra.slice(0, 8000) : '', append === true)
   })
   ipcMain.handle('plan:edit', (_e, id: string, plan: DemandPlan | null) => plans.edit(String(id), plan))
   ipcMain.handle('plan:start', (_e, id: string) => plans.start(String(id)))

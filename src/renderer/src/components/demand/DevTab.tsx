@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { CheckCircle2, ClipboardList, Copy, Download, ExternalLink, GitBranch, GitCommitHorizontal, GitMerge, GitPullRequest, Lightbulb, ListTodo, Loader2, MessageCircleQuestion, MessageSquare, MessageSquarePlus, PenLine, Play, Rocket, RotateCcw, Search, Send, Square, SquareTerminal, Trash2, Upload } from 'lucide-react'
+import { CheckCircle2, ClipboardList, Copy, Download, ExternalLink, GitBranch, GitCommitHorizontal, GitMerge, GitPullRequest, Layers, Lightbulb, ListTodo, Loader2, MessageCircleQuestion, MessageSquare, MessageSquarePlus, PenLine, Play, Rocket, RotateCcw, Search, Send, Square, SquareTerminal, Trash2, Upload } from 'lucide-react'
 import type { Demand, DemandAi, DemandBusy, DemandQueueCopy, DemandStatus, GitInfo, OpResult, PrComment, PrDraft, Project, ReviewAi } from '@shared/types'
 import { looksLikeRule } from '@shared/text'
 import { ShotsView } from '../ShotsView'
@@ -206,6 +206,26 @@ export function DevTab(props: DemandTabProps) {
                 }}
               >
                 <MessageCircleQuestion size={12} /> Perguntar
+              </Button>
+              <Button
+                size="sm"
+                disabled={working || !msg.trim() || !!d.plan?.running}
+                data-testid="demand-to-phases"
+                title={
+                  d.plan?.running
+                    ? 'Pause o plano por fases para acrescentar fases'
+                    : d.plan
+                      ? 'Acrescenta no fim do plano por fases (aba Desenho) a(s) fase(s) do que você escreveu; o plano atual não muda'
+                      : 'Cria um plano por fases (aba Desenho) a partir do que você escreveu'
+                }
+                onClick={() => {
+                  const text = msg
+                  void act(() => window.api.planGenerate(d.id, text, true)).then(() => setTab('desenho'))
+                  setLastSent(text)
+                  setMsg('')
+                }}
+              >
+                <Layers size={12} /> Virar fase(s)
               </Button>
               <Button size="sm" onClick={() => onQueue(d)} title="Deixa para o Claude fazer depois (de preferência quando você estiver Ausente)">
                 <ListTodo size={12} /> Pôr na fila
