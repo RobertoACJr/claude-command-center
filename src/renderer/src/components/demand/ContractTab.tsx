@@ -279,7 +279,7 @@ function IntegrateBox({
       <div className="flex flex-wrap items-center gap-3">
         <Button
           size="sm"
-          variant={changed ? 'primary' : 'default'}
+          variant={changed ? 'primary' : undefined}
           disabled={working}
           data-testid="contract-integrate-run"
           title="Manda para a implementação (aba Fazer), na mesma conversa, com as aprovações de sempre"

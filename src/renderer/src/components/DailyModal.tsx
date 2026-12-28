@@ -6,7 +6,7 @@ import { Button, Modal } from './ui'
 export function DailyModal({ open, onClose }: { open: boolean; onClose: () => void }) {
   const [text, setText] = useState('')
   const [copied, setCopied] = useState(false)
-  const [kind, setKind] = useState<'daily' | 'fim'>(() => (new Date().getHours() >= 16 ? 'fim' : 'daily'))
+  const [kind, setKind] = useState<'daily' | 'fim'>('daily')
   const load = (k = kind) => (k === 'fim' ? window.api.dayEnd() : window.api.daily()).then(setText)
   useEffect(() => {
     if (open) {
