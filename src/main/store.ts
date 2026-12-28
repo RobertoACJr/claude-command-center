@@ -188,6 +188,7 @@ function normalize(raw: unknown): AppConfig {
       openAtLogin: bool(r.general?.openAtLogin, false),
       trayHintShown: bool(r.general?.trayHintShown, false),
       displaysOffOnAway: bool(r.general?.displaysOffOnAway, false),
+      approveAllUntil: typeof r.general?.approveAllUntil === 'number' && r.general.approveAllUntil > Date.now() ? r.general.approveAllUntil : 0,
       lockOnDisplaysOff: bool(r.general?.lockOnDisplaysOff, false),
       miniBounds:
         r.general?.miniBounds && ['x', 'y', 'width', 'height'].every((k) => typeof (r.general!.miniBounds as Record<string, unknown>)[k] === 'number')
@@ -675,6 +676,12 @@ class ConfigStore {
       d.watcher.lastCheckAt = checkedAt
       d.watcher.seen = [...new Set([...d.watcher.seen, ...seenIds])].slice(-500)
       d.alerts = [...d.alerts, ...newAlerts].slice(-200)
+    })
+  }
+
+  setApproveAllUntil(at: number): AppConfig {
+    return this.update((d) => {
+      d.general.approveAllUntil = at
     })
   }
 

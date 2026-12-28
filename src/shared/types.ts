@@ -206,7 +206,8 @@ export interface ClaudePerms {
 }
 
 /** run = permite tudo até esta execução do Claude terminar */
-export type ApprovalDecision = 'allow' | 'deny' | 'always' | 'run'
+/** demand = tudo nesta demanda (até desligar); all = tudo em qualquer demanda por 2h */
+export type ApprovalDecision = 'allow' | 'deny' | 'always' | 'run' | 'demand' | 'all'
 
 /** Pedido de permissão do Claude esperando você */
 export interface ApprovalRequest {
@@ -223,6 +224,10 @@ export interface ApprovalRequest {
   /** Regra que "Sempre permitir" vai gravar */
   rule: string
   createdAt: number
+  /** Demanda da execução (para "tudo nesta demanda") */
+  demandId?: string
+  /** Pedido arriscado (push, apagar, reset): pergunta mesmo com "aprovar tudo" ligado */
+  risky?: boolean
 }
 
 export type ScriptType = 'terminal' | 'claude' | 'gemini' | 'codex'
@@ -279,6 +284,8 @@ export interface GeneralPrefs {
   trayHintShown: boolean
   /** Ao ficar Ausente, desligar os monitores (o PC continua ligado) */
   displaysOffOnAway?: boolean
+  /** Aprovar tudo (qualquer demanda) até esta hora; 0 = desligado */
+  approveAllUntil?: number
   /** Bloquear a tela antes de desligar os monitores */
   lockOnDisplaysOff?: boolean
   /** Posição e tamanho da janela flutuante */
@@ -1098,6 +1105,8 @@ export interface Demand {
   archived?: { at: number } | null
   /** Oculta: some do painel principal e da janela flutuante, mas continua no quadro */
   hidden?: boolean
+  /** Aprovar tudo nas execuções desta demanda (menos o arriscado), até você desligar */
+  autoApprove?: boolean
   /** Endereço para o teste no navegador (ex: http://localhost:4200) */
   testUrl?: string
   /** Mocks extras do teste no navegador (JSON) e se o mock está ligado */
@@ -1111,6 +1120,8 @@ export interface Demand {
   share?: { gistId: string; url: string; auto: boolean; at: number } | null
   /** Contrato de API (front ⇄ back); igual em todas as demandas do mesmo card */
   contract?: ApiContract | null
+  /** Último contrato integrado no código desta demanda (para dizer o que mudou desde então) */
+  contractIntegrated?: { at: number; contract: ApiContract } | null
   /** Último resultado do botão Rodar testes */
   lastTest?: TestResult | null
   /** Revisão de PR de outra pessoa (a demanda existe só para revisar esse PR) */
@@ -1723,6 +1734,8 @@ export interface CommandCenterApi {
   /** Desempenho dos agentes: medianas, servidores MCP e dicas */
   perfSummary(): Promise<{ runs: number; startupMs: number | null; totalMs: number | null; apiMs: number | null; waitMs: number | null; contextTokens: number | null; mcp: Array<{ name: string; runs: number }>; tips: string[]; recent: PerfEntry[] }>
   perfClear(): Promise<void>
+  /** Aprovar tudo em qualquer demanda por N minutos (0 = desligar) */
+  approveAllFor(minutes: number): Promise<void>
   /** Últimas linhas de uma execução (até 300) */
   runTail(runId: string): Promise<Array<{ kind: string; text: string }>>
   /** O que está rodando agora */
@@ -1760,6 +1773,8 @@ export interface CommandCenterApi {
   /** A IA monta (ou refaz) o contrato de API, conferindo o back relacionado */
   /** `received`: contrato que mandaram (.md/.json/.yaml) — a IA converte e confere no código */
   demandContract(demandId: string, received?: { name: string; text: string }): Promise<OpResult>
+  /** Manda a implementação de cada demanda varrer o código e ajustar ao contrato atual */
+  demandIntegrateContract(demandIds: string[], extra?: string): Promise<OpResult>
   /** Planejamento em .md: salvar (para alguém revisar) e importar o arquivo editado */
   demandExportMd(demandId: string): Promise<OpResult>
   /** Link de acompanhamento: cria/atualiza o gist secreto; auto = atualiza sozinho quando a demanda muda */

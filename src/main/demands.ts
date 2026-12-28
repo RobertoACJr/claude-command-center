@@ -1,6 +1,6 @@
 import { randomBytes, randomUUID } from 'crypto'
 import { mergeChecklist } from '../shared/checklist'
-import { contractForContext, normContract, parseContractJson } from '../shared/contract'
+import { contractForContext, integratePrompt, normContract, parseContractJson } from '../shared/contract'
 import { trackingMarkdown } from '../shared/planning'
 import { checkoutRelated, relatedSnapshot, relatedStatus, removeSnapshot } from './refsnap'
 import { accuracyByType } from '../shared/estimates'
@@ -84,6 +84,10 @@ export function normDemand(r: Partial<Demand>): Demand {
         ? { gistId: String(r.share.gistId), url: String(r.share.url ?? ''), auto: r.share.auto !== false, at: Number(r.share.at) || 0 }
         : null,
     contract: normContract(r.contract),
+    contractIntegrated:
+      r.contractIntegrated && typeof r.contractIntegrated.at === 'number' && normContract(r.contractIntegrated.contract)
+        ? { at: r.contractIntegrated.at, contract: normContract(r.contractIntegrated.contract)! }
+        : null,
     findings: Array.isArray(r.findings)
       ? (r.findings as DemandFinding[]).filter((x) => x && typeof x.id === 'string' && typeof x.text === 'string').slice(-200)
       : [],
@@ -102,6 +106,7 @@ export function normDemand(r: Partial<Demand>): Demand {
         : null,
     archived: r.archived && typeof r.archived.at === 'number' ? { at: r.archived.at } : null,
     hidden: r.hidden === true,
+    autoApprove: r.autoApprove === true,
     testUrl: typeof r.testUrl === 'string' ? r.testUrl.trim().slice(0, 500) : '',
     testMocks: typeof r.testMocks === 'string' ? r.testMocks.slice(0, 200_000) : '',
     testMock: r.testMock === true,
@@ -1174,6 +1179,10 @@ export class DemandManager {
     this.onChange(this.list, this.busyList(), {})
   }
 
+  projectName(d: Demand): string {
+    return this.projectOf(d)?.name ?? '?'
+  }
+
   private projectOf(d: Demand): Project | undefined {
     return store.get().projects.find((p) => p.id === d.projectId)
   }
@@ -1685,6 +1694,22 @@ Não repita o card nem o desenho (eles vêm no contexto da sessão nova). Respon
     if (d.status === 'nova' || d.status === 'estimada' || d.status === 'desenhada') this.setStatus(d, 'dev')
     this.persist(d)
     return { ok: true, message: first ? 'O Claude começou a implementar.' : 'Mensagem enviada ao Claude.', runId }
+  }
+
+  /** Integrar o contrato: manda para a implementação varrer o código e ajustar ao contrato atual */
+  integrateContract(id: string, extra = ''): OpResult {
+    const d = this.get(id)
+    if (!d) return { ok: false, message: 'Demanda não encontrada.' }
+    if (!d.contract?.endpoints.length) return { ok: false, message: 'O contrato está vazio.' }
+    const p = this.projectOf(d)
+    const side = p && /\b(back|api|server|servidor)\b/i.test(p.name) ? 'back' : p && /\b(front|web|app|site|ui)\b/i.test(p.name) ? 'front' : 'projeto'
+    const msg = integratePrompt(d.key, d.contract, d.contractIntegrated?.contract, side) + (extra.trim() ? `\n\nObservação: ${extra.trim()}` : '')
+    const r = this.implement(id, msg)
+    if (!r.ok) return r
+    const cur = this.get(id)!
+    cur.contractIntegrated = { at: Date.now(), contract: { ...d.contract, endpoints: d.contract.endpoints.map((e) => ({ ...e })) } }
+    this.persist(cur)
+    return { ok: true, message: 'O Claude está ajustando o código ao contrato (aba Fazer).', runId: r.runId } as OpResult
   }
 
   /**

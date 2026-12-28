@@ -1,7 +1,8 @@
 import { useState } from 'react'
-import { Check, ChevronDown, ChevronRight, Copy, FileCode2, Loader2, Plus, Sparkles, Trash2, Upload } from 'lucide-react'
-import type { ApiContract, ApiEndpoint } from '@shared/types'
-import { EP_STATUS, METHODS, contractMarkdown, contractOpenApi, mockOf, newEndpointId } from '@shared/contract'
+import { PlugZap, Check, ChevronDown, ChevronRight, Copy, FileCode2, Loader2, Plus, Sparkles, Trash2, Upload } from 'lucide-react'
+import type { ApiContract, ApiEndpoint, Demand, Project } from '@shared/types'
+import type { Tab } from './shared'
+import { EP_STATUS, METHODS, contractChanges, contractMarkdown, contractOpenApi, mockOf, newEndpointId } from '@shared/contract'
 import { Button } from '../ui'
 import { cn } from '../../lib/utils'
 import { AI_LABEL, FullText, areaCls, inputCls } from './shared'
@@ -27,7 +28,17 @@ const METHOD_CLS: Record<ApiEndpoint['method'], string> = {
  * Contrato de API da demanda: o que o front chama, envia e espera do back. A IA monta conferindo o back
  * relacionado (na branch do card); você ajusta, marca o que foi combinado e manda para o back.
  */
-export function ContractTab({ d, change, act, working, busy, setResult }: Pick<DemandTabProps, 'd' | 'change' | 'act' | 'working' | 'busy' | 'setResult'>) {
+export function ContractTab({
+  d,
+  change,
+  act,
+  working,
+  busy,
+  setResult,
+  siblings = [],
+  projects = [],
+  goTab
+}: Pick<DemandTabProps, 'd' | 'change' | 'act' | 'working' | 'busy' | 'setResult'> & { siblings?: Demand[]; projects?: Project[]; goTab?: (t: Tab) => void }) {
   const c: ApiContract = d.contract ?? { endpoints: [], notes: '', updatedAt: 0, generatedAt: 0 }
   const [open, setOpen] = useState<Record<string, boolean>>({})
   const set = (next: Partial<ApiContract>) => change({ contract: { ...c, ...next, updatedAt: Date.now() } })
@@ -49,6 +60,8 @@ export function ContractTab({ d, change, act, working, busy, setResult }: Pick<D
       </p>
 
       <RelatedBranchesBox d={d} onResult={setResult} />
+
+      {c.endpoints.length > 0 && <IntegrateBox d={d} c={c} siblings={siblings} projects={projects} working={working} act={act} goTab={goTab} />}
 
       <div className="flex flex-wrap items-center gap-2">
         <Button variant="primary" size="sm" disabled={working} onClick={() => void act(() => window.api.demandContract(d.id))} data-testid="contract-generate">
@@ -207,6 +220,84 @@ export function ContractTab({ d, change, act, working, busy, setResult }: Pick<D
           <textarea className={areaCls + ' min-h-[60px]'} value={c.notes} onChange={(e) => set({ notes: e.target.value })} placeholder="Autenticação, paginação, formato de datas, o que falta combinar…" />
         </label>
       )}
+    </div>
+  )
+}
+
+/**
+ * Integrar o contrato no código: a implementação varre o que já foi feito e ajusta chamadas, tipos,
+ * rotas e mocks ao contrato atual. Avisa quando o contrato mudou desde a última integração.
+ */
+function IntegrateBox({
+  d,
+  c,
+  siblings,
+  projects,
+  working,
+  act,
+  goTab
+}: {
+  d: Demand
+  c: ApiContract
+  siblings: Demand[]
+  projects: Project[]
+  working: boolean
+  act: DemandTabProps['act']
+  goTab?: (t: Tab) => void
+}) {
+  const [also, setAlso] = useState<string[]>([])
+  const [note, setNote] = useState('')
+  const last = d.contractIntegrated
+  const ch = last ? contractChanges(last.contract, c) : null
+  const changed = !last || (ch && (ch.added.length + ch.changed.length + ch.removed.length > 0))
+  const name = (id: string) => projects.find((p) => p.id === id)?.name ?? '?'
+  return (
+    <div className={cn('space-y-2 rounded-xl border p-3', changed ? 'border-violet/40 bg-violet/5' : 'border-line bg-card-2')} data-testid="contract-integrate">
+      <div className="flex flex-wrap items-center gap-2 text-xs">
+        <PlugZap size={14} className="text-purple" />
+        <span className="font-medium text-zinc-100">Integrar no código</span>
+        <span className="text-[11px] text-zinc-500">
+          {!last
+            ? 'ainda não integrado: o Claude varre o que foi feito e ajusta ao contrato'
+            : changed
+              ? `o contrato mudou desde a integração de ${new Date(last.at).toLocaleString()}: ${[
+                  ch!.added.length ? `${ch!.added.length} novo(s)` : '',
+                  ch!.changed.length ? `${ch!.changed.length} alterado(s)` : '',
+                  ch!.removed.length ? `${ch!.removed.length} removido(s)` : ''
+                ]
+                  .filter(Boolean)
+                  .join(', ')}`
+              : `integrado em ${new Date(last.at).toLocaleString()} · sem mudanças desde então`}
+        </span>
+      </div>
+      <input
+        value={note}
+        onChange={(e) => setNote(e.target.value)}
+        placeholder="Observação para o Claude (opcional, ex: o back ainda não tem o endpoint novo, use mock)"
+        className={inputCls + ' h-7 text-xs'}
+      />
+      <div className="flex flex-wrap items-center gap-3">
+        <Button
+          size="sm"
+          variant={changed ? 'primary' : 'default'}
+          disabled={working}
+          data-testid="contract-integrate-run"
+          title="Manda para a implementação (aba Fazer), na mesma conversa, com as aprovações de sempre"
+          onClick={async () => {
+            await act(() => window.api.demandIntegrateContract([d.id, ...also], note))
+            setNote('')
+            goTab?.('dev')
+          }}
+        >
+          <PlugZap size={12} /> Integrar {also.length ? `em ${also.length + 1} projetos` : 'aqui'}
+        </Button>
+        {siblings.map((s) => (
+          <label key={s.id} className="flex cursor-pointer items-center gap-1.5 text-[11px] text-zinc-400" title="A demanda do mesmo card no outro projeto também ajusta (cada uma na sua conversa)">
+            <input type="checkbox" checked={also.includes(s.id)} onChange={(e) => setAlso(e.target.checked ? [...also, s.id] : also.filter((x) => x !== s.id))} />
+            também em {name(s.projectId)}
+          </label>
+        ))}
+      </div>
     </div>
   )
 }

@@ -35,6 +35,19 @@ export function registerDemandsIpc(deps: {
     await demands.readyRefs(String(id), true)
     return demands.implement(String(id), String(message ?? ''), Boolean(fresh))
   })
+  // Integrar o contrato no código: nesta demanda e, se pedido, nas do mesmo card nos outros projetos (front e back)
+  ipcMain.handle('demands:integrateContract', async (_e, ids: string[], extra?: string) => {
+    const out: string[] = []
+    let ok = false
+    for (const id of (Array.isArray(ids) ? ids : []).map(String).slice(0, 6)) {
+      await demands.readyRefs(id, true)
+      const r = demands.integrateContract(id, typeof extra === 'string' ? extra.slice(0, 4000) : '')
+      const d = demands.get(id)
+      out.push(`${d ? demands.projectName(d) : id}: ${r.message}`)
+      ok = ok || r.ok
+    }
+    return { ok, message: out.join(' · ') }
+  })
   ipcMain.handle('demands:branch', (_e, id: string, opts: { base?: string; createOnCompany?: boolean; linked?: boolean }) =>
     demands.branch(String(id), {
       base: typeof opts?.base === 'string' ? opts.base : undefined,

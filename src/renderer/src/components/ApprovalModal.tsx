@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Infinity as InfinityIcon, ShieldAlert, ShieldCheck, ShieldX, FastForward } from 'lucide-react'
+import { Infinity as InfinityIcon, ShieldAlert, ShieldCheck, ShieldX, FastForward, Unlock } from 'lucide-react'
 import type { ApprovalDecision, ApprovalRequest } from '@shared/types'
 import { Button, Modal } from './ui'
 
@@ -32,6 +32,20 @@ export function ApprovalModal({
           <Button variant="ghost" onClick={() => answer('deny')}>
             <ShieldX size={14} /> Negar
           </Button>
+          {!r.risky && (
+            <Button
+              variant="ghost"
+              onClick={() => answer(r.demandId ? 'demand' : 'all')}
+              title={
+                r.demandId
+                  ? 'Não pergunta mais nada nas execuções desta demanda (implementação, fases, fila) até você desligar no menu ⋯ da demanda. Push, apagar e reset continuam perguntando'
+                  : 'Não pergunta mais nada por 2h, em qualquer tarefa. Push, apagar e reset continuam perguntando'
+              }
+              data-testid="approve-demand"
+            >
+              <Unlock size={14} /> {r.demandId ? 'Tudo nesta demanda' : 'Tudo por 2h'}
+            </Button>
+          )}
           <Button variant="ghost" onClick={() => answer('run')} title="Não pergunta mais nada até terminar. Numa fase do plano por fases, vale para todas as fases seguintes até o plano acabar ou ser pausado (não grava regra)">
             <FastForward size={14} /> Tudo até terminar
           </Button>
@@ -46,6 +60,7 @@ export function ApprovalModal({
     >
       <div className="text-sm text-zinc-300">
         Ferramenta: <b className="text-zinc-100">{r.toolName}</b>
+        {r.risky && <span className="ml-2 rounded-md border border-rose-400/40 px-1.5 py-px text-[11px] text-rose-300">arriscado: sempre pergunta</span>}
       </div>
       <pre className="selectable max-h-48 overflow-auto whitespace-pre-wrap break-all rounded-lg border border-line bg-bg p-3 font-mono text-xs text-zinc-200">
         {r.summary || '(sem detalhes)'}

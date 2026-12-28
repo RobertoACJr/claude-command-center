@@ -81,6 +81,7 @@ import {
   SquareTerminal,
   Sun,
   Rocket,
+  Unlock,
   Archive,
   Pause,
   EyeOff,
@@ -733,6 +734,15 @@ export default function App() {
   const focusConsole = () =>
     setTimeout(() => (document.querySelector('[data-testid="console-input"]') as HTMLInputElement | null)?.focus(), 60)
   const projectName = (id?: string) => config.projects.find((p) => p.id === id)?.name
+  const [, setTick] = useState(0)
+  const approveUntil = config.general.approveAllUntil ?? 0
+  // Quando o "aprovar tudo" vence, o aviso some sozinho
+  useEffect(() => {
+    if (approveUntil <= Date.now()) return
+    const t = setTimeout(() => setTick((x) => x + 1), approveUntil - Date.now() + 500)
+    return () => clearTimeout(t)
+  }, [approveUntil])
+  const approvingAll = approveUntil > Date.now()
   /** Comandos em texto livre (digitados ou ditados com Ctrl+Shift+Espaço na paleta) */
   const commandItems = (q: string): PaletteItem[] =>
     parseIntent(q).flatMap((it, i): PaletteItem[] => {
@@ -778,7 +788,14 @@ export default function App() {
     config, away, demands, remote, runStates, activate, focusConsole, log, showToast, openProjectTerminal, openSettings,
     projectName, runScript, togglePresence, setConfig, setConsoleTarget, setMode, setProjectModal, setScriptModal,
     setShotsProject, setDemandOpen, setCostsOpen, setDailyOpen, setHistoryOpen, setQueueOpen
-  })
+  }).concat(
+    approvingAll
+      ? [{ id: 'approve-all-off', group: 'Permissões', label: 'Parar de aprovar tudo', icon: <Unlock size={14} />, run: () => void window.api.approveAllFor(0) }]
+      : [
+          { id: 'approve-all-2h', group: 'Permissões', label: 'Aprovar tudo por 2h (todas as demandas)', hint: 'push, apagar e reset continuam perguntando', icon: <Unlock size={14} />, run: () => void window.api.approveAllFor(120) },
+          { id: 'approve-all-8h', group: 'Permissões', label: 'Aprovar tudo por 8h (todas as demandas)', hint: 'push, apagar e reset continuam perguntando', icon: <Unlock size={14} />, run: () => void window.api.approveAllFor(480) }
+        ]
+  )
 
   const runningTabs = new Set(order.filter((k) => tabs[k]?.running.length))
   const globalScripts = config.scripts.filter((s) => s.target.kind !== 'project')
@@ -1048,6 +1065,15 @@ export default function App() {
       />
 
       <Dictation enabled={config.ai.dictation?.enabled !== false} />
+      {approvingAll && (
+        <div className="fixed bottom-3 left-3 z-[60] flex items-center gap-2 rounded-full border border-violet/50 bg-card/95 px-3 py-1.5 text-[11px] text-purple shadow-xl" data-testid="approve-all-chip">
+          <Unlock size={12} /> Aprovando tudo até {new Date(config.general.approveAllUntil!).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+          <span className="text-zinc-500">(menos push, apagar e reset)</span>
+          <button type="button" className="cursor-pointer text-zinc-300 hover:underline" onClick={() => void window.api.approveAllFor(0)}>
+            parar
+          </button>
+        </div>
+      )}
       {scriptDone.length > 0 && (
         <div className="fixed right-4 bottom-4 z-[70] flex w-80 flex-col gap-2" data-testid="script-done">
           {scriptDone.map((x) => (
@@ -1101,6 +1127,7 @@ export default function App() {
             demand={current ?? null}
             isNew={!!demandOpen && 'draft' in demandOpen}
             busy={current ? demandsBusy.find((b) => b.demandId === current.id) : undefined}
+            siblings={current ? demands.filter((x) => x.id !== current.id && !x.archived && x.key.toUpperCase() === current.key.toUpperCase()) : []}
             projects={config.projects}
             currentBranch={current ? branches[current.projectId] : undefined}
             git={current ? gitInfos[current.projectId] : undefined}

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Archive, ArchiveRestore, Clock, Eye, EyeOff, CheckCircle2, ClipboardList, Copy, Download, ExternalLink, GitBranch, GitMerge, GitPullRequest, Lightbulb, ListTodo, Loader2, MessageSquare, MessageSquarePlus, Pause, PenLine, PictureInPicture2, Play, RotateCcw, Search, Send, Square, SquareTerminal, Trash2, Upload, LayoutDashboard, FileText, Braces, Hammer, FlaskConical, Monitor, History } from 'lucide-react'
+import { Unlock, Archive, ArchiveRestore, Clock, Eye, EyeOff, CheckCircle2, ClipboardList, Copy, Download, ExternalLink, GitBranch, GitMerge, GitPullRequest, Lightbulb, ListTodo, Loader2, MessageSquare, MessageSquarePlus, Pause, PenLine, PictureInPicture2, Play, RotateCcw, Search, Send, Square, SquareTerminal, Trash2, Upload, LayoutDashboard, FileText, Braces, Hammer, FlaskConical, Monitor, History } from 'lucide-react'
 import type { DemandWaitReason, Demand, DemandAi, DemandBusy, DemandPriority, DemandQueueCopy, DemandStatus, GitInfo, OpResult, PrComment, PrDraft, Project, ReviewAi } from '@shared/types'
 import { looksLikeRule } from '@shared/text'
 import { ShotsView } from './ShotsView'
@@ -45,8 +45,11 @@ export function DemandModal({
   onDeleted,
   git,
   onGitChanged,
-  onQueue
+  onQueue,
+  siblings = []
 }: {
+  /** Demandas do mesmo card em outros projetos (front e back) */
+  siblings?: Demand[]
   onQueue: (d: Demand) => void
   git: GitInfo | null | undefined
   onGitChanged: () => void
@@ -392,6 +395,13 @@ export function DemandModal({
                 ...(d.waiting ? [{ label: 'Não está mais esperando', icon: <Play size={12} />, onClick: () => change({ waiting: null }) }] : []),
                 'sep' as const,
                 {
+                  label: d.autoApprove ? 'Voltar a pedir aprovação' : 'Aprovar tudo nesta demanda',
+                  icon: <Unlock size={12} />,
+                  hint: 'Implementação, fases e fila desta demanda não pedem mais permissão (push, apagar e reset continuam pedindo)',
+                  testId: 'demand-autoapprove',
+                  onClick: () => change({ autoApprove: !d.autoApprove })
+                },
+                {
                   label: d.hidden ? 'Mostrar no painel principal' : 'Ocultar do painel principal',
                   icon: d.hidden ? <Eye size={12} /> : <EyeOff size={12} />,
                   hint: 'Some da lista do projeto e da janela flutuante, mas continua no quadro',
@@ -427,7 +437,7 @@ export function DemandModal({
           </>
         )}
       </div>
-      {!isNew && (d.waiting || d.archived || d.hidden) && (
+      {!isNew && (d.waiting || d.archived || d.hidden || d.autoApprove) && (
         <div className="flex flex-wrap items-center gap-2 text-[11px]" data-testid="demand-flags">
           {d.waiting && (
             <span className="inline-flex items-center gap-1 rounded-md border border-sky-400/40 bg-sky-400/5 px-1.5 py-0.5 text-sky-200">
@@ -443,6 +453,14 @@ export function DemandModal({
               <Archive size={11} /> Arquivada em {new Date(d.archived.at).toLocaleDateString()}
               <button type="button" className="ml-1 cursor-pointer text-purple hover:underline" onClick={() => change({ archived: null })}>
                 desarquivar
+              </button>
+            </span>
+          )}
+          {d.autoApprove && (
+            <span className="inline-flex items-center gap-1 rounded-md border border-violet/40 bg-violet/10 px-1.5 py-0.5 text-purple">
+              <Unlock size={11} /> Aprovando tudo nesta demanda (menos push, apagar e reset)
+              <button type="button" className="ml-1 cursor-pointer hover:underline" onClick={() => change({ autoApprove: false })}>
+                desligar
               </button>
             </span>
           )}
@@ -542,7 +560,7 @@ export function DemandModal({
 
       {!isNew && tab === 'resumo' && <SummaryTab d={d} busy={busy} working={working} act={act} setTab={goTab} />}
 
-      {!isNew && tab === 'contrato' && <ContractTab d={d} change={change} act={act} working={working} busy={busy} setResult={setResult} />}
+      {!isNew && tab === 'contrato' && <ContractTab d={d} change={change} act={act} working={working} busy={busy} setResult={setResult} siblings={siblings} projects={projects} goTab={goTab} />}
 
       {!isNew && tab === 'conversa' && <ChatTab d={d} change={change} setResult={setResult} />}
 

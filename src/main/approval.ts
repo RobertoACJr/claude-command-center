@@ -228,6 +228,11 @@ export class ApprovalServer {
       allowedRules?: (projectId: string) => string[]
       /** A demanda está com o plano por fases rodando? ("tudo até terminar" vale até o plano acabar) */
       planRunning?: (demandId: string) => boolean
+      /** "Aprovar tudo" ligado nesta demanda ou no geral? */
+      autoApprove?: (demandId: string | undefined) => boolean
+      /** Você escolheu "tudo nesta demanda" / "tudo por 2h" num pedido */
+      onDemandAll?: (demandId: string) => void
+      onAllFor?: (ms: number) => void
     }
   ) {}
 
@@ -367,6 +372,9 @@ export class ApprovalServer {
     }
     const rules = this.hooks.allowedRules?.(info?.projectId ?? '') ?? []
     if (rules.some((r) => ruleMatches(r, toolName, input))) return Promise.resolve({ decision: 'allow' })
+    const risky = isRisky(toolName, input)
+    // "Aprovar tudo" (na demanda ou no geral): libera, menos o arriscado (push, apagar, reset), que sempre pergunta
+    if (!risky && this.hooks.autoApprove?.(info?.demandId)) return Promise.resolve({ decision: 'allow' })
     const { summary, rule } = describeTool(toolName, input)
     const req: ApprovalRequest = {
       id: randomUUID(),
@@ -377,7 +385,9 @@ export class ApprovalServer {
       summary,
       detail: JSON.stringify(input, null, 2).slice(0, 4000),
       rule,
-      createdAt: Date.now()
+      createdAt: Date.now(),
+      demandId: info?.demandId,
+      risky
     }
     return new Promise((resolve) => {
       const timer = setTimeout(() => this.finish(req.id, { decision: 'deny', message: 'Sem resposta em 10 minutos.' }), TIMEOUT_MS)
@@ -398,6 +408,14 @@ export class ApprovalServer {
       // Os outros pedidos da mesma execução (ou do mesmo plano) que estavam esperando também passam
       for (const [other, q] of [...this.pending])
         if (q.req.runId === p.req.runId || (dm && this.runs.get(q.req.runId)?.demandId === dm && this.demandAllowAll.has(dm))) this.finish(other, { decision: 'allow' })
+    }
+    if (decision === 'demand' || decision === 'all') {
+      const dm = this.runs.get(p.req.runId)?.demandId ?? p.req.demandId
+      if (decision === 'demand' && dm) this.hooks.onDemandAll?.(dm)
+      if (decision === 'all') this.hooks.onAllFor?.(2 * 3600_000)
+      // Os pedidos não arriscados que estavam esperando (desta demanda, ou todos) passam junto
+      for (const [other, q] of [...this.pending])
+        if (!q.req.risky && (decision === 'all' || (dm && (this.runs.get(q.req.runId)?.demandId ?? q.req.demandId) === dm))) this.finish(other, { decision: 'allow' })
     }
     if (decision === 'always') {
       // Pedidos parecidos já na fila passam junto
@@ -428,4 +446,11 @@ export class ApprovalServer {
     for (const id of [...this.pending.keys()]) this.finish(id, { decision: 'deny', message: 'App fechado.' })
     this.server?.close()
   }
+}
+
+/** Pedidos que sempre perguntam, mesmo com "aprovar tudo": enviar código, apagar, desfazer o histórico */
+export function isRisky(toolName: string, input: Record<string, unknown>): boolean {
+  if (toolName !== 'Bash') return false
+  const cmd = String(input?.command ?? '')
+  return /\bgit\s+(push\b|reset\s+--hard|clean\s+-[a-z]*f|checkout\s+--\s|branch\s+-D\b|rebase\b|filter-branch\b)|\brm\s+-[a-z]*[rf]|\b(drop|truncate)\s+(table|database)\b|\bsudo\b|\bnpm\s+publish\b|\bmkfs\b|\bdd\s+if=/i.test(cmd)
 }

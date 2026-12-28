@@ -137,3 +137,51 @@ export function contractForContext(c: ApiContract): string {
     )
     .join('\n') + (c.notes ? `\n\n${c.notes}` : '')
 }
+
+const sig = (e: ApiEndpoint) => `${e.method} ${e.path}`
+const body = (e: ApiEndpoint) => JSON.stringify([e.request, e.response, e.errors, e.status])
+
+/** O que mudou no contrato desde a última integração (endpoints novos, removidos e alterados) */
+export function contractChanges(prev: ApiContract | null | undefined, cur: ApiContract): { added: string[]; removed: string[]; changed: string[] } {
+  const before = new Map((prev?.endpoints ?? []).map((e) => [sig(e), e]))
+  const now = new Map(cur.endpoints.map((e) => [sig(e), e]))
+  return {
+    added: [...now.keys()].filter((k) => !before.has(k)),
+    removed: [...before.keys()].filter((k) => !now.has(k)),
+    changed: [...now.keys()].filter((k) => before.has(k) && body(before.get(k)!) !== body(now.get(k)!))
+  }
+}
+
+/** Mensagem para o Claude varrer o código da demanda e ajustar a integração ao contrato */
+export function integratePrompt(key: string, cur: ApiContract, prev: ApiContract | null | undefined, side: 'front' | 'back' | 'projeto'): string {
+  const ch = contractChanges(prev, cur)
+  const delta = prev
+    ? [
+        ch.added.length ? `- Novos: ${ch.added.join(', ')}` : '',
+        ch.changed.length ? `- Alterados: ${ch.changed.join(', ')}` : '',
+        ch.removed.length ? `- Removidos do contrato: ${ch.removed.join(', ')}` : ''
+      ]
+        .filter(Boolean)
+        .join('\n') || '- Nada mudou nos endpoints desde a última integração: só confira se o código bate.'
+    : '- Primeira integração: confira tudo.'
+  const what =
+    side === 'back'
+      ? 'as rotas, validações, DTOs/serializers e respostas de erro do back para atenderem exatamente ao contrato'
+      : side === 'front'
+        ? 'as chamadas à API do front (URLs, métodos, parâmetros, corpo), os tipos/interfaces, os mapeamentos dos campos, o tratamento dos erros e os mocks'
+        : 'as chamadas e/ou rotas do projeto que usam estes endpoints'
+  return `## Integração com o contrato de API (${key})
+O contrato desta demanda foi atualizado. Varra o código que já foi feito nesta branch e ajuste ${what}.
+
+### O que mudou
+${delta}
+
+### Contrato atual
+${contractMarkdown(key, cur)}
+
+### Como fazer
+- Procure todos os lugares que usam esses endpoints (não só os arquivos desta demanda) e ajuste nomes de campos, tipos e formatos.
+- Não invente campo que não está no contrato. Se o contrato tiver algo que não dá para fazer ou parecer errado, não force: diga no fim.
+- Rode o typecheck/lint/testes do projeto se existirem.
+- No fim, liste o que mudou (arquivo e por quê) e o que ficou pendente ou depende do outro lado.`
+}

@@ -583,6 +583,12 @@ const automation = new Automation(runs, appLog)
 const approvalTelegram = new Map<string, number>()
 const approvals = new ApprovalServer({
   planRunning: (demandId) => !!demands.get(demandId)?.plan?.running,
+  autoApprove: (demandId) => (!!demandId && !!demands.get(demandId)?.autoApprove) || (store.get().general.approveAllUntil ?? 0) > Date.now(),
+  onDemandAll: (demandId) => {
+    const d = demands.get(demandId)
+    if (d) demands.save({ ...d, autoApprove: true })
+  },
+  onAllFor: (ms) => send('config:changed', store.setApproveAllUntil(Date.now() + ms)),
   allowedRules: (projectId) => {
     const cfg = store.get()
     return (cfg.projects.find((p) => p.id === projectId) ?? cfg.claudeGlobal).allowedTools
@@ -602,7 +608,8 @@ const approvals = new ApprovalServer({
             { text: '⛔ Negar', callback_data: `pd:${r.id}` }
           ],
           [{ text: `♾ Sempre permitir ${r.rule}`.slice(0, 60), callback_data: `pw:${r.id}` }],
-          [{ text: '⏩ Permitir tudo até terminar', callback_data: `pr:${r.id}` }]
+          [{ text: '⏩ Permitir tudo até terminar', callback_data: `pr:${r.id}` }],
+          ...(r.demandId && !r.risky ? [[{ text: '🔓 Tudo nesta demanda', callback_data: `pm:${r.id}` }]] : [])
         ]
       ).then((m) => m.messageId && approvalTelegram.set(r.id, m.messageId))
     }
@@ -635,7 +642,7 @@ function respondApproval(id: string, decision: ApprovalDecision, via: string): s
   if (!r) return 'Esse pedido já foi respondido.'
   if (decision === 'always') store.addAllowedTool(r.projectId, r.rule)
   const label =
-    decision === 'deny' ? 'negado' : decision === 'always' ? `permitido sempre (${r.rule})` : decision === 'run' ? 'tudo permitido até terminar (se for fase de um plano, vale para as próximas fases também)' : 'permitido'
+    decision === 'deny' ? 'negado' : decision === 'demand' ? 'tudo permitido nesta demanda (menos push, apagar e reset)' : decision === 'all' ? 'tudo permitido por 2h, em qualquer demanda (menos push, apagar e reset)' : decision === 'always' ? `permitido sempre (${r.rule})` : decision === 'run' ? 'tudo permitido até terminar (se for fase de um plano, vale para as próximas fases também)' : 'permitido'
   appLog({ kind: decision === 'deny' ? 'info' : 'success', text: `[Permissão] ${r.scopeName}: ${r.toolName} ${label} ${via}` })
   const chat = store.get().telegram.chatId
   if (tgMsg && chat) {
@@ -764,8 +771,8 @@ const bot = new TelegramBot({
     if (kind === 'ds') return (await automation.dismiss(id, 'pelo Telegram')).message
     if (kind === 'rr') return (await automation.approve(id, 'pelo Telegram', true)).message
     if (kind === 'sd') return (await automation.sendDraft(id, null, 'pelo Telegram')).message
-    if (kind === 'pa' || kind === 'pd' || kind === 'pw' || kind === 'pr') {
-      return respondApproval(id, kind === 'pa' ? 'allow' : kind === 'pd' ? 'deny' : kind === 'pr' ? 'run' : 'always', 'pelo Telegram')
+    if (kind === 'pa' || kind === 'pd' || kind === 'pw' || kind === 'pr' || kind === 'pm') {
+      return respondApproval(id, kind === 'pa' ? 'allow' : kind === 'pd' ? 'deny' : kind === 'pr' ? 'run' : kind === 'pm' ? 'demand' : 'always', 'pelo Telegram')
     }
     if (kind === 'vg') {
       const plain = (h: string) => h.replace(/<[^>]+>/g, '')
@@ -1360,10 +1367,16 @@ function registerIpc(): void {
   ipcMain.handle('alert:sendReply', (_e, alertId: string, replyId: string) => automation.sendReply(alertId, replyId, 'manual'))
   ipcMain.handle('gemini:check', () => geminiCheck())
   ipcMain.handle('approval:respond', (_e, id: string, decision: ApprovalDecision) => {
-    if (!['allow', 'deny', 'always', 'run'].includes(decision)) return
+    if (!['allow', 'deny', 'always', 'run', 'demand', 'all'].includes(decision)) return
     respondApproval(id, decision, 'no app')
   })
   ipcMain.handle('approval:pending', () => approvals.list())
+  ipcMain.handle('approval:allFor', (_e, minutes: number) => {
+    const m = Math.max(0, Math.min(12 * 60, Number(minutes) || 0))
+    const cfg = store.setApproveAllUntil(m ? Date.now() + m * 60_000 : 0)
+    send('config:changed', cfg)
+    appLog({ kind: 'info', text: m ? `[Permissão] Aprovando tudo por ${m} min (menos push, apagar e reset)` : '[Permissão] Aprovar tudo desligado' })
+  })
   ipcMain.handle('setup:checkTools', () => checkTools())
   ipcMain.handle('notify:list', () => notifications)
   ipcMain.handle('notify:markRead', () => {
