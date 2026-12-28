@@ -4,6 +4,7 @@ import { CheckCircle2, ClipboardList, ClipboardPaste, Copy, Download, ExternalLi
 import type { Demand, DemandAi, DemandBusy, DemandQueueCopy, DemandStatus, GitInfo, OpResult, PrComment, PrDraft, Project, ReviewAi } from '@shared/types'
 import { looksLikeRule } from '@shared/text'
 import { ShotsView } from '../ShotsView'
+import { DocViewer } from './DocViewer'
 import { cn, uid } from '../../lib/utils'
 import { onlyEnabled, useAis } from '../../lib/ais'
 import { DemandWorkBar } from '../Worklog'
@@ -987,6 +988,7 @@ const TEXT_FILE = /\.(md|markdown|txt|html?|json|csv|tsv|xml|ya?ml|log|sql|js|ts
 export function DocsBox({ d, onResult, compact }: { d: Demand; onResult: (r: OpResult) => void; compact?: boolean }) {
   const [over, setOver] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [viewing, setViewing] = useState<string | null>(null)
   const docs = d.docs ?? []
   const add = async (name: string, text: string) => {
     setBusy(true)
@@ -1058,9 +1060,9 @@ export function DocsBox({ d, onResult, compact }: { d: Demand; onResult: (r: OpR
           {docs.map((x) => (
             <div key={x.id} className="flex items-center gap-2 rounded-lg bg-bg/60 px-2 py-1 text-xs">
               <FileText size={12} className="shrink-0 text-purple" />
-              <span className="min-w-0 flex-1 truncate text-zinc-300" title={x.file}>
+              <button type="button" className="min-w-0 flex-1 cursor-pointer truncate text-left text-zinc-300 hover:text-white hover:underline" title="Visualizar" onClick={() => setViewing(x.id)} data-testid="doc-view">
                 {x.name}
-              </span>
+              </button>
               <span className="shrink-0 text-[10px] text-zinc-500">{x.size > 1024 ? `${Math.round(x.size / 1024)} KB` : `${x.size} B`}</span>
               <button
                 type="button"
@@ -1074,6 +1076,7 @@ export function DocsBox({ d, onResult, compact }: { d: Demand; onResult: (r: OpR
           ))}
         </div>
       )}
+      <DocViewer demandId={d.id} doc={docs.find((x) => x.id === viewing) ?? null} onClose={() => setViewing(null)} onResult={onResult} />
     </div>
   )
 }

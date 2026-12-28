@@ -55,3 +55,15 @@ test('tipos novos, status em revisão, aguardando, arquivada e oculta', () => {
   assert.match(txt, /Esperando outros:\n- W-9: aguardando resposta \(PO\) há 2 dia/)
   assert.doesNotMatch(txt, /parada há/)
 })
+
+test('documentos: ler e editar só os da própria demanda', () => {
+  const m = new DemandManager(tempDir(), fakeRuns() as any, () => {})
+  m.save(normDemand({ id: 'dd', key: 'D-1' }))
+  assert.equal(m.addDoc('dd', 'nota.md', '# Oi\n\ntexto').ok, true)
+  const doc = m.get('dd')!.docs![0]
+  assert.equal(m.readDoc('dd', doc.id).text, '# Oi\n\ntexto')
+  assert.equal(m.writeDoc('dd', doc.id, '# Oi\r\n\r\nnovo').ok, true)
+  assert.equal(m.readDoc('dd', doc.id).text, '# Oi\n\nnovo')
+  assert.equal(m.readDoc('dd', 'outro').ok, false)
+  assert.equal(m.writeDoc('dd', doc.id, '   ').ok, false)
+})

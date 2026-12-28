@@ -1792,6 +1792,10 @@ export interface CommandCenterApi {
   /** Anexa um documento de texto (artefato colado, .md, .txt, .html…) */
   demandAddDoc(id: string, name: string, text: string): Promise<OpResult>
   demandRemoveDoc(id: string, docId: string): Promise<OpResult>
+  /** Lê / edita um documento anexado; HTML abre numa janela isolada (scripts rodam, sem acesso ao app) */
+  demandReadDoc(id: string, docId: string): Promise<OpResult & { text?: string }>
+  demandWriteDoc(id: string, docId: string, text: string): Promise<OpResult>
+  demandOpenDoc(id: string, docId: string): Promise<OpResult>
   /** Texto da área de transferência (para colar um artefato copiado) */
   readClipboard(): Promise<string>
   demandRemoveImage(id: string, file: string): Promise<void>

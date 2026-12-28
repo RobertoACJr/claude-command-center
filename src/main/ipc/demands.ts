@@ -1,4 +1,5 @@
 import { ipcMain } from 'electron'
+import { openDocWindow } from '../docview'
 import type { Demand, PrComment } from '../../shared/types'
 import type { CostLedger } from '../costs'
 import type { DemandManager } from '../demands'
@@ -127,6 +128,12 @@ export function registerDemandsIpc(deps: {
   ipcMain.handle('demands:doubts', (_e, id: string) => demands.doubts(String(id)))
   ipcMain.handle('demands:commentJira', (_e, id: string, text: string) => demands.commentJira(String(id), String(text ?? '')))
   ipcMain.handle('demands:addDoc', (_e, id: string, name: string, text: string) => demands.addDoc(String(id), String(name ?? ''), String(text ?? '')))
+  ipcMain.handle('demands:readDoc', (_e, id: string, docId: string) => demands.readDoc(String(id), String(docId)))
+  ipcMain.handle('demands:writeDoc', (_e, id: string, docId: string, text: string) => demands.writeDoc(String(id), String(docId), String(text ?? '')))
+  ipcMain.handle('demands:openDoc', (_e, id: string, docId: string) => {
+    const doc = demands.doc(String(id), String(docId))
+    return doc && openDocWindow(doc.file, doc.name) ? { ok: true, message: '' } : { ok: false, message: 'Documento não encontrado.' }
+  })
   ipcMain.handle('demands:removeDoc', (_e, id: string, docId: string) => demands.removeDoc(String(id), String(docId)))
   ipcMain.handle('demands:addImage', (_e, id: string, dataUrl: string) => demands.addImage(String(id), String(dataUrl ?? '')))
   ipcMain.handle('demands:removeImage', (_e, id: string, file: string) => demands.removeImage(String(id), String(file)))

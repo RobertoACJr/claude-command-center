@@ -291,6 +291,9 @@ const api: CommandCenterApi = {
   readClipboard: () => ipcRenderer.invoke('clipboard:read'),
   demandAddDoc: (id, name, text) => ipcRenderer.invoke('demands:addDoc', id, name, text),
   demandRemoveDoc: (id, docId) => ipcRenderer.invoke('demands:removeDoc', id, docId),
+  demandReadDoc: (id, docId) => ipcRenderer.invoke('demands:readDoc', id, docId),
+  demandWriteDoc: (id, docId, text) => ipcRenderer.invoke('demands:writeDoc', id, docId, text),
+  demandOpenDoc: (id, docId) => ipcRenderer.invoke('demands:openDoc', id, docId),
   openExternal: (url) => ipcRenderer.invoke('shell:openExternal', url),
 
   onConfigChanged: (cb) => subscribe<AppConfig>('config:changed', cb),

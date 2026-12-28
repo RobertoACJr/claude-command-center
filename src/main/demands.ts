@@ -2550,6 +2550,33 @@ ${q}`
     return { ok: true, message: `"${title + ext}" anexado: entra no contexto da análise, desenho, conversa e implementação.` }
   }
 
+  /** Um documento anexado (só os da própria demanda) */
+  doc(id: string, docId: string): DemandDoc | null {
+    return this.get(id)?.docs?.find((x) => x.id === docId) ?? null
+  }
+
+  readDoc(id: string, docId: string): { ok: boolean; message: string; text?: string } {
+    const doc = this.doc(id, docId)
+    if (!doc) return { ok: false, message: 'Documento não encontrado.' }
+    if (!existsSync(doc.file)) return { ok: false, message: 'O arquivo do documento sumiu da pasta do app.' }
+    return { ok: true, message: '', text: readFileSync(doc.file, 'utf-8') }
+  }
+
+  /** Troca o texto (edição no visualizador) */
+  writeDoc(id: string, docId: string, text: string): OpResult {
+    const d = this.get(id)
+    const doc = d?.docs?.find((x) => x.id === docId)
+    if (!d || !doc) return { ok: false, message: 'Documento não encontrado.' }
+    const body = text.replace(/\r\n/g, '\n')
+    if (!body.trim()) return { ok: false, message: 'Vazio: para tirar o documento, use a lixeira.' }
+    if (body.length > 1_500_000) return { ok: false, message: 'Grande demais (máx. 1,5 MB de texto).' }
+    writeFileSync(doc.file, body, 'utf-8')
+    d.docs = d.docs!.map((x) => (x.id === docId ? { ...x, size: body.length, at: Date.now() } : x))
+    this.note(d, `Documento editado: ${doc.name}`)
+    this.persist(d)
+    return { ok: true, message: `"${doc.name}" salvo.` }
+  }
+
   removeDoc(id: string, docId: string): OpResult {
     const d = this.get(id)
     const doc = d?.docs?.find((x) => x.id === docId)
