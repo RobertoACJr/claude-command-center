@@ -288,7 +288,14 @@ export function demandContext(d: Demand, project?: Project, refs: Project[] = []
       )
     }
     if (j.comments.length) {
-      parts.push('### Comentários\n' + j.comments.map((c) => `- **${c.author}** (${c.at}): ${c.body}`).join('\n'))
+      {
+      // Os 25 mais recentes, cada um com teto: cards com centenas de comentários deixavam todo pedido lento
+      const cs = j.comments.slice(-25)
+      parts.push(
+        '### Comentários' + (cs.length < j.comments.length ? ` (os ${cs.length} mais recentes de ${j.comments.length})` : '') + '\n' +
+          cs.map((c) => `- **${c.author}** (${c.at}): ${c.body.length > 2000 ? c.body.slice(0, 2000) + '…' : c.body}`).join('\n')
+      )
+    }
     }
     if (j.attachments.length) parts.push('### Anexos (nomes)\n' + j.attachments.map((a) => `- ${a}`).join('\n'))
   }
@@ -324,7 +331,10 @@ export function demandContext(d: Demand, project?: Project, refs: Project[] = []
   if (d.doubtsAnswers?.trim()) {
     parts.push('## Respostas do refinamento (o time respondeu às dúvidas; vale mais que suposições)\n' + d.doubtsAnswers.trim())
   }
-  if (d.transcript.trim()) parts.push('## Transcrição da call de apresentação\n' + d.transcript.trim())
+  if (d.transcript.trim()) {
+    const t = d.transcript.trim()
+    parts.push('## Transcrição da call de apresentação\n' + (t.length > 40_000 ? t.slice(0, 40_000) + '\n…(transcrição cortada aqui para não pesar; o essencial costuma estar no começo)' : t))
+  }
   // Conversa da demanda (aba Conversa): o que já foi esclarecido vale para análise, desenho, plano e implementação
   const talk = (d.chat ?? []).filter((m) => !m.failed && m.text.trim())
   if (talk.length) {

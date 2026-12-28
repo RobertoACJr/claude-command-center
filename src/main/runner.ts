@@ -2,7 +2,7 @@ import type { ChildProcess } from 'child_process'
 import { existsSync } from 'fs'
 import { randomUUID } from 'crypto'
 import { isLimitError, parseRateLimitEvent } from './limits'
-import type { RunEvent, RunLineKind, RunRequest } from '../shared/types'
+import type { RunEvent, RunLineKind, RunRequest, RunPerf } from '../shared/types'
 import { IS_WIN, LineSplitter, killTree, killTreeSync, spawnClaude, spawnCodex, spawnGemini, spawnShell } from './proc'
 
 type Emit = (e: RunEvent) => void
@@ -223,8 +223,10 @@ export class RunManager {
 
     // A aprovação pode esperar você responder: dá tempo de sobra para a ferramenta MCP
     const acc = this.account(req)
+    const t0 = Date.now()
     const child = spawnClaude(args, req.cwd, { stdin: true, env: { MCP_TOOL_TIMEOUT: '660000', ...acc.env } })
     let sentSession = false
+    const perf: RunPerf = { startupMs: null, totalMs: null, apiMs: null, contextTokens: null, turns: null, model: '', mcp: [], tools: null, resumed: !!req.resumeSessionId }
 
     const push = this.pipeLines(runId, child, (line) => {
       if (!line.trim()) return
@@ -240,6 +242,16 @@ export class RunManager {
         this.emit({ runId, type: 'session', sessionId: msg.session_id })
       }
 
+      if (msg.type === 'system' && msg.subtype === 'init' && perf.startupMs === null) {
+        perf.startupMs = Date.now() - t0
+        perf.model = typeof msg.model === 'string' ? msg.model : ''
+        perf.tools = Array.isArray(msg.tools) ? msg.tools.length : null
+        perf.mcp = Array.isArray(msg.mcp_servers) ? msg.mcp_servers.filter((s: any) => s?.status === 'connected').map((s: any) => String(s.name)) : []
+      }
+      if (msg.type === 'assistant' && perf.contextTokens === null && msg.message?.usage) {
+        const u = msg.message.usage
+        perf.contextTokens = (u.input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) || null
+      }
       switch (msg.type) {
         case 'assistant': {
           for (const block of msg.message?.content ?? []) {
@@ -279,7 +291,11 @@ export class RunManager {
           push('info', `✓ concluído ${secs}${turns}${cost}`)
           const u = msg.usage ?? {}
           const tk = (u.input_tokens ?? 0) + (u.output_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0)
-          this.emit({ runId, type: 'usage', costUsd: typeof msg.total_cost_usd === 'number' ? msg.total_cost_usd : null, tokens: tk || null })
+          perf.totalMs = typeof msg.duration_ms === 'number' ? msg.duration_ms : Date.now() - t0
+          perf.apiMs = typeof msg.duration_api_ms === 'number' ? msg.duration_api_ms : null
+          perf.turns = typeof msg.num_turns === 'number' ? msg.num_turns : null
+          if (perf.startupMs !== null && perf.startupMs > 8000) push('info', `⏱ o Claude levou ${(perf.startupMs / 1000).toFixed(0)}s só para começar${perf.mcp.length ? ` (servidores MCP carregados: ${perf.mcp.join(', ')})` : ''}`)
+          this.emit({ runId, type: 'usage', costUsd: typeof msg.total_cost_usd === 'number' ? msg.total_cost_usd : null, tokens: tk || null, perf })
           break
         }
       }

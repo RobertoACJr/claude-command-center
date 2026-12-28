@@ -32,6 +32,7 @@ import { secrets } from './secrets'
 import { crashLog, crashReport, installCrashLog } from './crashlog'
 import { displaysOff } from './display'
 import { transcribe } from './dictation'
+import { PerfLog, summarizePerf } from './perf'
 import { patchDelete, patchList, patchSave, patchToggle } from './patches'
 import { applyIntegration, gchatSecretEnv, integrationCheck, integrationLogin, integrationStatus } from './mcp'
 import { detectChatId, editTelegramMessage, escapeHtml, formatAlert, registerBot, sendTelegram, sendTelegramMessage, sendTelegramPhoto, TelegramBot } from './telegram'
@@ -115,6 +116,8 @@ function openMini(demandId?: string): void {
 /** runId → título (para avisar quando um script termina) */
 const runTitles = new Map<string, string>()
 const history = new History(app.getPath('userData'), (entries) => send('history:update', entries))
+const perfLog = new PerfLog(app.getPath('userData'))
+const perfTitles = new Map<string, string>()
 const runs = new RunManager((e) => {
   if (e.type === 'start' && e.tab.startsWith('script:')) runTitles.set(e.runId, e.title)
   if (e.type === 'exit' && runTitles.has(e.runId)) {
@@ -128,6 +131,9 @@ const runs = new RunManager((e) => {
     }
   }
   if (e.type === 'usage') recordRunCost(e)
+  if (e.type === 'start') perfTitles.set(e.runId, e.title)
+  if (e.type === 'usage' && e.perf) perfLog.add({ ...e.perf, at: Date.now(), title: perfTitles.get(e.runId) ?? '', waitMs: approvals.waitedMs(e.runId) })
+  if (e.type === 'exit') perfTitles.delete(e.runId)
   if (e.type === 'limit') limits.update([{ window: e.window, status: e.status, resetsAt: e.resetsAt, pct: e.pct }], Date.now(), e.account)
   history.handle(e)
   testRunner.handleRunEvent(e)
@@ -1113,6 +1119,8 @@ function createWindow(): void {
 function registerIpc(): void {
   registerDemandsIpc({ demands, queue, costs, shots, history, dailyText, dayEndText })
   ipcMain.handle('crash:report', () => crashReport())
+  ipcMain.handle('perf:summary', () => ({ ...summarizePerf(perfLog.all()), recent: perfLog.all().slice(-12).reverse() }))
+  ipcMain.handle('perf:clear', () => perfLog.clear())
   ipcMain.handle('dictation:transcribe', (_e, wav: ArrayBuffer) =>
     transcribe(Buffer.from(wav ?? new ArrayBuffer(0)), store.get().ai.dictation, secrets.get('openai.key'))
   )

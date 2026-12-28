@@ -144,6 +144,7 @@ export function GeneralTab({ config, save }: { config: AppConfig; save: SaveFn }
           </Button>
           {dispMsg && <span className="text-[11px] text-zinc-500">{dispMsg}</span>}
         </div>
+        <PerfBox />
         <CrashReportBox />
       </Section>
 
@@ -294,6 +295,85 @@ function CrashReportBox() {
             {r.log || '(vazio)'}
           </pre>
         </>
+      )}
+    </div>
+  )
+}
+
+const secs = (ms: number | null) => (ms === null ? '—' : ms < 10_000 ? `${(ms / 1000).toFixed(1)}s` : `${Math.round(ms / 1000)}s`)
+
+/** Desempenho dos agentes: onde vai o tempo das execuções do Claude e o que dá para melhorar */
+function PerfBox() {
+  const [r, setR] = useState<Awaited<ReturnType<typeof window.api.perfSummary>> | null>(null)
+  const load = async () => setR(await window.api.perfSummary())
+  return (
+    <div className="rounded-lg border border-line bg-bg/50 p-3" data-testid="perf-box">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-sm text-zinc-100">Desempenho dos agentes</span>
+        <span className="text-[11px] text-zinc-500">onde vai o tempo das execuções do Claude (as últimas 150)</span>
+        <div className="ml-auto flex gap-1.5">
+          <Button size="sm" onClick={() => (r ? setR(null) : void load())}>
+            {r ? 'Esconder' : 'Ver'}
+          </Button>
+          {r && (
+            <Button size="sm" variant="ghost" onClick={async () => (await window.api.perfClear(), void load())}>
+              Zerar
+            </Button>
+          )}
+        </div>
+      </div>
+      {r && (
+        <div className="mt-3 space-y-3 text-xs">
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+            {(
+              [
+                ['Para começar', secs(r.startupMs), 'Do início do processo até o Claude estar pronto (MCPs, plugins, sessão). Normal: 2–4s'],
+                ['Execução', secs(r.totalMs), 'Tempo total de uma execução (mediana)'],
+                ['Na API', secs(r.apiMs), 'Parte do tempo falando com o modelo; o resto é comando, teste, build'],
+                ['Esperando você', secs(r.waitMs), 'Parado esperando aprovação'],
+                ['Contexto inicial', r.contextTokens === null ? '—' : `${Math.round(r.contextTokens / 1000)}k tokens`, 'Tamanho do que vai na 1ª chamada']
+              ] as const
+            ).map(([label, v, tip]) => (
+              <div key={label} title={tip} className="rounded-lg border border-line bg-card px-2.5 py-2">
+                <div className="text-[10px] text-zinc-500">{label}</div>
+                <div className="text-sm font-semibold text-zinc-100 tabular-nums">{v}</div>
+              </div>
+            ))}
+          </div>
+          <div className="text-[11px] text-zinc-500">
+            {r.runs} execução(ões) medida(s) · valores são a mediana
+            {r.mcp.length > 0 && <> · servidores MCP carregados: {r.mcp.map((m) => `${m.name} (${m.runs}×)`).join(', ')}</>}
+          </div>
+          <ul className="space-y-1">
+            {r.tips.map((t) => (
+              <li key={t} className="rounded-md border border-violet/30 bg-violet/5 px-2.5 py-1.5 text-zinc-200">
+                {t}
+              </li>
+            ))}
+          </ul>
+          {r.recent.length > 0 && (
+            <details>
+              <summary className="cursor-pointer text-[11px] text-zinc-400">Últimas execuções</summary>
+              <table className="mt-1 w-full text-[11px] text-zinc-400">
+                <tbody>
+                  {r.recent.map((e) => (
+                    <tr key={e.at} className="border-t border-line/50">
+                      <td className="max-w-56 truncate py-1 pr-2 text-zinc-300" title={e.title}>
+                        {e.title || '—'}
+                      </td>
+                      <td className="pr-2 tabular-nums" title="para começar">▶ {secs(e.startupMs)}</td>
+                      <td className="pr-2 tabular-nums" title="total / na API">
+                        {secs(e.totalMs)} / {secs(e.apiMs)}
+                      </td>
+                      <td className="pr-2 tabular-nums" title="esperando você">{e.waitMs > 1000 ? `⏸ ${secs(e.waitMs)}` : ''}</td>
+                      <td className="tabular-nums" title="contexto inicial">{e.contextTokens ? `${Math.round(e.contextTokens / 1000)}k` : ''}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </details>
+          )}
+        </div>
       )}
     </div>
   )

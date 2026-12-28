@@ -1464,7 +1464,7 @@ export type RunEvent =
     }
   | { runId: string; tab: TabKey; type: 'lines'; lines: Array<{ kind: RunLineKind; text: string }> }
   | { runId: string; tab: TabKey; type: 'session'; sessionId: string }
-  | { runId: string; tab: TabKey; type: 'usage'; costUsd: number | null; tokens: number | null }
+  | { runId: string; tab: TabKey; type: 'usage'; costUsd: number | null; tokens: number | null; perf?: RunPerf }
   | {
       runId: string
       tab: TabKey
@@ -1478,6 +1478,30 @@ export type RunEvent =
     }
   | { runId: string; tab: TabKey; type: 'exit'; code: number | null; signal: string | null; killed: boolean }
   | { runId: string; tab: TabKey; type: 'error'; message: string }
+
+/** Medições de uma execução do Claude (para achar o que deixa os agentes lentos) */
+export interface RunPerf {
+  /** Do início do processo até o Claude estar pronto (carregar MCPs, plugins, sessão) */
+  startupMs: number | null
+  /** Tempo total e só falando com a API */
+  totalMs: number | null
+  apiMs: number | null
+  /** Tamanho do contexto na 1ª chamada (tokens) */
+  contextTokens: number | null
+  turns: number | null
+  model: string
+  /** Servidores MCP conectados e quantas ferramentas a sessão tinha */
+  mcp: string[]
+  tools: number | null
+  resumed: boolean
+}
+
+export interface PerfEntry extends RunPerf {
+  at: number
+  title: string
+  /** Tempo parado esperando você aprovar algo */
+  waitMs: number
+}
 
 /** Estado de execução de um projeto (botão ▶/■ do card) */
 export interface ProjectRunState {
@@ -1696,6 +1720,9 @@ export interface CommandCenterApi {
   displaysOff(): Promise<OpResult>
   /** Transcreve um áudio (.wav 16 kHz mono) com o motor do ditado */
   transcribe(wav: ArrayBuffer): Promise<OpResult & { text?: string }>
+  /** Desempenho dos agentes: medianas, servidores MCP e dicas */
+  perfSummary(): Promise<{ runs: number; startupMs: number | null; totalMs: number | null; apiMs: number | null; waitMs: number | null; contextTokens: number | null; mcp: Array<{ name: string; runs: number }>; tips: string[]; recent: PerfEntry[] }>
+  perfClear(): Promise<void>
   /** Últimas linhas de uma execução (até 300) */
   runTail(runId: string): Promise<Array<{ kind: string; text: string }>>
   /** O que está rodando agora */

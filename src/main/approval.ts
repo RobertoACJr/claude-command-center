@@ -406,9 +406,18 @@ export class ApprovalServer {
     return p.req
   }
 
+  /** Quanto tempo cada execução ficou parada esperando você aprovar (ms) */
+  private waited = new Map<string, number>()
+  waitedMs(runId: string): number {
+    const v = this.waited.get(runId) ?? 0
+    this.waited.delete(runId)
+    return v
+  }
+
   private finish(id: string, d: { decision: 'allow' | 'deny'; message?: string }): void {
     const p = this.pending.get(id)
     if (!p) return
+    this.waited.set(p.req.runId, (this.waited.get(p.req.runId) ?? 0) + (Date.now() - p.req.createdAt))
     clearTimeout(p.timer)
     this.pending.delete(id)
     p.resolve(d)
