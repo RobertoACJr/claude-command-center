@@ -14,10 +14,10 @@ import { registerDemandsIpc } from './ipc/demands'
 import { composeCmd, dockerStatus, execCommand as dockerExecCommand, hasComposeFile, SAFE_SERVICE, shellCommand as dockerShellCommand, suggestions as dockerSuggestions } from './docker'
 import { envProfiles, envSwitch } from './envfiles'
 import { killPortOwner, portOwner } from './ports'
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Notification, powerMonitor, shell } from 'electron'
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Notification, powerMonitor, screen, shell } from 'electron'
 import { existsSync, mkdirSync, readdirSync, rmSync } from 'fs'
 import { writeFileAtomic } from './fsutil'
-import { homedir } from 'os'
+import { homedir, uptime } from 'os'
 import { join } from 'path'
 import { randomUUID } from 'crypto'
 // Ícone da janela (Linux usa no dock/alt-tab; no Windows o .exe já carrega o build/icon.ico)
@@ -855,8 +855,30 @@ const bot = new TelegramBot({
 })
 registerBot(bot)
 
+/** Para o log: visível/escondida/minimizada, posição e se está dentro de alguma tela */
+function windowState(): string {
+  if (!mainWindow || mainWindow.isDestroyed()) return 'sem janela'
+  const b = mainWindow.getBounds()
+  const on = screen.getAllDisplays().some((d) => b.x < d.bounds.x + d.bounds.width && b.x + b.width > d.bounds.x && b.y < d.bounds.y + d.bounds.height && b.y + b.height > d.bounds.y)
+  return `${mainWindow.isVisible() ? 'visível' : 'escondida'}${mainWindow.isMinimized() ? ', minimizada' : ''} · ${b.width}x${b.height} em ${b.x},${b.y} · ${on ? 'dentro da tela' : 'FORA da tela'} · ${screen.getAllDisplays().length} monitor(es)`
+}
+
+/** Janela fora de todas as telas (monitor desligado/desconectado): traz para o monitor principal */
+function ensureOnScreen(): void {
+  if (!mainWindow || mainWindow.isDestroyed()) return
+  const b = mainWindow.getBounds()
+  const on = screen.getAllDisplays().some((d) => b.x < d.bounds.x + d.bounds.width - 80 && b.x + b.width > d.bounds.x + 80 && b.y < d.bounds.y + d.bounds.height - 80 && b.y + b.height > d.bounds.y)
+  if (on) return
+  const wa = screen.getPrimaryDisplay().workArea
+  const w = Math.min(b.width, wa.width)
+  const h = Math.min(b.height, wa.height)
+  mainWindow.setBounds({ x: wa.x + Math.round((wa.width - w) / 2), y: wa.y + Math.round((wa.height - h) / 2), width: w, height: h })
+  crashLog('janela', 'estava fora da tela: trouxe para o monitor principal')
+}
+
 function showWindow(what?: NotificationTarget | 'go-online') {
   if (!mainWindow) createWindow()
+  ensureOnScreen()
   if (mainWindow?.isMinimized()) mainWindow.restore()
   mainWindow?.show()
   mainWindow?.focus()
@@ -1078,9 +1100,30 @@ function createWindow(): void {
 
   // Abriu com o sistema (--hidden): fica só na bandeja
   const startHidden = process.argv.includes('--hidden') && store.get().general.closeToTray
+  // Mostra na hora (fundo escuro) em vez de esperar a tela carregar: logo depois de ligar o PC o
+  // carregamento pode levar vários segundos e parecia que o app nem tinha aberto
+  const t0 = Date.now()
+  if (!startHidden) mainWindow.show()
   mainWindow.on('ready-to-show', () => {
+    crashLog('janela', `tela carregada em ${((Date.now() - t0) / 1000).toFixed(1)}s${startHidden ? ' (abriu com o sistema: fica na bandeja)' : ''}`)
     if (!startHidden) mainWindow?.show()
+    // Logo depois de ligar o PC a área de trabalho às vezes ainda não está pronta e a janela "some":
+    // confere de novo e mostra se não estiver visível
+    if (!startHidden && uptime() < 900)
+      for (const ms of [4000, 15000])
+        setTimeout(() => {
+          if (mainWindow && !mainWindow.isDestroyed() && (!mainWindow.isVisible() || mainWindow.isMinimized())) {
+            crashLog('janela', `não estava visível ${ms / 1000}s depois de abrir (${windowState()}): mostrando de novo`)
+            ensureOnScreen()
+            showWindow()
+          }
+        }, ms)
   })
+  mainWindow.on('show', () => crashLog('janela', `mostrada (${windowState()})`))
+  mainWindow.on('hide', () => crashLog('janela', 'escondida (bandeja)'))
+  mainWindow.on('minimize', () => crashLog('janela', 'minimizada'))
+  mainWindow.on('unresponsive', () => crashLog('janela', 'parou de responder'))
+  mainWindow.on('responsive', () => crashLog('janela', 'voltou a responder'))
 
   // Fechar a janela só esconde: Vigia, Remote Control e projetos continuam rodando
   mainWindow.on('close', (e) => {
@@ -1449,7 +1492,10 @@ if (!gotLock) {
   crashLog('início', 'já tinha um Hélice aberto: este fechou e o outro foi mostrado')
   app.quit()
 } else {
-  app.on('second-instance', () => showWindow())
+  app.on('second-instance', () => {
+    crashLog('janela', `abriram o Hélice de novo: mostrando a janela que já existia (estava: ${windowState()})`)
+    showWindow()
+  })
 
   app.whenReady().then(async () => {
     if (process.platform === 'win32') app.setAppUserModelId('com.jraya.claude-command-center')
