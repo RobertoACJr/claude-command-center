@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { CheckCircle2, ClipboardList, Copy, Download, ExternalLink, GitBranch, GitCommitHorizontal, GitMerge, GitPullRequest, Layers, Lightbulb, ListTodo, Loader2, MessageCircleQuestion, MessageSquare, MessageSquarePlus, PenLine, Play, Rocket, RotateCcw, Search, Send, Square, SquareTerminal, Trash2, Upload } from 'lucide-react'
+import { CheckCircle2, ClipboardList, Copy, Download, ExternalLink, GitBranch, GitCommitHorizontal, GitMerge, GitPullRequest, ImagePlus, Layers, Lightbulb, ListTodo, Loader2, MessageCircleQuestion, MessageSquare, MessageSquarePlus, PenLine, Play, Rocket, RotateCcw, Search, Send, Square, SquareTerminal, Trash2, Upload } from 'lucide-react'
 import type { Demand, DemandAi, DemandBusy, DemandQueueCopy, DemandStatus, GitInfo, OpResult, PrComment, PrDraft, Project, ReviewAi } from '@shared/types'
 import { looksLikeRule } from '@shared/text'
 import { ShotsView } from '../ShotsView'
@@ -9,7 +9,7 @@ import { DemandWorkBar } from '../Worklog'
 import { Button, Modal } from '../ui'
 
 import { AI_LABEL, DEMAND_STATUS, Md, areaCls, days, fmtBytes, inputCls, newDemand, realDays, statusInfo, REVIEW_LABEL, type Tab } from './shared'
-import { AiRow, DemandImages, DoubtsBox, LearnBox, PrBox, PrCommentsBox, QueueCopyBox, DevThread } from './boxes'
+import { AiRow, DemandImages, DoubtsBox, LearnBox, PrBox, PrCommentsBox, QueueCopyBox, DevThread, MsgImages } from './boxes'
 import { ReviewTab } from './ReviewTab'
 
 // Quem importa daqui continua funcionando
@@ -20,6 +20,25 @@ import type { DemandTabProps } from './tabProps'
 /** Aba Dev: branch, conversa com o Claude, fila, atualizar com a principal, PR */
 export function DevTab(props: DemandTabProps) {
   const { d, isNew, tab, setTab, act, change, flush, projects, setResult, working, busy, editDesign, setEditDesign, base, setBase, companyRemote, splitRemotes, conflicts, setConflicts, currentBranch, git, goBranch, linkedProjects, msg, setMsg, onGitChanged, onOpenTerminal, onQueue, setLastSent, syncLinked, setSyncLinked } = props
+  // Prints da próxima mensagem (colar, arrastar ou escolher)
+  const [imgs, setImgs] = useState<string[]>([])
+  const addImages = async (files: File[]) => {
+    for (const f of files.filter((x) => x.type.startsWith('image/')).slice(0, 8 - imgs.length)) {
+      const dataUrl = await new Promise<string>((res) => {
+        const r = new FileReader()
+        r.onload = () => res(String(r.result))
+        r.readAsDataURL(f)
+      })
+      const r = await window.api.demandMsgImage(d.id, dataUrl)
+      if (r.ok && r.file) setImgs((x) => [...x, r.file!])
+      else setResult(r)
+    }
+  }
+  const send = (fresh = false) => {
+    const files = imgs
+    act(() => window.api.demandImplement(d.id, msg, fresh, files))
+    setImgs([])
+  }
   return (
         <div className="space-y-3">
           <div className="rounded-xl border border-line bg-bg/50 p-3">
@@ -151,7 +170,7 @@ export function DevTab(props: DemandTabProps) {
                     disabled={working}
                     onClick={() => {
                       if (confirm('Começar outra conversa? A próxima mensagem leva o card, o contexto e o desenho de novo.')) {
-                        act(() => window.api.demandImplement(d.id, msg, true))
+                        send(true)
                         setMsg('')
                       }
                     }}
@@ -177,11 +196,26 @@ export function DevTab(props: DemandTabProps) {
               className={areaCls}
               value={msg}
               onChange={(e) => setMsg(e.target.value)}
+              onPaste={(e) => {
+                const files = [...e.clipboardData.files].filter((f) => f.type.startsWith('image/'))
+                if (files.length) {
+                  e.preventDefault()
+                  void addImages(files)
+                }
+              }}
+              onDragOver={(e) => e.dataTransfer.types.includes('Files') && e.preventDefault()}
+              onDrop={(e) => {
+                const files = [...e.dataTransfer.files].filter((f) => f.type.startsWith('image/'))
+                if (files.length) {
+                  e.preventDefault()
+                  void addImages(files)
+                }
+              }}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
                   e.preventDefault()
-                  if (!working && (msg.trim() || !d.sessionId)) {
-                    act(() => window.api.demandImplement(d.id, msg))
+                  if (!working && (msg.trim() || imgs.length || !d.sessionId)) {
+                    send()
                     setLastSent(msg)
                     setMsg('')
                   }
@@ -193,7 +227,21 @@ export function DevTab(props: DemandTabProps) {
                   : 'Observação opcional para começar (Ctrl+Enter envia), ou uma pergunta sobre o projeto (Perguntar)'
               }
             />
+            {imgs.length > 0 && <MsgImages files={imgs} onRemove={(f) => setImgs((x) => x.filter((y) => y !== f))} />}
             <div className="flex justify-end gap-2">
+              <label className="mr-auto flex cursor-pointer items-center gap-1 self-center text-[11px] text-zinc-500 hover:text-zinc-200" title="Anexar print à mensagem (também dá para colar com Ctrl+V ou arrastar para a caixa)" data-testid="dev-attach-image">
+                <ImagePlus size={13} /> imagem
+                <input
+                  type="file"
+                  accept="image/*"
+                  multiple
+                  className="hidden"
+                  onChange={(e) => {
+                    void addImages([...(e.target.files ?? [])])
+                    e.target.value = ''
+                  }}
+                />
+              </label>
               <Button
                 size="sm"
                 disabled={working || !msg.trim()}
@@ -238,10 +286,10 @@ export function DevTab(props: DemandTabProps) {
               <Button
                 variant="primary"
                 size="sm"
-                disabled={working || (!!d.sessionId && !msg.trim())}
+                disabled={working || (!!d.sessionId && !msg.trim() && !imgs.length)}
                 data-testid="demand-send"
                 onClick={() => {
-                  act(() => window.api.demandImplement(d.id, msg))
+                  send()
                   setLastSent(msg)
                   setMsg('')
                 }}

@@ -31,10 +31,11 @@ export function registerDemandsIpc(deps: {
     await demands.readyRefs(String(id))
     return demands.analyze(String(id), what === 'design' ? 'design' : 'analysis', typeof feedback === 'string' ? feedback : '')
   })
-  ipcMain.handle('demands:implement', async (_e, id: string, message: string, fresh?: boolean) => {
+  ipcMain.handle('demands:implement', async (_e, id: string, message: string, fresh?: boolean, images?: string[]) => {
     await demands.readyRefs(String(id), true)
-    return demands.implement(String(id), String(message ?? ''), Boolean(fresh))
+    return demands.implement(String(id), String(message ?? ''), Boolean(fresh), 'app', { images: Array.isArray(images) ? images.map(String) : [] })
   })
+  ipcMain.handle('demands:msgImage', (_e, id: string, dataUrl: string) => demands.addMsgImage(String(id), String(dataUrl ?? '')))
   // Integrar o contrato no código: nesta demanda e, se pedido, nas do mesmo card nos outros projetos (front e back)
   ipcMain.handle('demands:integrateContract', async (_e, ids: string[], extra?: string) => {
     const out: string[] = []

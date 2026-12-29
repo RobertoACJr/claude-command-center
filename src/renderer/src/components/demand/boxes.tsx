@@ -965,7 +965,8 @@ export function DevThread({ d, working }: { d: Demand; working: boolean }) {
                 você · {fmt(m.at)}
                 {m.origin && m.origin !== 'app' ? ` · ${m.origin}` : ''}
               </div>
-              <ClampLines text={m.text} />
+              <ClampLines text={m.text.split('\n\nImagens anexadas a esta mensagem')[0]} />
+              {m.images?.length ? <MsgImages files={m.images} /> : null}
             </div>
           </div>
         ) : (
@@ -1103,6 +1104,35 @@ export function DocsBox({ d, onResult, compact }: { d: Demand; onResult: (r: OpR
         </div>
       )}
       <DocViewer demandId={d.id} doc={docs.find((x) => x.id === viewing) ?? null} onClose={() => setViewing(null)} onResult={onResult} />
+    </div>
+  )
+}
+
+/** Miniaturas dos prints de uma mensagem (clique abre grande) */
+export function MsgImages({ files, onRemove }: { files: string[]; onRemove?: (f: string) => void }) {
+  const [srcs, setSrcs] = useState<Record<string, string>>({})
+  const [big, setBig] = useState<string | null>(null)
+  useEffect(() => {
+    for (const f of files) if (!srcs[f]) void window.api.shotImage(f).then((s) => s && setSrcs((x) => ({ ...x, [f]: s })))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [files])
+  return (
+    <div className="mt-1.5 flex flex-wrap gap-1.5" data-testid="msg-images">
+      {files.map((f) => (
+        <div key={f} className="relative">
+          <button type="button" className="cursor-zoom-in" onClick={() => setBig(f)} title="Ver grande">
+            {srcs[f] ? <img src={srcs[f]} alt="" className="h-16 w-24 rounded-md border border-line object-cover" /> : <div className="h-16 w-24 rounded-md border border-line" />}
+          </button>
+          {onRemove && (
+            <button type="button" title="Tirar" onClick={() => onRemove(f)} className="absolute top-0.5 right-0.5 cursor-pointer rounded-full bg-black/70 p-0.5 text-zinc-300 hover:text-white">
+              <Trash2 size={10} />
+            </button>
+          )}
+        </div>
+      ))}
+      <Modal open={!!big} onClose={() => setBig(null)} title="Imagem" width="max-w-5xl">
+        {big && srcs[big] && <img src={srcs[big]} alt="" className="mx-auto max-h-[75vh] rounded-lg" />}
+      </Modal>
     </div>
   )
 }

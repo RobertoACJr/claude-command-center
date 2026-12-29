@@ -144,7 +144,8 @@ export function normDemand(r: Partial<Demand>): Demand {
             at: m.at,
             ...(Array.isArray(m.tools) ? { tools: m.tools.filter((t) => typeof t === 'string').slice(0, 60) } : {}),
             ...(m.failed ? { failed: true } : {}),
-            ...(typeof m.origin === 'string' ? { origin: m.origin } : {})
+            ...(typeof m.origin === 'string' ? { origin: m.origin } : {}),
+            ...(Array.isArray(m.images) ? { images: m.images.filter((f) => typeof f === 'string').slice(0, 8) } : {})
           }))
       : [],
     createdAt: num(r.createdAt) ?? now,
@@ -1229,7 +1230,7 @@ export class DemandManager {
   /** Pastas extras que o Claude pode ler: projetos de consulta + prints da demanda */
   private extraDirs(d: Demand): string[] {
     const dirs = this.refs(d).map((r) => r.path)
-    if (d.images.length || d.docs?.length || d.browserTests?.length || d.findings?.some((f) => f.shot)) dirs.push(this.imagesDir(d.id))
+    if (d.images.length || d.docs?.length || d.browserTests?.length || d.findings?.some((f) => f.shot) || existsSync(this.imagesDir(d.id))) dirs.push(this.imagesDir(d.id))
     return dirs
   }
 
@@ -1663,9 +1664,12 @@ Não repita o card nem o desenho (eles vêm no contexto da sessão nova). Respon
     fresh = false,
     origin: 'app' | 'telegram' | 'fila' = 'app',
     /** Fila na cópia separada: outra pasta e outra conversa */
-    opts: { cwd?: string; queueCopy?: boolean; tier?: TaskTier } = {}
+    opts: { cwd?: string; queueCopy?: boolean; tier?: TaskTier; images?: string[] } = {}
   ): OpResult & { runId?: string } {
     const d = this.get(id)
+    // Só os prints desta demanda (pasta dela), e que existem
+    const imgs = (opts.images ?? []).filter((f) => resolve(f).startsWith(resolve(this.imagesDir(id))) && existsSync(f)).slice(0, 8)
+    if (imgs.length) message = `${message.trim()}\n\nImagens anexadas a esta mensagem (abra e veja cada uma antes de responder):\n${imgs.map((f) => `- ${f}`).join('\n')}`
     if (!d) return { ok: false, message: 'Demanda não encontrada.' }
     if (this.busy.has(id)) return { ok: false, message: 'O Claude ainda está trabalhando nesta demanda.' }
     const p = this.projectOf(d)
@@ -1704,7 +1708,7 @@ Não repita o card nem o desenho (eles vêm no contexto da sessão nova). Respon
     this.setBusy(id, { demandId: id, what: 'dev', runId })
     d.devLog = [
       ...(d.devLog ?? []),
-      { role: 'user' as const, text: (first ? (message.trim() || 'Começar a implementação seguindo o desenho') : message.trim()).slice(0, 20_000), at: Date.now(), origin: opts.queueCopy ? 'fila (cópia)' : origin }
+      { role: 'user' as const, text: (first ? (message.trim() || 'Começar a implementação seguindo o desenho') : message.trim()).slice(0, 20_000), at: Date.now(), origin: opts.queueCopy ? 'fila (cópia)' : origin, ...(imgs.length ? { images: imgs } : {}) }
     ].slice(-80)
     if (first) this.note(d, opts.queueCopy ? 'A fila começou a trabalhar na cópia separada' : 'Implementação começou com o Claude')
     if (d.status === 'nova' || d.status === 'estimada' || d.status === 'desenhada') this.setStatus(d, 'dev')
@@ -2610,6 +2614,20 @@ ${q}`
     d.images = [...d.images, file]
     this.persist(d)
     return { ok: true, message: 'Imagem anexada.', file }
+  }
+
+  /** Print colado na mensagem da implementação: fica na pasta da demanda (o Claude lê), sem entrar em d.images */
+  addMsgImage(id: string, dataUrl: string): OpResult & { file?: string } {
+    if (!this.get(id)) return { ok: false, message: 'Demanda não encontrada.' }
+    const m = dataUrl.match(/^data:image\/(png|jpe?g|webp|gif);base64,(.+)$/)
+    if (!m) return { ok: false, message: 'Só imagens (PNG, JPG, WEBP, GIF).' }
+    const buf = Buffer.from(m[2], 'base64')
+    if (buf.length > 8_000_000) return { ok: false, message: 'Imagem grande demais (máx. 8 MB).' }
+    const dir = join(this.imagesDir(id), 'mensagens')
+    mkdirSync(dir, { recursive: true })
+    const file = join(dir, `${Date.now()}-${randomBytes(3).toString('hex')}.${m[1] === 'jpeg' ? 'jpg' : m[1]}`)
+    writeFileSync(file, buf)
+    return { ok: true, message: '', file }
   }
 
   /** Documento de texto anexado (artefato copiado do claude.ai, .md, .txt…): vira arquivo e entra no contexto */

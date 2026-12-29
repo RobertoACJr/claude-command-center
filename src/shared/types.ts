@@ -1002,6 +1002,8 @@ export interface DevLogEntry {
   failed?: boolean
   /** De onde veio a mensagem (app, Telegram, fila, conversa…) */
   origin?: string
+  /** Imagens anexadas à mensagem (prints) */
+  images?: string[]
 }
 
 export interface ChatMsg {
@@ -1673,7 +1675,9 @@ export interface CommandCenterApi {
   demandFetchJira(id: string): Promise<OpResult>
   /** feedback: refaz a partir da versão atual aplicando o ajuste pedido */
   demandAnalyze(id: string, what: 'analysis' | 'design', feedback?: string): Promise<OpResult>
-  demandImplement(id: string, message: string, fresh?: boolean): Promise<OpResult>
+  demandImplement(id: string, message: string, fresh?: boolean, images?: string[]): Promise<OpResult>
+  /** Guarda um print colado na mensagem da implementação (não entra na lista de prints da demanda) */
+  demandMsgImage(id: string, dataUrl: string): Promise<OpResult & { file?: string }>
   demandBranch(
     id: string,
     opts: { base?: string; createOnCompany?: boolean; linked?: boolean }

@@ -179,3 +179,21 @@ test('compactar a implementação: resume a sessão e a próxima começa nova co
   assert.match(nr.req.content, /Resumo da sessão anterior/)
   assert.match(nr.req.content, /agora o botão limpar/)
 })
+
+test('imagens na mensagem da implementação: vão para o Claude e ficam na conversa', () => {
+  const runs = fakeRuns()
+  const m = new DemandManager(tempDir(), runs as any, () => {})
+  m.save(normDemand({ id: 'im', projectId: 'web', key: 'WEB-11' }))
+  const png = 'data:image/png;base64,' + Buffer.from('fake-png').toString('base64')
+  const a = m.addMsgImage('im', png)
+  assert.equal(a.ok, true, a.message)
+  assert.equal(m.get('im')!.images.length, 0, 'não entra nos prints da demanda')
+  const r = m.implement('im', 'deixa igual a este print', false, 'app', { images: [a.file!, '/etc/passwd'] })
+  assert.equal(r.ok, true, r.message)
+  const req = runs.started[runs.started.length - 1].req
+  assert.ok(JSON.stringify(req).includes(JSON.stringify(a.file!).slice(1, -1)))
+  assert.ok(!JSON.stringify(req).includes('/etc/passwd'))
+  const last = m.get('im')!.devLog!.filter((x) => x.role === 'user').pop()!
+  assert.deepEqual(last.images, [a.file])
+  assert.equal(m.addMsgImage('im', 'data:text/plain;base64,eA==').ok, false)
+})
