@@ -33,6 +33,7 @@ import { crashLog, crashReport, installCrashLog } from './crashlog'
 import { displaysOff } from './display'
 import { transcribe } from './dictation'
 import { PerfLog, summarizePerf } from './perf'
+import { BranchFollower } from './follow'
 import { patchDelete, patchList, patchSave, patchToggle } from './patches'
 import { applyIntegration, gchatSecretEnv, integrationCheck, integrationLogin, integrationStatus } from './mcp'
 import { detectChatId, editTelegramMessage, escapeHtml, formatAlert, registerBot, sendTelegram, sendTelegramMessage, sendTelegramPhoto, TelegramBot } from './telegram'
@@ -175,10 +176,33 @@ setInterval(() => {
     autoBackup()
     const key = worklog.tick(powerMonitor.getSystemIdleTime(), store.get().general.idlePauseMin)
     if (key) notify(`⏸ Jornada pausada: ${key}`, `Você ficou ${store.get().general.idlePauseMin} min sem mexer no PC; parei de contar no momento em que você saiu.`, undefined, 'demanda', 'never', false)
+    // Jornada seguindo a branch (opcional)
+    if (store.get().general.worklogFollowBranch)
+      void follower
+        .tick(store.get().status === 'on' && powerMonitor.getSystemIdleTime() < 120)
+        .then((r) => r.started && appLog({ kind: 'info', text: `[Jornada] contando para ${r.started.key} (branch atual)` }))
+        .catch(() => {})
   } catch {
     /* ignora */
   }
 }, 60_000)
+
+const follower = new BranchFollower({
+  branchOf: (p) => getGitBranch(p.path),
+  projects: () => store.get().projects,
+  demands: () => demands.all(),
+  active: () => worklog.state().active?.demandId ?? null,
+  start: (d) => worklog.start({ demandId: d.id, key: d.key, title: d.jira?.summary || d.title || d.key, projectId: d.projectId })
+})
+
+// Situação dos PRs (aprovado, pediram mudança, CI): ao abrir e a cada 10 min
+const refreshPrs = () =>
+  demands
+    .refreshPrStatus()
+    .then((news) => news.forEach((n) => notify(`🔀 ${n}`, 'Situação do PR no GitHub', undefined, 'demanda', 'never', false)))
+    .catch(() => {})
+setTimeout(refreshPrs, 45_000)
+setInterval(refreshPrs, 10 * 60_000)
 
 /**
  * Sincroniza com o Jira: atualiza o status das demandas abertas e finaliza aqui as que foram concluídas lá.
@@ -1387,7 +1411,10 @@ function registerIpc(): void {
     notifications.splice(0)
     saveNotificationsSoon()
   })
-  registerWorklogIpc({ worklog, demands, weeklyText, syncJira })
+  registerWorklogIpc({ worklog, demands, weeklyText, syncJira, onUserStop: () => follower.stoppedByUser() })
+  ipcMain.handle('demands:refreshPr', async () => {
+    await refreshPrs()
+  })
   registerLimitsIpc({ limits, plans, demands, config: () => store.get(), queueAdd: (t) => queue.add(t) })
   registerCodeIpc({ config: () => store.get(), sendDraft: (id, text) => automation.sendDraft(id, text, 'pelo app') })
   ipcMain.handle('tokens:check', () => ({ plain: findPlainTokens(store.get().projects), encrypted: secrets.status().encrypted }))

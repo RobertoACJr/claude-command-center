@@ -175,6 +175,13 @@ export function GeneralTab({ config, save }: { config: AppConfig; save: SaveFn }
         <p className="text-xs text-zinc-400">
           O cronômetro de cada demanda pausa sozinho quando você fica Ausente e depois de um tempo sem mexer no PC (o tempo parado não conta).
         </p>
+        <label className="flex cursor-pointer items-start gap-2 text-xs text-zinc-300" data-testid="worklog-follow">
+          <input type="checkbox" className="mt-0.5" checked={!!g.worklogFollowBranch} onChange={(e) => save({ general: { worklogFollowBranch: e.target.checked } })} />
+          <span>
+            Seguir a branch: ao trocar de branch para a de uma demanda, a jornada passa a contar para ela; e volta a contar sozinha quando você
+            retoma depois de uma pausa por inatividade. Se você parar à mão, só volta na próxima troca de branch.
+          </span>
+        </label>
         <Field label="Pausar depois de (minutos sem mexer no PC)" hint="0 = nunca pausar por inatividade.">
           <input
             className={inputCls + ' w-28 font-mono text-xs'}

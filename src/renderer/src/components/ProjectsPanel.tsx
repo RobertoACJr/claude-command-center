@@ -1,4 +1,5 @@
 import { Activity, AlertTriangle, AppWindow, Boxes, Braces, Camera, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, Code2, Copy, ExternalLink, FlaskConical, FolderGit2, GitBranch, History, Link2, Loader2, Pencil, Play, Plus, Radio, RefreshCw, RotateCcw, RotateCw, ScrollText, Smartphone, Square, SquareTerminal, Trash2, X, ArrowUp, ArrowDown, Pause, PictureInPicture2, Minimize2 } from 'lucide-react'
+import { PrBadge } from './demand/shared'
 import { sortDemands, focusFirst, isOnBranch } from '@shared/order'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { AccountProfile, Demand, DemandBusy, JiraSuggestion, GitInfo, OpResult, Project, ProjectRunState, RemoteSession, Script, WorkProfile } from '@shared/types'
@@ -904,6 +905,7 @@ function ProjectCard({
                       <Loader2 size={11} className="animate-spin" /> conversa
                     </span>
                   )}
+                  <PrBadge s={d.prStatus} compact />
                   {d.hours ? <span className="shrink-0 text-[10px] text-zinc-500">{d.hours}h</span> : null}
                   <span className={cn('shrink-0 rounded border px-1.5 text-[10px]', st.cls)}>{st.label}</span>
                 </button>

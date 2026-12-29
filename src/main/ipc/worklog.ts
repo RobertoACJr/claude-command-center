@@ -6,6 +6,7 @@ import type { WorkLog } from '../worklog'
 
 /** Jornadas (tempo por demanda), relatório da semana e Jira (status, transições, lançar horas) */
 export function registerWorklogIpc(d: {
+  onUserStop?: () => void
   worklog: WorkLog
   demands: DemandManager
   weeklyText: () => string
@@ -20,7 +21,10 @@ export function registerWorklogIpc(d: {
     if (!d) return worklog.state()
     return worklog.start({ demandId: d.id, key: d.key, title: d.jira?.summary || d.title || d.key, projectId: d.projectId })
   })
-  ipcMain.handle('worklog:stop', () => worklog.stop())
+  ipcMain.handle('worklog:stop', () => {
+    d.onUserStop?.()
+    return worklog.stop()
+  })
   ipcMain.handle('worklog:delete', (_e, id: string) => worklog.remove(String(id)))
   ipcMain.handle('worklog:edit', (_e, id: string, start: number, end: number) => worklog.edit(String(id), Number(start), Number(end)))
   ipcMain.handle('worklog:push', async (_e, demandId: string, day: string) => {

@@ -9,7 +9,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, s
 import { writeFileAtomic } from './fsutil'
 import { join, resolve } from 'path'
 import { isBugLike } from '../shared/order'
-import type { BrowserTest, ChatMsg, DemandFinding, ClaudeSessionMsg, Demand, DemandAi, DemandDoc, DevLogEntry, JiraRelated, DemandPlan, DemandBusy, DemandJira, DemandQueueCopy, DemandReview, DemandStatus, DemandTiming, DemandType, OpResult, PrComment, PrDraft, Project, RelatedBranch, ReviewAi, RunEvent, TaskTier, TestResult, DemandWaitReason } from '../shared/types'
+import type { BrowserTest, ChatMsg, DemandFinding, ClaudeSessionMsg, Demand, DemandAi, DemandDoc, DevLogEntry, JiraRelated, DemandPlan, DemandBusy, DemandJira, DemandQueueCopy, DemandReview, DemandStatus, DemandTiming, DemandType, OpResult, PrComment, PrDraft, Project, RelatedBranch, ReviewAi, RunEvent, TaskTier, TestResult, DemandWaitReason, PrStatus } from '../shared/types'
 import { mockInitScript, mocksFrom, type ApiMock } from '../shared/mockscript'
 import { spawn } from 'child_process'
 import { baseBranch, bringQueueToBranch, dirSize, fetchRemoteBranch, git, gitInfo, githubRepoOf, goToDemandBranch, linkedProjectsOf, queueAhead, remotesOf, remoteUrl, removeWorktree, updateWithBase, type DemandBranchResult } from './git'
@@ -67,6 +67,10 @@ export function normDemand(r: Partial<Demand>): Demand {
     reviewAi: REVIEW_AIS.includes(r.reviewAi as ReviewAi) ? (r.reviewAi as ReviewAi) : 'claude',
     queueSessionId: str(r.queueSessionId) || null,
     prUrl: str(r.prUrl) || null,
+    prStatus:
+      r.prStatus && ['OPEN', 'MERGED', 'CLOSED'].includes(r.prStatus.state)
+        ? { state: r.prStatus.state, draft: !!r.prStatus.draft, review: str(r.prStatus.review), checks: (['ok', 'fail', 'pending'] as const).find((x) => x === r.prStatus!.checks) ?? '', at: Number(r.prStatus.at) || 0 }
+        : null,
     statusLog: Array.isArray(r.statusLog) ? r.statusLog.filter((x) => x && typeof x.at === 'number').slice(-100) : [],
     type: TYPES.includes(r.type as DemandType) ? (r.type as DemandType) : 'feature',
     doubtsText: typeof r.doubtsText === 'string' ? r.doubtsText.slice(0, 20_000) : '',
@@ -611,6 +615,17 @@ export function demandTiming(d: Demand, now = Date.now()): DemandTiming {
 }
 
 /** Roda o gh com texto no stdin */
+/** Resume o JSON do `gh pr view` (estado, revisão, checks) */
+export function prStatusOf(j: { state?: string; isDraft?: boolean; reviewDecision?: string; statusCheckRollup?: Array<{ conclusion?: string; state?: string; status?: string }> }, now = Date.now()): PrStatus | null {
+  const state = (['OPEN', 'MERGED', 'CLOSED'] as const).find((x) => x === j.state)
+  if (!state) return null
+  const rs = j.statusCheckRollup ?? []
+  const vals = rs.map((c) => String(c.conclusion || c.state || '').toUpperCase())
+  const pend = rs.some((c) => c.status && c.status.toUpperCase() !== 'COMPLETED') || vals.some((v) => ['PENDING', 'EXPECTED', 'IN_PROGRESS', 'QUEUED', ''].includes(v))
+  const fail = vals.some((v) => ['FAILURE', 'ERROR', 'CANCELLED', 'TIMED_OUT', 'ACTION_REQUIRED', 'STARTUP_FAILURE'].includes(v))
+  return { state, draft: !!j.isDraft, review: j.reviewDecision ?? '', checks: !rs.length ? '' : fail ? 'fail' : pend ? 'pending' : 'ok', at: now }
+}
+
 function ghRun(cwd: string, args: string[], input: string): Promise<{ ok: boolean; out: string; missing?: boolean }> {
   return new Promise((resolve) => {
     const child = spawn('gh', args, { cwd, windowsHide: true })
@@ -1126,6 +1141,7 @@ export class DemandManager {
       d.docs = old.docs
       d.prCommentsDone = old.prCommentsDone
       d.prUrl = old.prUrl
+      d.prStatus = old.prStatus
       d.statusLog = old.statusLog
       // O plano por fases muda só pelos botões dele (o estado das fases vem da fila)
       d.plan = old.plan
@@ -1694,6 +1710,37 @@ Não repita o card nem o desenho (eles vêm no contexto da sessão nova). Respon
     if (d.status === 'nova' || d.status === 'estimada' || d.status === 'desenhada') this.setStatus(d, 'dev')
     this.persist(d)
     return { ok: true, message: first ? 'O Claude começou a implementar.' : 'Mensagem enviada ao Claude.', runId }
+  }
+
+  /** Atualiza a situação dos PRs abertos (aprovado, pedindo mudança, CI); devolve o que mudou para avisar */
+  async refreshPrStatus(): Promise<string[]> {
+    const news: string[] = []
+    for (const d of this.all().filter((x) => x.prUrl && !x.archived && x.prStatus?.state !== 'MERGED' && x.prStatus?.state !== 'CLOSED')) {
+      const p = this.projectOf(d)
+      if (!p) continue
+      const r = await ghRun(p.path, ['pr', 'view', d.prUrl!, '--json', 'state,isDraft,reviewDecision,statusCheckRollup'], '')
+      if (!r.ok) continue
+      let st: PrStatus | null = null
+      try {
+        st = prStatusOf(JSON.parse(r.out))
+      } catch {
+        st = null
+      }
+      if (!st) continue
+      const cur = this.get(d.id)
+      if (!cur) continue
+      const old = cur.prStatus
+      const label = (s: PrStatus) => `${s.state}|${s.review}|${s.checks}`
+      if (!old || label(old) !== label(st)) {
+        if (st.state === 'MERGED') news.push(`${d.key}: PR mergeado`)
+        else if (st.review === 'APPROVED' && old?.review !== 'APPROVED') news.push(`${d.key}: PR aprovado`)
+        else if (st.review === 'CHANGES_REQUESTED' && old?.review !== 'CHANGES_REQUESTED') news.push(`${d.key}: pediram mudanças no PR`)
+        else if (st.checks === 'fail' && old?.checks !== 'fail') news.push(`${d.key}: os checks do PR falharam`)
+        cur.prStatus = st
+        this.persist(cur)
+      }
+    }
+    return news
   }
 
   /** Integrar o contrato: manda para a implementação varrer o código e ajustar ao contrato atual */

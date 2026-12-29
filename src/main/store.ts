@@ -188,6 +188,7 @@ function normalize(raw: unknown): AppConfig {
       openAtLogin: bool(r.general?.openAtLogin, false),
       trayHintShown: bool(r.general?.trayHintShown, false),
       displaysOffOnAway: bool(r.general?.displaysOffOnAway, false),
+      worklogFollowBranch: bool(r.general?.worklogFollowBranch, false),
       approveAllUntil: typeof r.general?.approveAllUntil === 'number' && r.general.approveAllUntil > Date.now() ? r.general.approveAllUntil : 0,
       lockOnDisplaysOff: bool(r.general?.lockOnDisplaysOff, false),
       miniBounds:

@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { Archive, ArchiveRestore, ArrowDown, ArrowUp, Clock, Columns3, EyeOff, GitBranch, GitPullRequest, Hourglass, Loader2, Pause, Plus, Trash2, X } from 'lucide-react'
 import type { Demand, DemandBusy, DemandStatus, DemandType, Project } from '@shared/types'
 import { Modal } from './ui'
-import { DEMAND_STATUS, newDemand } from './demand/shared'
+import { DEMAND_STATUS, newDemand, PrBadge } from './demand/shared'
 import { cn } from '../lib/utils'
 import { lastActivity } from '@shared/stale'
 import { isOnBranch, reorder, sortDemands, TYPE_LABEL, WAIT_LABEL, type DemandSort } from '@shared/order'
@@ -294,6 +294,7 @@ export function DemandBoard({
                     <div className="mt-1 flex flex-wrap items-center gap-x-2 text-[10px] text-zinc-500">
                       <span className="truncate">{name(d.projectId)}</span>
                       {d.hours ? <span>{d.hours}h</span> : null}
+                      <PrBadge s={d.prStatus} compact />
                       {d.waiting && (
                         <span className="inline-flex items-center gap-0.5 text-sky-300" title={d.waiting.note || WAIT_LABEL[d.waiting.reason]}>
                           <Clock size={9} /> {WAIT_LABEL[d.waiting.reason].replace(/^Aguardando /, '')}

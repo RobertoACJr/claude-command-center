@@ -9,7 +9,7 @@ import { DemandWorkBar } from './Worklog'
 import { Button, Modal, MoreMenu } from './ui'
 import { isOnBranch, WAIT_LABEL } from '@shared/order'
 
-import { AI_LABEL, DEMAND_STATUS, Md, areaCls, days, fmtBytes, inputCls, newDemand, realDays, statusInfo, REVIEW_LABEL, type Tab } from './demand/shared'
+import { AI_LABEL, DEMAND_STATUS, Md, areaCls, days, fmtBytes, inputCls, newDemand, realDays, statusInfo, REVIEW_LABEL, type Tab, PrBadge } from './demand/shared'
 import { AiRow, DemandImages, DoubtsBox, LearnBox, PrBox, PrCommentsBox, QueueCopyBox } from './demand/boxes'
 import { ReviewTab } from './demand/ReviewTab'
 import { ContextTab } from './demand/ContextTab'
@@ -521,6 +521,7 @@ export function DemandModal({
           </span>
         )}
         <StatusChips d={d} goTab={goTab} />
+        <PrBadge s={d.prStatus} />
         {d.hours && <span>· estimativa {d.hours}h ({days(d.hours)})</span>}
         {realDays(d) !== null && (
           <span title="Dias úteis desde que entrou em Em dev (até Feita, ou até hoje)">

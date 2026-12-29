@@ -88,7 +88,7 @@ import {
   Wand2
 } from 'lucide-react'
 import { parseIntent } from '@shared/intent'
-import { WAIT_LABEL } from '@shared/order'
+import { isOnBranch, WAIT_LABEL } from '@shared/order'
 import { installWithCheck, restartWithCheck } from './lib/restart'
 import {
   extractUserVariables,
@@ -154,6 +154,21 @@ export default function App() {
     }
   }, [])
   const [demands, setDemands] = useState<Demand[]>([])
+  // Trocou de branch (terminal, IDE…) para a de uma demanda com outras em dev: oferece focar nela
+  const prevBranches = useRef<Record<string, string | null | undefined>>({})
+  const [focusAsk, setFocusAsk] = useState<{ demand: Demand; others: Demand[] } | null>(null)
+  useEffect(() => {
+    for (const [pid, b] of Object.entries(branches)) {
+      const before = prevBranches.current[pid]
+      prevBranches.current[pid] = b
+      if (before === undefined || b === undefined || before === b) continue
+      const d = demands.find((x) => x.projectId === pid && !x.archived && x.status !== 'feita' && isOnBranch(x, b))
+      if (!d) continue
+      const others = demands.filter((x) => x.id !== d.id && x.projectId === pid && x.status === 'dev' && !x.paused && !x.archived)
+      if (others.length) setFocusAsk({ demand: d, others })
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [branches])
   const [demandsBusy, setDemandsBusy] = useState<DemandBusy[]>([])
   /** Demanda aberta: id de uma existente, ou o rascunho de uma nova */
   const [demandOpen, setDemandOpen] = useState<{ id: string } | { draft: Demand } | null>(null)
@@ -1058,6 +1073,32 @@ export default function App() {
 
       <Dictation enabled={config.ai.dictation?.enabled !== false} />
       <ApproveAllChip until={config.general.approveAllUntil ?? 0} />
+      {focusAsk && (
+        <div className="fixed right-4 bottom-4 z-[70] w-96 space-y-2 rounded-xl border border-violet/50 bg-card p-3 text-xs shadow-2xl" data-testid="focus-ask">
+          <div className="text-zinc-100">
+            Você foi para a branch de <b className="font-mono text-purple">{focusAsk.demand.key}</b>. Focar nela e pausar {focusAsk.others.map((x) => x.key).join(', ')}?
+          </div>
+          <div className="flex justify-end gap-2">
+            <Button size="sm" onClick={() => setFocusAsk(null)}>
+              Agora não
+            </Button>
+            <Button
+              size="sm"
+              variant="primary"
+              onClick={async () => {
+                const f = focusAsk
+                setFocusAsk(null)
+                const at = Date.now()
+                for (const x of f.others) await window.api.saveDemand({ ...x, paused: { at, note: `pausada para focar em ${f.demand.key}` } })
+                if (f.demand.status !== 'dev' || f.demand.paused) await window.api.saveDemand({ ...f.demand, status: 'dev', paused: null })
+                showToast(`Foco em ${f.demand.key}; ${f.others.length} pausada(s).`, true)
+              }}
+            >
+              Focar e pausar
+            </Button>
+          </div>
+        </div>
+      )}
       {scriptDone.length > 0 && (
         <div className="fixed right-4 bottom-4 z-[70] flex w-80 flex-col gap-2" data-testid="script-done">
           {scriptDone.map((x) => (

@@ -26,7 +26,7 @@ import {
   SquareTerminal,
   Trash2
 } from 'lucide-react'
-import type { Demand, DemandAi, DemandBusy, DemandQueueCopy, DemandStatus, GitInfo, OpResult, PrComment, PrDraft, Project, ReviewAi } from '@shared/types'
+import type { Demand, DemandAi, DemandBusy, DemandQueueCopy, DemandStatus, GitInfo, OpResult, PrComment, PrDraft, PrStatus, Project, ReviewAi } from '@shared/types'
 import { looksLikeRule } from '@shared/text'
 import { ShotsView } from '../ShotsView'
 import { cn, uid } from '../../lib/utils'
@@ -424,5 +424,31 @@ export function ClampLines({ text, lines = 2.5, lineHeight = 16, fade = 'rgba(12
         </button>
       )}
     </div>
+  )
+}
+
+/** Situação do PR num selinho: aprovado, pediram mudança, CI falhando/rodando, mergeado */
+export function PrBadge({ s, compact }: { s: PrStatus | null | undefined; compact?: boolean }) {
+  if (!s) return null
+  const [text, cls, tip] =
+    s.state === 'MERGED'
+      ? ['mergeado', 'border-violet/50 text-purple', 'PR mergeado']
+      : s.state === 'CLOSED'
+        ? ['PR fechado', 'border-line text-zinc-500', 'PR fechado sem merge']
+        : s.checks === 'fail'
+          ? ['CI falhou', 'border-rose-400/50 text-rose-300', 'Os checks do PR falharam']
+          : s.review === 'CHANGES_REQUESTED'
+            ? ['pediram mudança', 'border-rose-400/50 text-rose-300', 'Revisão pediu mudanças']
+            : s.review === 'APPROVED'
+              ? ['aprovado', 'border-sky-400/50 text-sky-300', `PR aprovado${s.checks === 'pending' ? ' · CI rodando' : ''}`]
+              : s.draft
+                ? ['PR rascunho', 'border-line text-zinc-400', 'PR em rascunho']
+                : s.checks === 'pending'
+                  ? ['CI rodando', 'border-line text-zinc-400', 'Checks do PR rodando']
+                  : ['PR aberto', 'border-line text-zinc-400', 'Esperando revisão']
+  return (
+    <span title={`${tip} · atualizado ${new Date(s.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`} className={cn('inline-flex shrink-0 items-center gap-0.5 rounded border px-1 text-[10px]', cls)}>
+      <GitPullRequest size={compact ? 9 : 10} /> {text}
+    </span>
   )
 }

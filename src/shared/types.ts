@@ -286,6 +286,8 @@ export interface GeneralPrefs {
   displaysOffOnAway?: boolean
   /** Aprovar tudo (qualquer demanda) até esta hora; 0 = desligado */
   approveAllUntil?: number
+  /** A jornada segue a branch: troca de branch troca a demanda contada, e volta a contar depois de pausar por inatividade */
+  worklogFollowBranch?: boolean
   /** Bloquear a tela antes de desligar os monitores */
   lockOnDisplaysOff?: boolean
   /** Posição e tamanho da janela flutuante */
@@ -1135,6 +1137,8 @@ export interface Demand {
   docs?: DemandDoc[]
   /** Comentários do PR já mandados para o Claude */
   prCommentsDone: string[]
+  /** Situação do PR no GitHub (atualizada a cada 10 min) */
+  prStatus?: PrStatus | null
   timeline: Array<{ at: number; text: string }>
   /** Plano por fases (execução compassada) */
   plan?: DemandPlan | null
@@ -1490,6 +1494,16 @@ export type RunEvent =
   | { runId: string; tab: TabKey; type: 'exit'; code: number | null; signal: string | null; killed: boolean }
   | { runId: string; tab: TabKey; type: 'error'; message: string }
 
+export interface PrStatus {
+  state: 'OPEN' | 'MERGED' | 'CLOSED'
+  draft: boolean
+  /** APPROVED, CHANGES_REQUESTED, REVIEW_REQUIRED ou vazio */
+  review: string
+  /** Checks/CI: ok, fail, pending ou vazio (sem CI) */
+  checks: 'ok' | 'fail' | 'pending' | ''
+  at: number
+}
+
 /** Medições de uma execução do Claude (para achar o que deixa os agentes lentos) */
 export interface RunPerf {
   /** Do início do processo até o Claude estar pronto (carregar MCPs, plugins, sessão) */
@@ -1736,6 +1750,8 @@ export interface CommandCenterApi {
   perfClear(): Promise<void>
   /** Aprovar tudo em qualquer demanda por N minutos (0 = desligar) */
   approveAllFor(minutes: number): Promise<void>
+  /** Atualiza agora a situação dos PRs (aprovado, mudanças, CI) */
+  refreshPrStatus(): Promise<void>
   /** Últimas linhas de uma execução (até 300) */
   runTail(runId: string): Promise<Array<{ kind: string; text: string }>>
   /** O que está rodando agora */

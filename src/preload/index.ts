@@ -173,6 +173,7 @@ const api: CommandCenterApi = {
   transcribe: (wav) => ipcRenderer.invoke('dictation:transcribe', wav),
   perfSummary: () => ipcRenderer.invoke('perf:summary'),
   approveAllFor: (minutes) => ipcRenderer.invoke('approval:allFor', minutes),
+  refreshPrStatus: () => ipcRenderer.invoke('demands:refreshPr'),
   perfClear: () => ipcRenderer.invoke('perf:clear'),
   miniClose: () => ipcRenderer.invoke('mini:close'),
   runTail: (runId) => ipcRenderer.invoke('run:tail', runId),

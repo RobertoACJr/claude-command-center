@@ -4,6 +4,7 @@ import { CheckCircle2, ClipboardList, ClipboardPaste, Copy, Download, ExternalLi
 import type { Demand, DemandAi, DemandBusy, DemandQueueCopy, DemandStatus, GitInfo, OpResult, PrComment, PrDraft, Project, ReviewAi } from '@shared/types'
 import { looksLikeRule } from '@shared/text'
 import { ShotsView } from '../ShotsView'
+import { contractChanges } from '@shared/contract'
 import { DocViewer } from './DocViewer'
 import { cn, uid } from '../../lib/utils'
 import { onlyEnabled, useAis } from '../../lib/ais'
@@ -333,7 +334,23 @@ export function PrBox({ d, onResult }: { d: Demand; onResult: (r: OpResult) => v
     }
   }
   const [sending, setSending] = useState(false)
+  const [checks, setChecks] = useState<Array<{ ok: boolean; text: string }>>([])
   const start = async () => {
+    // Antes do PR: o que ainda falta (não bloqueia, só avisa)
+    const g = await window.api.gitInfo(d.projectId).catch(() => null)
+    const openF = (d.findings ?? []).filter((f) => f.status === 'aberto' || f.status === 'conferir').length
+    const left = (d.testChecklist ?? []).filter((x) => !x.done).length
+    const pend = (d.plan?.phases ?? []).filter((x) => x.status !== 'feita').length
+    const ch = d.contract?.endpoints.length ? contractChanges(d.contractIntegrated?.contract, d.contract) : null
+    const contractOff = !!ch && (!d.contractIntegrated || ch.added.length + ch.changed.length + ch.removed.length > 0)
+    setChecks([
+      { ok: !g?.changed, text: g?.changed ? `${g.changed} arquivo(s) sem commit (não vão no PR)` : 'Tudo commitado' },
+      { ok: !openF, text: openF ? `${openF} ajuste(s) em aberto na aba Testar` : 'Sem ajustes em aberto' },
+      ...(d.testChecklist?.length ? [{ ok: !left, text: left ? `${left} item(ns) do "como testar" sem marcar` : 'Checklist de teste completo' }] : []),
+      ...(d.plan?.phases.length ? [{ ok: !pend, text: pend ? `${pend} fase(s) do plano ainda não feitas` : 'Plano por fases concluído' }] : []),
+      ...(ch ? [{ ok: !contractOff, text: contractOff ? 'O contrato mudou e ainda não foi integrado no código' : 'Contrato integrado' }] : []),
+      ...(d.lastTest ? [{ ok: !!d.lastTest.ok, text: d.lastTest.ok ? 'Últimos testes passaram' : 'Os últimos testes falharam' }] : [])
+    ])
     const p = await window.api.demandPrDraft(d.id)
     setDraft(p)
     setTitle(p?.title ?? d.key)
@@ -359,6 +376,15 @@ export function PrBox({ d, onResult }: { d: Demand; onResult: (r: OpResult) => v
       </div>
       {open && (
         <>
+          {checks.length > 0 && (
+            <ul className="space-y-0.5 rounded-lg border border-line bg-card px-2.5 py-2 text-[11px]" data-testid="pr-checklist">
+              {checks.map((c) => (
+                <li key={c.text} className={cn('flex items-center gap-1.5', c.ok ? 'text-zinc-500' : 'text-zinc-100')}>
+                  <span className={c.ok ? 'text-sky-300' : 'text-rose-300'}>{c.ok ? '✓' : '!'}</span> {c.text}
+                </li>
+              ))}
+            </ul>
+          )}
           <input className={inputCls + ' w-full'} value={title} onChange={(e) => setTitle(e.target.value)} />
           <textarea rows={10} className={areaCls + ' font-mono'} value={body} onChange={(e) => setBody(e.target.value)} />
           <div className="flex flex-wrap items-center justify-between gap-2">
