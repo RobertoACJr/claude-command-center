@@ -3,6 +3,7 @@ import { Bandage, Archive, ArchiveRestore, ArrowDownToLine, ArrowUpFromLine, Cir
 import type { DiffFile, GitInfo, GitLogEntry, LocalPatch, OpResult, Project } from '@shared/types'
 import { Button } from '../ui'
 import { cn } from '../../lib/utils'
+import { PrBox, PrCommentsBox } from './boxes'
 import type { DemandTabProps } from './tabProps'
 
 /**
@@ -86,6 +87,10 @@ export function GitTab(props: DemandTabProps & { onShowDiff?: (projectId: string
           </div>
         </div>
       )}
+
+      {/* Pull request da demanda (o mesmo da aba Fazer): push da branch + PR pelo gh, só depois de você confirmar */}
+      <PrBox d={d} onResult={setResult} />
+      {d.prUrl && <PrCommentsBox d={d} working={working} onResult={setResult} />}
 
       {all.map((p) => (
         <ProjectGit

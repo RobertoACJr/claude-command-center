@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Unlock, Archive, ArchiveRestore, Clock, Eye, EyeOff, CheckCircle2, ClipboardList, Copy, Download, ExternalLink, GitBranch, GitMerge, GitPullRequest, Lightbulb, ListTodo, Loader2, MessageSquare, MessageSquarePlus, Pause, PenLine, PictureInPicture2, Play, RotateCcw, Search, Send, Square, SquareTerminal, Trash2, Upload, LayoutDashboard, FileText, Braces, Hammer, FlaskConical, Monitor, History } from 'lucide-react'
+import { Crosshair, Unlock, Archive, ArchiveRestore, Clock, Eye, EyeOff, CheckCircle2, ClipboardList, Copy, Download, ExternalLink, GitBranch, GitMerge, GitPullRequest, Lightbulb, ListTodo, Loader2, MessageSquare, MessageSquarePlus, Pause, PenLine, PictureInPicture2, Play, RotateCcw, Search, Send, Square, SquareTerminal, Trash2, Upload, LayoutDashboard, FileText, Braces, Hammer, FlaskConical, Monitor, History } from 'lucide-react'
 import type { DemandWaitReason, Demand, DemandAi, DemandBusy, DemandPriority, DemandQueueCopy, DemandStatus, GitInfo, OpResult, PrComment, PrDraft, Project, ReviewAi } from '@shared/types'
 import { looksLikeRule } from '@shared/text'
 import { ShotsView } from './ShotsView'
@@ -7,7 +7,7 @@ import { cn, uid } from '../lib/utils'
 import { onlyEnabled, useAis } from '../lib/ais'
 import { DemandWorkBar } from './Worklog'
 import { Button, Modal, MoreMenu } from './ui'
-import { WAIT_LABEL } from '@shared/order'
+import { isOnBranch, WAIT_LABEL } from '@shared/order'
 
 import { AI_LABEL, DEMAND_STATUS, Md, areaCls, days, fmtBytes, inputCls, newDemand, realDays, statusInfo, REVIEW_LABEL, type Tab } from './demand/shared'
 import { AiRow, DemandImages, DoubtsBox, LearnBox, PrBox, PrCommentsBox, QueueCopyBox } from './demand/boxes'
@@ -46,8 +46,11 @@ export function DemandModal({
   git,
   onGitChanged,
   onQueue,
-  siblings = []
+  siblings = [],
+  devOthers = []
 }: {
+  /** Outras demandas em dev (não pausadas) do mesmo projeto: "focar nesta" pausa elas */
+  devOthers?: Demand[]
   /** Demandas do mesmo card em outros projetos (front e back) */
   siblings?: Demand[]
   onQueue: (d: Demand) => void
@@ -395,6 +398,19 @@ export function DemandModal({
                 ...(d.waiting ? [{ label: 'Não está mais esperando', icon: <Play size={12} />, onClick: () => change({ waiting: null }) }] : []),
                 'sep' as const,
                 {
+                  label: devOthers.length ? `Focar nesta (vai para a branch e pausa ${devOthers.length} outra(s) em dev)` : 'Focar nesta (vai para a branch dela)',
+                  icon: <Crosshair size={12} />,
+                  hint: devOthers.length ? `Pausa: ${devOthers.map((x) => x.key).join(', ')}` : undefined,
+                  testId: 'demand-focus',
+                  onClick: async () => {
+                    if (devOthers.length && !confirm(`Focar em ${d.key}: ir para a branch dela e pausar ${devOthers.map((x) => x.key).join(', ')}?`)) return
+                    if (!isOnBranch(d, currentBranch)) await goBranch({})
+                    const at = Date.now()
+                    for (const x of devOthers) await window.api.saveDemand({ ...x, paused: { at, note: `pausada para focar em ${d.key}` } })
+                    if (d.status !== 'dev' || d.paused) change({ status: 'dev', paused: null })
+                  }
+                },
+                {
                   label: d.autoApprove ? 'Voltar a pedir aprovação' : 'Aprovar tudo nesta demanda',
                   icon: <Unlock size={12} />,
                   hint: 'Implementação, fases e fila desta demanda não pedem mais permissão (push, apagar e reset continuam pedindo)',
@@ -499,6 +515,11 @@ export function DemandModal({
       )}
       <div className="flex flex-wrap items-center gap-2 text-[11px] text-zinc-500">
         <span>Projeto: {project?.name ?? '?'}</span>
+        {isOnBranch(d, currentBranch) && (
+          <span className="inline-flex items-center gap-1 rounded-md bg-violet/25 px-1.5 py-px text-white" title="É a branch atual do projeto">
+            <GitBranch size={10} /> em foco
+          </span>
+        )}
         <StatusChips d={d} goTab={goTab} />
         {d.hours && <span>· estimativa {d.hours}h ({days(d.hours)})</span>}
         {realDays(d) !== null && (

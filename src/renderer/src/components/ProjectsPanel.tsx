@@ -1,5 +1,5 @@
 import { Activity, AlertTriangle, AppWindow, Boxes, Braces, Camera, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, Code2, Copy, ExternalLink, FlaskConical, FolderGit2, GitBranch, History, Link2, Loader2, Pencil, Play, Plus, Radio, RefreshCw, RotateCcw, RotateCw, ScrollText, Smartphone, Square, SquareTerminal, Trash2, X, ArrowUp, ArrowDown, Pause, PictureInPicture2, Minimize2 } from 'lucide-react'
-import { sortDemands } from '@shared/order'
+import { sortDemands, focusFirst, isOnBranch } from '@shared/order'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { AccountProfile, Demand, DemandBusy, JiraSuggestion, GitInfo, OpResult, Project, ProjectRunState, RemoteSession, Script, WorkProfile } from '@shared/types'
 import { EnvModal, LogModal, PortOwnerChip, ProfilesMenu, SyncLinkedMenu } from './ProjectTools'
@@ -448,7 +448,8 @@ function ProjectCard({
   const [showDone, setShowDone] = useState(false)
   const [syncingJira, setSyncingJira] = useState(false)
   // Mesma ordem do quadro: alta primeiro, pausadas no fim
-  const openDemands = sortDemands(demands.filter((d) => d.status !== 'feita'))
+  // A da branch atual (em foco) vem primeiro
+  const openDemands = focusFirst(sortDemands(demands.filter((d) => d.status !== 'feita')), branch)
   const doneCount = demands.length - openDemands.length
   /** Clique em andamento: mostra "Iniciando…/Parando…" até o estado mudar de verdade */
   const [busy, setBusy] = useState<null | 'start' | 'stop' | 'restart' | 'remote'>(null)
@@ -790,16 +791,20 @@ function ProjectCard({
           {!showDemands && (
             <div className="ml-2 mr-auto flex min-w-0 flex-wrap items-center gap-1" data-testid="demand-chips">
               {openDemands
-                .filter((d) => d.status === 'dev' || demandsBusy.some((x) => x.demandId === d.id) || d.chatPending)
+                .filter((d) => isOnBranch(d, branch) || d.status === 'dev' || demandsBusy.some((x) => x.demandId === d.id) || d.chatPending)
                 .slice(0, 6)
                 .map((d) => (
                   <button
                     key={d.id}
                     type="button"
                     onClick={() => onOpenDemand(d)}
-                    title={`${d.key} · ${d.title || d.jira?.summary || ''}`}
-                    className="flex cursor-pointer items-center gap-1 rounded-md border border-line bg-bg/60 px-1.5 py-px font-mono text-[10px] text-purple hover:border-violet/50"
+                    title={`${d.key} · ${d.title || d.jira?.summary || ''}${isOnBranch(d, branch) ? ' · em foco (branch atual)' : ''}`}
+                    className={cn(
+                      'flex cursor-pointer items-center gap-1 rounded-md border px-1.5 py-px font-mono text-[10px] text-purple hover:border-violet/50',
+                      isOnBranch(d, branch) ? 'border-violet/60 bg-violet/15 text-white' : 'border-line bg-bg/60'
+                    )}
                   >
+                    {isOnBranch(d, branch) && <GitBranch size={9} />}
                     {(demandsBusy.some((x) => x.demandId === d.id) || d.chatPending) && <Loader2 size={9} className="animate-spin" />}
                     {d.key}
                   </button>
@@ -865,18 +870,29 @@ function ProjectCard({
             {(showDone ? demands : openDemands).map((d) => {
               const st = statusInfo(d.status)
               const b = demandsBusy.find((x) => x.demandId === d.id)
+              const focus = isOnBranch(d, branch)
               return (
                 <button
                   key={d.id}
                   type="button"
                   data-testid="demand-row"
+                  data-focus={focus ? '1' : undefined}
                   onClick={() => onOpenDemand(d)}
-                  className="flex w-full min-w-0 cursor-pointer items-center gap-2 rounded-lg border border-line bg-bg/60 px-2.5 py-1.5 text-left hover:border-violet/50"
+                  title={focus ? 'Em foco: é a branch atual do projeto' : undefined}
+                  className={cn(
+                    'flex w-full min-w-0 cursor-pointer items-center gap-2 rounded-lg border px-2.5 py-1.5 text-left hover:border-violet/50',
+                    focus ? 'col-span-full border-violet/60 border-l-[3px] border-l-violet bg-violet/10' : 'border-line bg-bg/60'
+                  )}
                 >
+                  {focus && (
+                    <span className="flex shrink-0 items-center gap-0.5 rounded bg-violet/25 px-1 text-[10px] font-medium text-white">
+                      <GitBranch size={10} /> em foco
+                    </span>
+                  )}
                   <span className="shrink-0 font-mono text-[11px] text-purple">{d.key}</span>
                   {d.priority === 'alta' && <ArrowUp size={11} className="shrink-0 text-violet-200" aria-label="Prioridade alta" />}
                   {d.priority === 'baixa' && <ArrowDown size={11} className="shrink-0 text-zinc-500" aria-label="Deixar para depois" />}
-                  <span className={cn('min-w-0 flex-1 truncate text-xs', d.paused ? 'text-zinc-500' : 'text-zinc-300')}>{d.title || d.jira?.summary || ''}</span>
+                  <span className={cn('min-w-0 flex-1 truncate text-xs', d.paused ? 'text-zinc-500' : focus ? 'text-white' : 'text-zinc-300')}>{d.title || d.jira?.summary || ''}</span>
                   {d.paused && (
                     <span className="flex shrink-0 items-center gap-0.5 text-[10px] text-amber-200/80" title={d.paused.note || 'Pausada'}>
                       <Pause size={10} /> pausada

@@ -75,3 +75,16 @@ export const WAIT_LABEL: Record<DemandWaitReason, string> = {
 
 /** Demanda ativa: nem arquivada (some de tudo) */
 export const isActive = (d: Pick<Demand, 'archived'>): boolean => !d.archived
+
+/** A demanda "em foco" do projeto: a da branch atual (a branch tem o número do card) */
+export function isOnBranch(d: Pick<Demand, 'key'>, branch: string | null | undefined): boolean {
+  if (!branch || !d.key) return false
+  const k = d.key.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  return new RegExp(`(^|[/_-])${k}($|[/_.-])`, 'i').test(branch)
+}
+
+/** Em foco primeiro, mantendo o resto na ordem que já estava */
+export function focusFirst<T extends Pick<Demand, 'key'>>(list: T[], branch: string | null | undefined): T[] {
+  const i = list.findIndex((d) => isOnBranch(d, branch))
+  return i <= 0 ? list : [list[i], ...list.slice(0, i), ...list.slice(i + 1)]
+}

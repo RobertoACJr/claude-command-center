@@ -1112,6 +1112,7 @@ export default function App() {
             isNew={!!demandOpen && 'draft' in demandOpen}
             busy={current ? demandsBusy.find((b) => b.demandId === current.id) : undefined}
             siblings={current ? demands.filter((x) => x.id !== current.id && !x.archived && x.key.toUpperCase() === current.key.toUpperCase()) : []}
+            devOthers={current ? demands.filter((x) => x.id !== current.id && x.projectId === current.projectId && x.status === 'dev' && !x.paused && !x.archived) : []}
             projects={config.projects}
             currentBranch={current ? branches[current.projectId] : undefined}
             git={current ? gitInfos[current.projectId] : undefined}
@@ -1178,6 +1179,7 @@ export default function App() {
         demands={demands}
         busy={demandsBusy}
         queued={queueState.tasks.filter((t) => t.status === 'pendente' && t.demandId).map((t) => t.demandId!)}
+        branches={branches}
         projects={config.projects}
         staleDays={config.general.staleDays}
         onOpen={(id) => setDemandOpen({ id })}

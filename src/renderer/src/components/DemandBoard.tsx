@@ -1,11 +1,11 @@
 import { useMemo, useState } from 'react'
-import { Archive, ArchiveRestore, ArrowDown, ArrowUp, Clock, Columns3, EyeOff, GitPullRequest, Hourglass, Loader2, Pause, Plus, Trash2, X } from 'lucide-react'
+import { Archive, ArchiveRestore, ArrowDown, ArrowUp, Clock, Columns3, EyeOff, GitBranch, GitPullRequest, Hourglass, Loader2, Pause, Plus, Trash2, X } from 'lucide-react'
 import type { Demand, DemandBusy, DemandStatus, DemandType, Project } from '@shared/types'
 import { Modal } from './ui'
 import { DEMAND_STATUS, newDemand } from './demand/shared'
 import { cn } from '../lib/utils'
 import { lastActivity } from '@shared/stale'
-import { reorder, sortDemands, TYPE_LABEL, WAIT_LABEL, type DemandSort } from '@shared/order'
+import { isOnBranch, reorder, sortDemands, TYPE_LABEL, WAIT_LABEL, type DemandSort } from '@shared/order'
 import { useJiraSuggestions } from './ProjectsPanel'
 
 export { TYPE_LABEL }
@@ -19,6 +19,7 @@ export function DemandBoard({
   demands,
   busy,
   queued = [],
+  branches = {},
   projects,
   staleDays,
   onOpen,
@@ -30,6 +31,8 @@ export function DemandBoard({
   busy: DemandBusy[]
   /** Demandas com tarefa esperando na fila do app */
   queued?: string[]
+  /** Branch atual de cada projeto: a demanda dela fica em destaque (em foco) */
+  branches?: Record<string, string | null | undefined>
   projects: Project[]
   staleDays: number
   onOpen: (id: string) => void
@@ -267,11 +270,18 @@ export function DemandBoard({
                       'cursor-pointer rounded-lg border border-line bg-card p-2 text-left transition-colors hover:border-violet/50',
                       dragging === d.id && 'opacity-40',
                       d.paused && 'opacity-55',
-                      overCard === d.id && 'border-t-2 border-t-violet'
+                      overCard === d.id && 'border-t-2 border-t-violet',
+                      isOnBranch(d, branches[d.projectId]) && 'border-violet/70 border-l-[3px] border-l-violet bg-violet/10'
                     )}
+                    title={isOnBranch(d, branches[d.projectId]) ? 'Em foco: é a branch atual do projeto' : undefined}
                   >
                     <div className="flex items-center gap-1.5">
                       <span className="truncate font-mono text-[11px] text-purple">{d.key}</span>
+                      {isOnBranch(d, branches[d.projectId]) && (
+                        <span className="flex shrink-0 items-center gap-0.5 rounded bg-violet/25 px-1 text-[9px] font-medium text-white">
+                          <GitBranch size={9} /> em foco
+                        </span>
+                      )}
                       {d.priority === 'alta' && <ArrowUp size={11} className="shrink-0 text-violet-200" aria-label="Prioridade alta" />}
                       {d.priority === 'baixa' && <ArrowDown size={11} className="shrink-0 text-zinc-500" aria-label="Deixar para depois" />}
                       {d.paused && <Pause size={10} className="shrink-0 text-amber-200" aria-label="Pausada" />}
