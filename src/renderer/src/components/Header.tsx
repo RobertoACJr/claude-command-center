@@ -55,15 +55,15 @@ export function Header({
   return (
     <header className="helix-line relative flex h-16 shrink-0 items-center justify-between border-b border-line bg-bg/80 px-5">
       {/* Mouse em cima do logo ou do nome: a hélice gira e um brilho passa pelo nome */}
-      <div className="group flex cursor-default items-center gap-3" onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}>
+      <div className="group flex shrink-0 cursor-default items-center gap-3 pr-4 whitespace-nowrap" onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}>
         <HelixLogo size={36} tone={!on ? 'away' : nearby ? 'perto' : 'online'} watch={vigia} spin={busy} hover={hover} />
         <div className="leading-tight">
           <div className="helix-name text-[15px] font-semibold tracking-tight">Hélice</div>
-          <div className={cn('text-[11px]', vigia && on ? 'text-[#f2b53a]' : 'text-zinc-500')}>{vigia && on ? 'vigia de plantão' : 'central de comando'}</div>
+          <div className={cn('hidden text-[11px] xl:block', vigia && on ? 'text-[#f2b53a]' : 'text-zinc-500')}>{vigia && on ? 'vigia de plantão' : 'central de comando'}</div>
         </div>
       </div>
 
-      <div className="flex items-center gap-4">
+      <div className="flex items-center gap-2 2xl:gap-4">
         <button
           type="button"
           data-testid="palette-button"
@@ -148,11 +148,11 @@ export function Header({
         </button>
 
         {/* Online · Por perto · Ausente */}
-        <div role="radiogroup" aria-label="Presença" className="relative flex h-9 w-[204px] items-center xl:w-[300px] rounded-lg border border-violet/60 bg-violet/10 p-[3px] transition-all glow-violet" data-testid="presence-switch">
+        <div role="radiogroup" aria-label="Presença" className="relative flex h-9 w-[204px] items-center 2xl:w-[300px] rounded-lg border border-violet/60 bg-violet/10 p-[3px] transition-all glow-violet" data-testid="presence-switch">
           <span
             className={cn(
-              'absolute top-[3px] h-[28px] w-[66px] rounded-md bg-gradient-to-b from-purple to-violet transition-all duration-300 xl:w-[98px]',
-              mode === 'online' ? 'left-[3px]' : mode === 'perto' ? 'left-[69px] xl:left-[101px]' : 'left-[135px] xl:left-[199px]'
+              'absolute top-[3px] h-[28px] w-[66px] rounded-md bg-gradient-to-b from-purple to-violet transition-all duration-300 2xl:w-[98px]',
+              mode === 'online' ? 'left-[3px]' : mode === 'perto' ? 'left-[69px] 2xl:left-[101px]' : 'left-[135px] 2xl:left-[199px]'
             )}
           />
           {(
@@ -170,12 +170,12 @@ export function Header({
               title={tip}
               data-testid={`presence-${id}`}
               onClick={go}
-              className={cn('relative z-10 flex w-[66px] cursor-pointer items-center justify-center gap-1 text-[11px] font-semibold whitespace-nowrap xl:w-[98px] xl:gap-1.5 xl:text-xs', mode === id ? 'text-white' : 'text-zinc-500 hover:text-zinc-300')}
+              className={cn('relative z-10 flex w-[66px] cursor-pointer items-center justify-center gap-1 text-[11px] font-semibold whitespace-nowrap 2xl:w-[98px] 2xl:gap-1.5 2xl:text-xs', mode === id ? 'text-white' : 'text-zinc-500 hover:text-zinc-300')}
             >
               {id === 'perto' ? (
-                <BellRing size={12} className={cn('hidden xl:block', mode === id && 'animate-[wiggle_1.8s_ease-in-out_infinite]')} />
+                <BellRing size={12} className={cn('hidden 2xl:block', mode === id && 'animate-[wiggle_1.8s_ease-in-out_infinite]')} />
               ) : (
-                <span className={cn('hidden h-2 w-2 rounded-full xl:block', mode === id ? (id === 'ausente' ? 'animate-pulse bg-white' : 'bg-white') : 'bg-zinc-600')} />
+                <span className={cn('hidden h-2 w-2 rounded-full 2xl:block', mode === id ? (id === 'ausente' ? 'animate-pulse bg-white' : 'bg-white') : 'bg-zinc-600')} />
               )}
               {label}
             </button>
@@ -229,7 +229,7 @@ function WatcherPill({ state, enabled, onClick }: { state: WatcherState; enabled
       onClick={onClick}
       title={title}
       className={cn(
-        'inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border px-3 text-xs font-medium transition-colors hover:brightness-125',
+        'inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border px-3 text-xs font-medium whitespace-nowrap transition-colors hover:brightness-125',
         look.cls
       )}
     >

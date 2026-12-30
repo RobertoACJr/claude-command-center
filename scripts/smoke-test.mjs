@@ -390,6 +390,12 @@ try {
   else console.log('✓ Demanda criada, analisada em modo só leitura, com sugestão de 6h')
   let shotDemand2 = null
   const shotDemand = await cdp('Page.captureScreenshot', { format: 'jpeg', quality: 55 })
+  // Contrato: a caixa de contexto para a IA aceita texto
+  await clickSel('[data-testid="demand-tab-contrato"]')
+  await sleep(400)
+  if (!(await setVal('[data-testid="contract-note"]', 'O back devolve valor_total'))) fail('Contrato sem a caixa de contexto para a IA')
+  await sleep(500)
+  const shotContract = await cdp('Page.captureScreenshot', { format: 'jpeg', quality: 55 })
   await evaluate(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))`)
   await sleep(500)
   const row = await evaluate(`[...document.querySelectorAll('[data-testid="demand-row"]')].map(r => r.textContent).join(' | ')`)
@@ -508,7 +514,7 @@ try {
 
   // Print da tela (vai no log, entre marcadores, para poder ser visto sem baixar artefatos)
   const shotOnline = await cdp('Page.captureScreenshot', { format: 'jpeg', quality: 55 })
-  for (const [name, s] of [['online', shotOnline], ['ausente', shot], ['demanda', shotDemand], ['telas', shotDemand2]]) {
+  for (const [name, s] of [['online', shotOnline], ['ausente', shot], ['demanda', shotDemand], ['telas', shotDemand2], ['contrato', shotContract]]) {
     const b64 = s?.result?.data ?? ''
     writeFileSync(`smoke-${name}.jpg`, Buffer.from(b64, 'base64'))
     console.log(`::group::screenshot-${name}`)
