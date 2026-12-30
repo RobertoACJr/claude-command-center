@@ -43,6 +43,7 @@ import { Button, ConfirmModal } from './components/ui'
 import { Dictation } from './components/Dictation'
 import { NearbyMode } from './components/Nearby'
 import { HelixLogo } from './components/HelixLogo'
+import { AskTextHost } from './components/AskText'
 import { ApprovalModal } from './components/ApprovalModal'
 import { HistoryModal } from './components/HistoryModal'
 import { CommandPalette, type PaletteItem } from './components/CommandPalette'
@@ -1090,6 +1091,7 @@ export default function App() {
         cwdLabel={shortPath(consoleCwd, 60)}
       />
 
+      <AskTextHost />
       <Dictation enabled={config.ai.dictation?.enabled !== false} />
       <ApproveAllChip until={config.general.approveAllUntil ?? 0} />
       {focusAsk && (

@@ -7,6 +7,7 @@ import { cn, uid } from '../lib/utils'
 import { onlyEnabled, useAis } from '../lib/ais'
 import { DemandWorkBar } from './Worklog'
 import { Button, Modal, MoreMenu } from './ui'
+import { askText } from './AskText'
 import { isOnBranch, WAIT_LABEL } from '@shared/order'
 import { pendingQuestions } from '@shared/questions'
 
@@ -376,10 +377,18 @@ export function DemandModal({
               title={d.paused ? 'Retomar: volta para a lista normal' : 'Pausar: não está sendo feita agora (vai para o fim das listas, sem aviso de parada; pausa o plano por fases)'}
               onClick={async () => {
                 if (d.paused) return change({ paused: null })
-                const note = window.prompt('Pausar a demanda. Motivo (opcional):', '')
-                if (note === null) return
-                change({ paused: { at: Date.now(), note: note.trim() || undefined } })
+                const r = await askText({
+                  title: `Pausar ${d.key}`,
+                  placeholder: 'Motivo (opcional)',
+                  confirmLabel: 'Pausar',
+                  check: working ? { label: 'Parar também o que o Claude está fazendo agora', initial: true } : undefined
+                })
+                if (!r) return
+                change({ paused: { at: Date.now(), note: r.text || undefined } })
                 if (d.plan?.running) await window.api.planPause(d.id)
+                if (r.checked) await window.api.demandStop(d.id)
+                // A jornada não segue contando numa demanda pausada
+                if ((await window.api.worklogState()).active?.demandId === d.id) await window.api.worklogStop()
               }}
               className={cn(
                 'flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border px-3 text-xs',
@@ -397,11 +406,11 @@ export function DemandModal({
                   label: d.waiting?.reason === r ? `${WAIT_LABEL[r]} ✓` : WAIT_LABEL[r],
                   icon: <Clock size={12} />,
                   testId: `demand-wait-${r}`,
-                  onClick: () => {
+                  onClick: async () => {
                     if (d.waiting?.reason === r) return change({ waiting: null })
-                    const note = window.prompt(`${WAIT_LABEL[r]}. Detalhe (opcional, ex: quem ou o quê):`, d.waiting?.note ?? '')
-                    if (note === null) return
-                    change({ waiting: { reason: r, at: Date.now(), note: note.trim() || undefined } })
+                    const a = await askText({ title: WAIT_LABEL[r], placeholder: 'Detalhe (opcional, ex: quem ou o quê)', initial: d.waiting?.note })
+                    if (!a) return
+                    change({ waiting: { reason: r, at: Date.now(), note: a.text || undefined } })
                   }
                 })),
                 ...(d.waiting ? [{ label: 'Não está mais esperando', icon: <Play size={12} />, onClick: () => change({ waiting: null }) }] : []),

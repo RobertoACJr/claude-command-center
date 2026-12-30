@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react'
-import { LOGO_RINGS, LOGO_TILE } from './logoLayers'
+import { LOGO_CORE_OFF, LOGO_CORE_ON, LOGO_RINGS, LOGO_TILE } from './logoLayers'
 
 /**
- * Logo da Hélice: três hélices cheias entrelaçadas (azul, roxa, lavanda), a mesma arte do ícone.
+ * Logo da Hélice: três hélices entrelaçadas (azul, roxa, lavanda) em volta do >_, a mesma arte do ícone.
+ * Vigia ligada: o >_ vira brasa (âmbar) e ilumina as hélices por dentro.
  * Cada modo acende a sua cor: Online = as três; Ausente = a azul; Por perto = a lavanda.
- * Trabalhando (fila, Vigia, demanda): só as hélices giram; o fundo fica parado.
+ * Trabalhando (fila, Vigia, demanda): só as hélices giram; o fundo e o >_ ficam parados.
  * Ao parar, a volta em andamento termina: elas param exatamente onde começaram (sem pulo).
  */
 export type HelixTone = 'online' | 'away' | 'perto'
@@ -17,9 +18,9 @@ export function HelixLogo({
   watch = false,
   bare = false
 }: {
-  /** Só as hélices, sem o quadrado escuro */
+  /** Só as hélices, sem o círculo escuro */
   bare?: boolean
-  /** Vigia ligada: selo âmbar no canto */
+  /** Vigia ligada: o >_ acende em âmbar */
   watch?: boolean
   size?: number
   tone?: HelixTone
@@ -61,15 +62,9 @@ export function HelixLogo({
           else if (fast && spin) setFast(false)
         }}
       />
-      {/* Vigia ligada: selo âmbar com um olhinho no canto */}
-      {watch && (
-        <svg viewBox="0 0 100 100" className="pointer-events-none absolute" style={{ width: size * 0.44, height: size * 0.44, right: -size * 0.04, bottom: -size * 0.04 }} aria-hidden="true">
-          <circle cx="50" cy="50" r="48" fill="#1a1928" />
-          <circle cx="50" cy="50" r="40" fill="#f2b53a" />
-          <ellipse cx="50" cy="50" rx="25" ry="15" fill="#1a1928" />
-          <circle cx="50" cy="50" r="10" fill="#f2b53a" />
-        </svg>
-      )}
+      {/* O centro fica parado: >_ lavanda; com a Vigia ligada ele acende em âmbar e ilumina as hélices */}
+      <img src={LOGO_CORE_OFF} alt="" draggable={false} className={layer} />
+      <img src={LOGO_CORE_ON} alt="" draggable={false} className={layer + ' transition-opacity duration-700' + (watch ? '' : ' opacity-0')} />
     </span>
   )
 }
