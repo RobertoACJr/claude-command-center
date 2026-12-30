@@ -53,7 +53,7 @@ export function Header({
   const [hover, setHover] = useState(false)
   const vigia = watcherEnabled && (watcher.phase === 'idle' || watcher.phase === 'checking')
   return (
-    <header className="flex h-16 shrink-0 items-center justify-between border-b border-line bg-bg/80 px-5">
+    <header className="helix-line relative flex h-16 shrink-0 items-center justify-between border-b border-line bg-bg/80 px-5">
       {/* Mouse em cima do logo ou do nome: a hélice gira e um brilho passa pelo nome */}
       <div className="group flex cursor-default items-center gap-3" onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}>
         <HelixLogo size={36} tone={!on ? 'away' : nearby ? 'perto' : 'online'} watch={vigia} spin={busy} hover={hover} />

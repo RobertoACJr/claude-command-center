@@ -42,6 +42,7 @@ import {
 import { Button, ConfirmModal } from './components/ui'
 import { Dictation } from './components/Dictation'
 import { NearbyMode } from './components/Nearby'
+import { HelixLogo } from './components/HelixLogo'
 import { ApprovalModal } from './components/ApprovalModal'
 import { HistoryModal } from './components/HistoryModal'
 import { CommandPalette, type PaletteItem } from './components/CommandPalette'
@@ -741,7 +742,12 @@ export default function App() {
   const toggleExpand = () => config && save(window.api.saveUi({ consoleExpanded: !config.ui.consoleExpanded }))
 
   if (!config) {
-    return <div className="flex h-full items-center justify-center text-sm text-zinc-600">Carregando…</div>
+    return (
+      <div className="flex h-full flex-col items-center justify-center gap-4 text-sm text-zinc-600">
+        <HelixLogo size={96} spin bare />
+        Carregando…
+      </div>
+    )
   }
 
   const away = config.status === 'off'

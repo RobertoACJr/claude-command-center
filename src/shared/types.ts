@@ -1128,6 +1128,8 @@ export interface Demand {
   share?: { gistId: string; url: string; auto: boolean; at: number } | null
   /** Contrato de API (front ⇄ back); igual em todas as demandas do mesmo card */
   contract?: ApiContract | null
+  /** O que você escreveu para a IA levar em conta ao montar/ajustar o contrato */
+  contractContext?: string
   /** Último contrato integrado no código desta demanda (para dizer o que mudou desde então) */
   contractIntegrated?: { at: number; contract: ApiContract } | null
   /** Último resultado do botão Rodar testes */
@@ -1282,6 +1284,15 @@ export interface ApiEndpoint {
   backNote: string
   /** Combinado com quem faz o back */
   agreed: boolean
+}
+
+export interface ContractOpts {
+  /** Contexto escrito por você: vale mais que o que a IA deduzir */
+  note?: string
+  /** Prints (Swagger, conversa com o back, tela…) */
+  images?: string[]
+  /** Ajusta o contrato atual em vez de montar outro do zero */
+  adjust?: boolean
 }
 
 export interface ApiContract {
@@ -1812,7 +1823,7 @@ export interface CommandCenterApi {
   demandRelated(demandId: string): Promise<RelatedBranch[]>
   /** A IA monta (ou refaz) o contrato de API, conferindo o back relacionado */
   /** `received`: contrato que mandaram (.md/.json/.yaml) — a IA converte e confere no código */
-  demandContract(demandId: string, received?: { name: string; text: string }): Promise<OpResult>
+  demandContract(demandId: string, received?: { name: string; text: string }, opts?: ContractOpts): Promise<OpResult>
   /** Manda a implementação de cada demanda varrer o código e ajustar ao contrato atual */
   demandIntegrateContract(demandIds: string[], extra?: string): Promise<OpResult>
   /** Planejamento em .md: salvar (para alguém revisar) e importar o arquivo editado */

@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react'
-import { LOGO_PROMPT, LOGO_RINGS, LOGO_TILE } from './logoLayers'
+import { LOGO_RINGS, LOGO_TILE } from './logoLayers'
 
 /**
- * Logo da Hélice: três anéis entrelaçados (azul, roxo, lavanda) com o >_ no meio, a mesma arte do ícone.
- * Cada modo acende a sua cor: Online = os três; Ausente = o azul; Vigia = o lavanda.
- * Trabalhando (fila, Vigia, demanda): só os anéis giram; o fundo e o >_ ficam parados.
- * Ao parar, a volta em andamento termina: os anéis param exatamente onde começaram (sem pulo).
+ * Logo da Hélice: três hélices cheias entrelaçadas (azul, roxa, lavanda), a mesma arte do ícone.
+ * Cada modo acende a sua cor: Online = as três; Ausente = a azul; Por perto = a lavanda.
+ * Trabalhando (fila, Vigia, demanda): só as hélices giram; o fundo fica parado.
+ * Ao parar, a volta em andamento termina: elas param exatamente onde começaram (sem pulo).
  */
 export type HelixTone = 'online' | 'away' | 'perto'
 
@@ -13,7 +13,12 @@ export function HelixLogo({
   size = 36,
   tone = 'online',
   spin = false,
-  hover: outerHover, watch = false }: {
+  hover: outerHover,
+  watch = false,
+  bare = false
+}: {
+  /** Só as hélices, sem o quadrado escuro */
+  bare?: boolean
   /** Vigia ligada: selo âmbar no canto */
   watch?: boolean
   size?: number
@@ -45,7 +50,7 @@ export function HelixLogo({
       onMouseEnter={() => setHover(true)}
       onMouseLeave={() => setHover(false)}
     >
-      <img src={LOGO_TILE} alt="" draggable={false} className={layer} />
+      {!bare && <img src={LOGO_TILE} alt="" draggable={false} className={layer} />}
       <img
         src={LOGO_RINGS[tone]}
         alt=""
@@ -56,7 +61,6 @@ export function HelixLogo({
           else if (fast && spin) setFast(false)
         }}
       />
-      <img src={LOGO_PROMPT} alt="" draggable={false} className={layer} />
       {/* Vigia ligada: selo âmbar com um olhinho no canto */}
       {watch && (
         <svg viewBox="0 0 100 100" className="pointer-events-none absolute" style={{ width: size * 0.44, height: size * 0.44, right: -size * 0.04, bottom: -size * 0.04 }} aria-hidden="true">

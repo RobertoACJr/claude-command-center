@@ -28,6 +28,7 @@ import {
 } from 'lucide-react'
 import type { AiId, ConsoleMode } from '@shared/types'
 import { IconButton } from './ui'
+import { HelixLogo } from './HelixLogo'
 import { cn } from '../lib/utils'
 
 export type LineKind = 'info' | 'cmd' | 'stdout' | 'stderr' | 'claude' | 'tool' | 'user' | 'success' | 'error'
@@ -571,7 +572,11 @@ export function TerminalsPanel({
             className="selectable min-h-0 flex-1 overflow-y-auto px-4 py-2 font-mono text-[12.5px] leading-relaxed"
           >
             {!tab || lines.length === 0 ? (
-              <div className="pt-2 text-zinc-600">
+              <div className="relative flex min-h-full flex-col overflow-hidden pt-2 text-zinc-600">
+                {/* Hélice de fundo enquanto não há saída */}
+                <span className="pointer-events-none absolute inset-0 flex items-center justify-center opacity-[0.09]" aria-hidden="true">
+                  <HelixLogo size={220} bare />
+                </span>
                 {active === 'console'
                   ? 'Digite um comando abaixo. Cada script e cada projeto em execução ganham uma aba própria.'
                   : active === 'claude'

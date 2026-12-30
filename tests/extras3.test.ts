@@ -244,6 +244,17 @@ test('contrato de API: JSON da IA, markdown/OpenAPI/mock, vale para o front e o 
   m.handleRunEvent({ runId: id, tab: 't', type: 'lines', lines: [{ kind: 'claude', text: '<<<RESULTADO\n{"endpoints":[{"method":"POST","path":"/api/x","status":"criar"}]}\nRESULTADO>>>' }] } as any)
   m.handleRunEvent({ runId: id, tab: 't', type: 'exit', code: 0, signal: null, killed: false } as any)
   assert.equal(m.get('f')!.contract!.endpoints[0].status, 'criar')
+  // Ajustar com contexto: manda o contrato atual como base; do zero, não
+  assert.equal(m.contract('f', undefined, { note: 'agora é paginado', adjust: true }).ok, true)
+  const adj = runs.started.at(-1)!
+  assert.match(adj.req.content, /Contrato ATUAL[\s\S]*\/api\/x[\s\S]*agora é paginado/)
+  m.handleRunEvent({ runId: adj.id, tab: 't', type: 'exit', code: 1, signal: null, killed: true } as any)
+  assert.equal(m.contract('f', undefined, { note: 'outro', images: ['/etc/passwd'] }).ok, true)
+  const zero = runs.started.at(-1)!
+  assert.doesNotMatch(zero.req.content, /Contrato ATUAL|passwd/)
+  assert.match(zero.req.content, /Contexto do dev para o contrato/)
+  m.handleRunEvent({ runId: zero.id, tab: 't', type: 'exit', code: 1, signal: null, killed: true } as any)
+  assert.equal(m.get('f')!.contract!.endpoints[0].path, '/api/x')
   // Demanda do mesmo card no back nasce com o contrato e entra no contexto dela
   m.save(normDemand({ id: 'b', projectId: 'back', key: 'WEB-7' }))
   assert.equal(m.get('b')!.contract!.endpoints[0].path, '/api/x')

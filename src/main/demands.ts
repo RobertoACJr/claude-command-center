@@ -1,13 +1,13 @@
 import { randomBytes, randomUUID } from 'crypto'
 import { mergeChecklist } from '../shared/checklist'
-import { contractForContext, integratePrompt, normContract, parseContractJson } from '../shared/contract'
+import { contractForContext, contractMarkdown, integratePrompt, normContract, parseContractJson } from '../shared/contract'
 import { trackingMarkdown } from '../shared/planning'
 import { checkoutRelated, relatedSnapshot, relatedStatus, removeSnapshot } from './refsnap'
 import { accuracyByType } from '../shared/estimates'
 export { mergeChecklist, testItems } from '../shared/checklist'
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'fs'
 import { writeFileAtomic } from './fsutil'
-import { join, resolve } from 'path'
+import { join, resolve, sep } from 'path'
 import { isBugLike } from '../shared/order'
 import { REPLY_RULES } from '../shared/questions'
 import type { BrowserTest, ChatMsg, DemandFinding, ClaudeSessionMsg, Demand, DemandAi, DemandDoc, DevLogEntry, JiraRelated, DemandPlan, DemandBusy, DemandJira, DemandQueueCopy, DemandReview, DemandStatus, DemandTiming, DemandType, OpResult, PrComment, PrDraft, Project, RelatedBranch, ReviewAi, RunEvent, TaskTier, TestResult, DemandWaitReason, PrStatus } from '../shared/types'
@@ -89,6 +89,7 @@ export function normDemand(r: Partial<Demand>): Demand {
         ? { gistId: String(r.share.gistId), url: String(r.share.url ?? ''), auto: r.share.auto !== false, at: Number(r.share.at) || 0 }
         : null,
     contract: normContract(r.contract),
+    contractContext: typeof r.contractContext === 'string' ? r.contractContext.slice(0, 20_000) : '',
     contractIntegrated:
       r.contractIntegrated && typeof r.contractIntegrated.at === 'number' && normContract(r.contractIntegrated.contract)
         ? { at: r.contractIntegrated.at, contract: normContract(r.contractIntegrated.contract)! }
@@ -458,7 +459,23 @@ ${what === 'analysis' ? '(inclusive a estimativa, se o ajuste mexer no tamanho d
 tiver risco, aplique mesmo assim só se fizer sentido e explique o porquê numa seção "Sobre o ajuste" no fim.`
 }
 
-export function contractPrompt(ctx: string, d: Demand, hasBack: boolean, received?: { name: string; text: string }): string {
+export function contractPrompt(
+  ctx: string,
+  d: Demand,
+  hasBack: boolean,
+  received?: { name: string; text: string },
+  opts: { note?: string; images?: string[]; adjust?: boolean } = {}
+): string {
+  const adjust = !received && opts.adjust && d.contract?.endpoints.length ? d.contract : null
+  const extra = [
+    adjust
+      ? `## Contrato ATUAL (é a base)\n${contractMarkdown(d.key, adjust)}\n\nAJUSTE este contrato conforme o contexto do dev abaixo: devolva o contrato COMPLETO, mantendo iguais os endpoints e campos que o pedido não muda.`
+      : '',
+    opts.note?.trim() ? `## Contexto do dev para o contrato (vale mais que o que você deduzir do código)\n${opts.note.trim()}` : '',
+    opts.images?.length ? `## Prints do dev (abra e veja cada um)\n${opts.images.map((f) => `- ${f}`).join('\n')}` : ''
+  ]
+    .filter(Boolean)
+    .join('\n\n')
   const src = received
     ? `## Contrato RECEBIDO (${received.name}) — é a fonte da verdade
 ${received.text}
@@ -474,6 +491,7 @@ Leia o código do front (serviços, chamadas à API, tipos/interfaces) para usar
 ${d.design ? '## Desenho\n' + d.design + '\n' : d.analysis ? '## Análise\n' + d.analysis + '\n' : ''}
 ---
 ${src}
+${extra ? '\n' + extra + '\n' : ''}
 ${
   hasBack
     ? 'Há projeto do back relacionado (veja acima): CONFIRA cada endpoint no código do back (rotas, controllers, validações, DTOs/resources). Marque se já existe, se precisa mudar ou se precisa criar, e anote divergências de nome/formato/tipo (ex: o back devolve valor_total, o front espera total).'
@@ -1298,7 +1316,7 @@ export class DemandManager {
    * e a IA só converte para o formato do app e confere no código (não inventa endpoint).
    * O arquivo também fica nos Docs da demanda, para entrar no contexto das outras etapas.
    */
-  contract(id: string, received?: { name: string; text: string }): OpResult {
+  contract(id: string, received?: { name: string; text: string }, opts: { note?: string; images?: string[]; adjust?: boolean } = {}): OpResult {
     const d = this.get(id)
     if (!d) return { ok: false, message: 'Demanda não encontrada.' }
     if (this.busy.has(id)) return { ok: false, message: 'Essa demanda já está com uma tarefa em andamento.' }
@@ -1310,8 +1328,12 @@ export class DemandManager {
       // O original também vai para os Docs (entra no contexto da análise, conversa, implementação…)
       if (!d.docs?.some((x) => x.name === received!.name)) this.addDoc(id, received.name, received.text)
     }
-    if (!received && !d.jira && !d.context.trim() && !d.design.trim() && !d.analysis.trim()) {
-      return { ok: false, message: 'Sem contexto: puxe o card, faça a análise ou o desenho antes.' }
+    const note = (opts.note ?? '').slice(0, 20_000)
+    // Só prints da pasta desta demanda, e que existem
+    const imgDir = resolve(this.imagesDir(id)) + sep
+    const images = (opts.images ?? []).filter((f) => resolve(f).startsWith(imgDir) && existsSync(f)).slice(0, 8)
+    if (!received && !note.trim() && !images.length && !d.jira && !d.context.trim() && !d.design.trim() && !d.analysis.trim()) {
+      return { ok: false, message: 'Sem contexto: escreva o contexto do contrato, puxe o card ou faça a análise antes.' }
     }
     const refs = this.refs(d)
     const hasBack = refs.some((r) => r.kind === 'back' || r.kind === 'fullstack') || p.kind === 'back'
@@ -1320,7 +1342,7 @@ export class DemandManager {
       tab: `demand:${d.id}`,
       title: `${d.key} · contrato de API`,
       action: 'contract',
-      content: contractPrompt(demandContext({ ...d, contract: null }, p, refs), d, hasBack, received),
+      content: contractPrompt(demandContext({ ...d, contract: null }, p, refs), d, hasBack, received, { note, images, adjust: opts.adjust }),
       cwd: p.path,
       projectId: p.id,
       origin: 'demanda',

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { PlugZap, Check, ChevronDown, ChevronRight, Copy, FileCode2, Loader2, Plus, Sparkles, Trash2, Upload } from 'lucide-react'
+import { Paperclip, PlugZap, Check, ChevronDown, ChevronRight, Copy, FileCode2, Loader2, Plus, Sparkles, Trash2, Upload } from 'lucide-react'
 import type { ApiContract, ApiEndpoint, Demand, Project } from '@shared/types'
 import type { Tab } from './shared'
 import { EP_STATUS, METHODS, contractChanges, contractMarkdown, contractOpenApi, mockOf, newEndpointId } from '@shared/contract'
@@ -8,6 +8,7 @@ import { cn } from '../../lib/utils'
 import { AI_LABEL, FullText, areaCls, inputCls } from './shared'
 import type { DemandTabProps } from './tabProps'
 import { RelatedBranchesBox } from './RelatedBranches'
+import { MsgImages } from './boxes'
 
 const STATUS_CLS: Record<ApiEndpoint['status'], string> = {
   existe: 'border-line text-zinc-400',
@@ -48,6 +49,25 @@ export function ContractTab({
     setResult({ ok: true, message: `${what} copiado.` })
   }
   const generating = busy?.what === 'contract'
+  const note = d.contractContext ?? ''
+  const [imgs, setImgs] = useState<string[]>([])
+  const addFiles = async (files: File[]) => {
+    for (const f of files.slice(0, 8)) {
+      if (!f.type.startsWith('image/')) {
+        setResult(await window.api.demandAddDoc(d.id, f.name, await f.text()))
+        continue
+      }
+      const url = await new Promise<string>((res) => {
+        const r = new FileReader()
+        r.onload = () => res(String(r.result))
+        r.readAsDataURL(f)
+      })
+      const r = await window.api.demandMsgImage(d.id, url)
+      if (r.ok && r.file) setImgs((x) => [...x, r.file!].slice(0, 8))
+      else setResult(r)
+    }
+  }
+  const generate = (adjust: boolean) => void act(() => window.api.demandContract(d.id, undefined, { note, images: imgs, adjust }))
   const mocks = Object.fromEntries(c.endpoints.flatMap((e) => (mockOf(e) !== undefined ? [[`${e.method} ${e.path}`, mockOf(e)]] : [])))
   const agreed = c.endpoints.filter((e) => e.agreed).length
   const count = (s: ApiEndpoint['status']) => c.endpoints.filter((e) => e.status === s).length
@@ -63,10 +83,76 @@ export function ContractTab({
 
       {c.endpoints.length > 0 && <IntegrateBox d={d} c={c} siblings={siblings} projects={projects} working={working} act={act} goTab={goTab} />}
 
+      {/* Contexto para a IA: o que você já sabe (combinado com o back, regras, exemplos, prints) */}
+      <div className="space-y-2 rounded-xl border border-line bg-card-2 p-3" data-testid="contract-context">
+        <div className="flex items-center gap-2 text-xs">
+          <Sparkles size={13} className="text-purple" />
+          <span className="font-medium text-zinc-100">Contexto para a IA</span>
+          <span className="text-[11px] text-zinc-500">opcional · Ctrl+V cola prints</span>
+        </div>
+        <textarea
+          value={note}
+          onChange={(e) => change({ contractContext: e.target.value })}
+          rows={3}
+          placeholder={
+            c.endpoints.length
+              ? 'O que ajustar? Ex: o back trocou total por valor_total; a listagem agora é paginada (page, per_page)'
+              : 'Ex: o back vai criar GET /api/pedidos com filtro por data; o erro 422 vem em errors.campo; siga o padrão da tela de clientes'
+          }
+          className={areaCls}
+          data-testid="contract-note"
+          onPaste={(e) => {
+            const files = [...e.clipboardData.files].filter((f) => f.type.startsWith('image/'))
+            if (!files.length) return
+            e.preventDefault()
+            void addFiles(files)
+          }}
+          onDragOver={(e) => e.dataTransfer.types.includes('Files') && e.preventDefault()}
+          onDrop={(e) => {
+            if (!e.dataTransfer.files.length) return
+            e.preventDefault()
+            void addFiles([...e.dataTransfer.files])
+          }}
+        />
+        {imgs.length > 0 && <MsgImages files={imgs} onRemove={(f) => setImgs((x) => x.filter((y) => y !== f))} />}
+        <label className="inline-flex cursor-pointer items-center gap-1 text-[11px] text-zinc-500 hover:text-zinc-200" title="Print ou arquivo de texto. O texto entra nos documentos da demanda (a IA lê em todas as etapas)">
+          <Paperclip size={12} /> anexar print ou arquivo
+          <input
+            type="file"
+            multiple
+            accept="image/*,.md,.markdown,.txt,.json,.yaml,.yml,.csv,.html"
+            className="hidden"
+            onChange={(e) => {
+              void addFiles([...(e.target.files ?? [])])
+              e.target.value = ''
+            }}
+          />
+        </label>
+      </div>
+
       <div className="flex flex-wrap items-center gap-2">
-        <Button variant="primary" size="sm" disabled={working} onClick={() => void act(() => window.api.demandContract(d.id))} data-testid="contract-generate">
-          {generating ? <Loader2 size={12} className="animate-spin" /> : <Sparkles size={12} />}
-          {c.endpoints.length ? 'Refazer com a IA' : 'Montar com a IA'} ({AI_LABEL[d.ai]})
+        {c.endpoints.length > 0 && (
+          <Button
+            variant="primary"
+            size="sm"
+            disabled={working || (!note.trim() && !imgs.length)}
+            onClick={() => generate(true)}
+            title="Muda só o que o contexto acima pede e mantém o resto do contrato"
+            data-testid="contract-adjust"
+          >
+            {generating ? <Loader2 size={12} className="animate-spin" /> : <Sparkles size={12} />} Ajustar com a IA ({AI_LABEL[d.ai]})
+          </Button>
+        )}
+        <Button
+          variant={c.endpoints.length ? undefined : 'primary'}
+          size="sm"
+          disabled={working}
+          onClick={() => (!c.endpoints.length || window.confirm('Refazer o contrato do zero? Os endpoints atuais são trocados pelos que a IA montar.')) && generate(false)}
+          title={c.endpoints.length ? 'Monta outro contrato do zero, usando o contexto acima' : undefined}
+          data-testid="contract-generate"
+        >
+          {generating && !c.endpoints.length ? <Loader2 size={12} className="animate-spin" /> : c.endpoints.length ? null : <Sparkles size={12} />}
+          {c.endpoints.length ? 'Refazer do zero' : `Montar com a IA (${AI_LABEL[d.ai]})`}
         </Button>
         <label
           title="Recebeu o contrato pronto (.md, .json, .yaml)? A IA converte para cá sem inventar endpoint e confere no código"
@@ -86,7 +172,7 @@ export function ContractTab({
               e.target.value = ''
               if (!f) return
               const text = await f.text()
-              void act(() => window.api.demandContract(d.id, { name: f.name, text }))
+              void act(() => window.api.demandContract(d.id, { name: f.name, text }, { note, images: imgs }))
             }}
           />
         </label>

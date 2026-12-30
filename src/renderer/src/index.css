@@ -66,6 +66,30 @@ textarea,
     0 0 24px -4px color-mix(in srgb, var(--color-violet) 55%, transparent);
 }
 
+/* Fio no pé do cabeçalho com as cores das hélices acesas no modo */
+.helix-line {
+  --h1: #3b82f6;
+  --h2: #865cf8;
+  --h3: #c2b3fd;
+}
+[data-mode='away'] .helix-line {
+  --h2: #3b82f6;
+  --h3: #3b82f6;
+}
+[data-mode='perto'] .helix-line {
+  --h1: #c2b3fd;
+  --h2: #c2b3fd;
+}
+.helix-line::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 -1px 0;
+  height: 1px;
+  pointer-events: none;
+  background: linear-gradient(90deg, var(--h1), var(--h2) 30%, var(--h3) 55%, transparent 85%);
+  opacity: 0.7;
+}
+
 /* Modo Ausente: o destaque vira azul (o fio azul do ícone) em todo o app */
 [data-mode='away'] {
   --color-violet: #3f83f2;
