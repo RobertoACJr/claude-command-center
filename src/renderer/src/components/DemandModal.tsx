@@ -8,6 +8,7 @@ import { onlyEnabled, useAis } from '../lib/ais'
 import { DemandWorkBar } from './Worklog'
 import { Button, Modal, MoreMenu } from './ui'
 import { isOnBranch, WAIT_LABEL } from '@shared/order'
+import { pendingQuestions } from '@shared/questions'
 
 import { AI_LABEL, DEMAND_STATUS, Md, areaCls, days, fmtBytes, inputCls, newDemand, realDays, statusInfo, REVIEW_LABEL, type Tab, PrBadge } from './demand/shared'
 import { AiRow, DemandImages, DoubtsBox, LearnBox, PrBox, PrCommentsBox, QueueCopyBox } from './demand/boxes'
@@ -240,7 +241,15 @@ export function DemandModal({
     { id: 'analise', label: 'Análise', title: 'Análise e estimativa', icon: <Search size={I} />, group: 'planejar', state: d.analysis ? 'done' : undefined },
     { id: 'desenho', label: 'Desenho', title: 'Desenho e plano por fases', icon: <PenLine size={I} />, group: 'planejar', state: d.design ? 'done' : undefined },
     { id: 'contrato', label: 'Contrato', title: 'Contrato de API (front e back)', icon: <Braces size={I} />, group: 'planejar', badge: d.contract?.endpoints.length ? String(d.contract.endpoints.length) : undefined },
-    { id: 'dev', label: 'Implementação', title: 'Implementação (branch, Claude, commit, PR)', icon: <Hammer size={I} />, group: 'fazer', state: d.devLog?.length ? 'done' : undefined },
+    {
+      id: 'dev',
+      label: 'Implementação',
+      title: pendingQuestions(d).length ? 'O Claude fez pergunta(s) para você' : 'Implementação (branch, Claude, commit, PR)',
+      icon: <Hammer size={I} />,
+      group: 'fazer',
+      badge: pendingQuestions(d).length ? '?' : undefined,
+      state: pendingQuestions(d).length ? 'alert' : d.devLog?.length ? 'done' : undefined
+    },
     { id: 'git', label: 'Git', title: 'Git: branch, alterações, commits, puxar e enviar (este projeto e os vinculados)', icon: <GitBranch size={I} />, group: 'fazer', badge: git?.changed ? String(git.changed) : undefined },
     { id: 'testar', label: 'Testar', title: 'Testes, ajustes e teste no navegador', icon: <FlaskConical size={I} />, group: 'fazer', badge: openFindings.length ? String(openFindings.length) : undefined, state: openFindings.length ? 'alert' : undefined },
     { id: 'revisao', label: 'Revisão', title: 'Revisão de código e do PR', icon: <GitPullRequest size={I} />, group: 'fazer' },
@@ -639,6 +648,8 @@ function StatusChips({ d, goTab }: { d: Demand; goTab: (t: Tab) => void }) {
   if (open) chips.push({ text: `${open} ajuste(s) em aberto`, tab: 'testar', tip: 'Erros e melhorias anotados nos testes', hot: true })
   const left = (d.testChecklist ?? []).filter((x) => !x.done).length
   if (d.testChecklist?.length) chips.push({ text: left ? `checklist ${d.testChecklist.length - left}/${d.testChecklist.length}` : 'checklist ok', tab: 'testar', tip: 'Como testar' })
+  const qs = pendingQuestions(d).length
+  if (qs) chips.push({ text: `${qs} pergunta(s) do Claude para você`, tab: 'dev', tip: 'Na Implementação', hot: true })
   if (d.design.trim() && !d.designApproved) chips.push({ text: 'desenho esperando aprovação', tab: 'desenho', tip: 'Aprovar o desenho', hot: true })
   return (
     <>

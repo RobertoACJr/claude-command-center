@@ -107,7 +107,7 @@ test('fluxo: Jira → análise → desenho → implementação contínua → bra
   m.handleRunEvent({ runId: i1.runId!, tab: 'demand:d1', type: 'session', sessionId: 's-1' })
   exit(m, i1.runId!)
   const i2 = m.implement('d1', 'ajusta o botão')
-  assert.equal(runs.started[3].req.content, 'ajusta o botão')
+  assert.match(runs.started[3].req.content, /^ajusta o botão\n\n## Formato da sua resposta final/)
   assert.equal(runs.started[3].req.resumeSessionId, 's-1')
   exit(m, i2.runId!)
 

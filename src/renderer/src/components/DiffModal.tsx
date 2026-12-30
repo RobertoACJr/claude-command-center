@@ -1,7 +1,7 @@
 // Tela de mudanças: arquivos alterados à esquerda e o diff à direita, sem abrir o editor.
 // Clicar no número da linha abre o arquivo no editor, naquela linha.
 import { useEffect, useMemo, useState } from 'react'
-import { Check, Code2, FileDiff, Loader2, RefreshCw, Sparkles, GitCommitHorizontal, Upload } from 'lucide-react'
+import { Check, ChevronDown, ChevronRight, Code2, FileDiff, Folder, Loader2, RefreshCw, Sparkles, GitCommitHorizontal, Upload } from 'lucide-react'
 import type { DiffFile, DiffSummary, DiffText, GitLogEntry, Project } from '@shared/types'
 import { parseUnified } from '@shared/diff'
 import { Button, Modal } from './ui'
@@ -114,6 +114,89 @@ export function DiffModal({
       else n.add(key(f))
       return n
     })
+  // Lista de arquivos por pasta (como no VS Code): o nome do arquivo fica inteiro e legível
+  const [tree, setTree] = useState(() => {
+    try {
+      return localStorage.getItem('helice.diffTree') !== '0'
+    } catch {
+      return true
+    }
+  })
+  const setTreePref = (v: boolean) => {
+    setTree(v)
+    try {
+      localStorage.setItem('helice.diffTree', v ? '1' : '0')
+    } catch {
+      /* ignora */
+    }
+  }
+  const [closed, setClosed] = useState<Set<string>>(new Set())
+  const groups = useMemo(() => {
+    const m = new Map<string, DiffFile[]>()
+    for (const f of sum?.files ?? []) {
+      const name = f.path.split('/').pop() ?? f.path
+      const dir = f.path.slice(0, f.path.length - name.length)
+      m.set(dir, [...(m.get(dir) ?? []), f])
+    }
+    return [...m].sort(([a], [b]) => a.localeCompare(b)).map(([dir, files]) => ({ dir, files }))
+  }, [sum])
+  const fileRow = (f: DiffFile) => {
+    const st = STATUS[f.status]
+              const name = f.path.split('/').pop()
+              const dir = f.path.slice(0, f.path.length - (name?.length ?? 0))
+              return (
+                <li key={f.path} className={tree ? 'pl-3' : ''}>
+                  <div
+                    className={cn(
+                      'group flex cursor-pointer items-center gap-1.5 rounded-md px-2 py-1 text-xs',
+                      sel === f.path ? 'bg-violet/15 text-white' : 'text-zinc-300 hover:bg-white/5',
+                      viewed.has(key(f)) && sel !== f.path && 'opacity-50'
+                    )}
+                    onClick={() => setSel(f.path)}
+                    title={f.oldPath ? `${f.oldPath} → ${f.path}` : f.path}
+                  >
+                    {mode === 'local' && (
+                      <input
+                        type="checkbox"
+                        checked={!skip.has(f.path)}
+                        title="Entra no commit"
+                        onClick={(e) => e.stopPropagation()}
+                        onChange={(e) =>
+                          setSkip((cur) => {
+                            const n = new Set(cur)
+                            if (e.target.checked) n.delete(f.path)
+                            else n.add(f.path)
+                            return n
+                          })
+                        }
+                        className="shrink-0 cursor-pointer accent-violet-500"
+                      />
+                    )}
+                    <span className={cn('w-3 shrink-0 font-mono text-[11px]', st.cls)} title={st.tip}>
+                      {st.label}
+                    </span>
+                    <span className="min-w-0 flex-1 truncate">
+                      {!tree && <span className="text-zinc-500">{dir}</span>}
+                      {name}
+                    </span>
+                    <span className="shrink-0 font-mono text-[10px] text-zinc-500">
+                      {f.binary ? 'bin' : `${f.add !== null ? '+' + f.add : ''} ${f.del ? '−' + f.del : ''}`}
+                    </span>
+                    <button
+                      type="button"
+                      title={viewed.has(key(f)) ? 'Desmarcar como visto' : 'Marcar como visto'}
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        toggleViewed(f)
+                      }}
+                      className={cn('shrink-0 cursor-pointer rounded p-0.5', viewed.has(key(f)) ? 'text-purple' : 'text-zinc-600 opacity-0 group-hover:opacity-100')}
+                    >
+                      <Check size={12} />
+                    </button>
+                  </div>
+                </li>
+              )
+  }
   const openAt = async (path: string, line?: number) => {
     if (!project) return
     const r = await window.api.openEditor(project.id, path, line)
@@ -265,65 +348,47 @@ export function DiffModal({
         </div>
       ) : (
         <div className="flex h-[64vh] min-h-0 gap-3">
-          <ul className="w-72 shrink-0 overflow-y-auto rounded-lg border border-line bg-bg/40 p-1" data-testid="diff-files">
-            {(sum?.files ?? []).map((f) => {
-              const st = STATUS[f.status]
-              const name = f.path.split('/').pop()
-              const dir = f.path.slice(0, f.path.length - (name?.length ?? 0))
-              return (
-                <li key={f.path}>
-                  <div
-                    className={cn(
-                      'group flex cursor-pointer items-center gap-1.5 rounded-md px-2 py-1 text-xs',
-                      sel === f.path ? 'bg-violet/15 text-white' : 'text-zinc-300 hover:bg-white/5',
-                      viewed.has(key(f)) && sel !== f.path && 'opacity-50'
-                    )}
-                    onClick={() => setSel(f.path)}
-                    title={f.oldPath ? `${f.oldPath} → ${f.path}` : f.path}
-                  >
-                    {mode === 'local' && (
-                      <input
-                        type="checkbox"
-                        checked={!skip.has(f.path)}
-                        title="Entra no commit"
-                        onClick={(e) => e.stopPropagation()}
-                        onChange={(e) =>
-                          setSkip((cur) => {
-                            const n = new Set(cur)
-                            if (e.target.checked) n.delete(f.path)
-                            else n.add(f.path)
+          <div className="flex w-80 shrink-0 flex-col overflow-hidden rounded-lg border border-line bg-bg/40">
+            <div className="flex items-center gap-2 border-b border-line px-2 py-1 text-[11px] text-zinc-500">
+              <button type="button" className={cn('cursor-pointer hover:text-zinc-200', tree && 'text-purple')} onClick={() => setTreePref(!tree)} title="Agrupar por pasta / lista com o caminho inteiro">
+                {tree ? 'por pasta' : 'lista'}
+              </button>
+              {tree && groups.length > 1 && (
+                <button type="button" className="ml-auto cursor-pointer hover:text-zinc-200" onClick={() => setClosed(closed.size ? new Set() : new Set(groups.map((g) => g.dir)))}>
+                  {closed.size ? 'abrir todas' : 'fechar todas'}
+                </button>
+              )}
+            </div>
+            <ul className="min-h-0 flex-1 overflow-y-auto p-1" data-testid="diff-files">
+              {tree
+                ? groups.map((g) => (
+                    <li key={g.dir}>
+                      <button
+                        type="button"
+                        title={g.dir || '(raiz)'}
+                        onClick={() =>
+                          setClosed((c) => {
+                            const n = new Set(c)
+                            if (n.has(g.dir)) n.delete(g.dir)
+                            else n.add(g.dir)
                             return n
                           })
                         }
-                        className="shrink-0 cursor-pointer accent-violet-500"
-                      />
-                    )}
-                    <span className={cn('w-3 shrink-0 font-mono text-[11px]', st.cls)} title={st.tip}>
-                      {st.label}
-                    </span>
-                    <span className="min-w-0 flex-1 truncate">
-                      <span className="text-zinc-500">{dir}</span>
-                      {name}
-                    </span>
-                    <span className="shrink-0 font-mono text-[10px] text-zinc-500">
-                      {f.binary ? 'bin' : `${f.add !== null ? '+' + f.add : ''} ${f.del ? '−' + f.del : ''}`}
-                    </span>
-                    <button
-                      type="button"
-                      title={viewed.has(key(f)) ? 'Desmarcar como visto' : 'Marcar como visto'}
-                      onClick={(e) => {
-                        e.stopPropagation()
-                        toggleViewed(f)
-                      }}
-                      className={cn('shrink-0 cursor-pointer rounded p-0.5', viewed.has(key(f)) ? 'text-purple' : 'text-zinc-600 opacity-0 group-hover:opacity-100')}
-                    >
-                      <Check size={12} />
-                    </button>
-                  </div>
-                </li>
-              )
-            })}
-          </ul>
+                        className="mt-1 flex w-full cursor-pointer items-center gap-1 rounded px-1.5 py-0.5 text-left text-[11px] text-zinc-400 hover:bg-white/5"
+                        data-testid="diff-folder"
+                      >
+                        {closed.has(g.dir) ? <ChevronRight size={12} className="shrink-0" /> : <ChevronDown size={12} className="shrink-0" />}
+                        <Folder size={12} className="shrink-0 text-zinc-500" />
+                        {/* Caminho longo: corta no começo, para o fim (a pasta mais próxima) ficar legível */}
+                        <span className="min-w-0 flex-1 truncate text-left [direction:rtl]">{g.dir ? `\u200e${g.dir.replace(/\/$/, '')}` : '(raiz)'}</span>
+                        <span className="shrink-0 text-[10px] text-zinc-600">{g.files.length}</span>
+                      </button>
+                      {!closed.has(g.dir) && <ul>{g.files.map((f) => fileRow(f))}</ul>}
+                    </li>
+                  ))
+                : (sum?.files ?? []).map((f) => fileRow(f))}
+            </ul>
+          </div>
 
           <div className="min-w-0 flex-1 overflow-auto rounded-lg border border-line bg-bg/40 font-mono text-[12px] leading-[1.55]" data-testid="diff-view">
             {file && (

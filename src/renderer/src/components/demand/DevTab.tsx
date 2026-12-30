@@ -187,7 +187,18 @@ export function DevTab(props: DemandTabProps) {
                 (/demanda {d.key} texto).
               </p>
             )}
-            <DevThread d={d} working={busy?.what === 'dev'} />
+            <DevThread
+              d={d}
+              working={busy?.what === 'dev'}
+              onAnswer={(prefix) => {
+                setMsg(msg.trim() ? `${msg.trimEnd()}\n${prefix}` : prefix)
+                setTimeout(() => {
+                  const el = document.querySelector<HTMLTextAreaElement>('[data-testid="demand-msg"]')
+                  el?.focus()
+                  el?.setSelectionRange(el.value.length, el.value.length)
+                }, 0)
+              }}
+            />
             {/* Caixa de mensagem sempre à mão: gruda no pé ao rolar a conversa */}
             <div className="sticky -bottom-4 z-[5] -mx-3 space-y-2 border-t border-line/60 bg-card/95 px-3 pt-2 pb-3 backdrop-blur" data-testid="dev-composer">
             <textarea

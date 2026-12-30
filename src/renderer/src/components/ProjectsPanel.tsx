@@ -1,4 +1,5 @@
 import { Activity, AlertTriangle, AppWindow, Boxes, Braces, Camera, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, Code2, Copy, ExternalLink, FlaskConical, FolderGit2, GitBranch, History, Link2, Loader2, Pencil, Play, Plus, Radio, RefreshCw, RotateCcw, RotateCw, ScrollText, Smartphone, Square, SquareTerminal, Trash2, X, ArrowUp, ArrowDown, Pause, PictureInPicture2, Minimize2 } from 'lucide-react'
+import { pendingQuestions } from '@shared/questions'
 import { PrBadge } from './demand/shared'
 import { sortDemands, focusFirst, isOnBranch } from '@shared/order'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
@@ -903,6 +904,11 @@ function ProjectCard({
                   {!b && d.chatPending && (
                     <span className="flex shrink-0 items-center gap-1 text-[10px] text-purple" title="A IA está respondendo na aba Conversa">
                       <Loader2 size={11} className="animate-spin" /> conversa
+                    </span>
+                  )}
+                  {pendingQuestions(d).length > 0 && (
+                    <span className="shrink-0 rounded bg-violet/25 px-1 text-[10px] font-semibold text-white" title="O Claude fez pergunta(s) para você na Implementação">
+                      ? pergunta
                     </span>
                   )}
                   <PrBadge s={d.prStatus} compact />

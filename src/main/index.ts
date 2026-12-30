@@ -34,6 +34,7 @@ import { displaysOff } from './display'
 import { transcribe } from './dictation'
 import { PerfLog, summarizePerf } from './perf'
 import { BranchFollower } from './follow'
+import { pendingQuestions } from '../shared/questions'
 import { patchDelete, patchList, patchSave, patchToggle } from './patches'
 import { applyIntegration, gchatSecretEnv, integrationCheck, integrationLogin, integrationStatus } from './mcp'
 import { detectChatId, editTelegramMessage, escapeHtml, formatAlert, registerBot, sendTelegram, sendTelegramMessage, sendTelegramPhoto, TelegramBot } from './telegram'
@@ -540,8 +541,10 @@ function demandsDoneNotice(e: RunEvent, busy: DemandBusy | undefined): void {
   const tab = { analysis: 'analise', design: 'desenho', dev: 'dev', review: 'revisao', contract: 'contrato', plan: 'desenho', plancheck: 'resumo', browsertest: 'testar', compact: 'dev' }[busy.what as 'analysis']
   // Corpo: o começo da resposta (a íntegra fica na aba da demanda, onde o aviso abre)
   const last = busy.what === 'dev' ? (d.devLog?.at(-1)?.text ?? '') : ''
-  const body = last ? last.replace(/[#*`>|_-]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 160) : d.title || d.jira?.summary || ''
-  notify(`📋 ${d.key}: ${e.code === 0 ? what : 'falhou'}`, body, `demand:${d.id}#${tab}`, 'demanda', 'unfocused')
+  // Pergunta para você: o aviso diz isso e mostra a pergunta (não o começo do texto)
+  const qs = busy.what === 'dev' && e.code === 0 ? pendingQuestions(d) : []
+  const body = qs.length ? qs.map((q, i) => `${i + 1}. ${q}`).join(' ').slice(0, 220) : last ? last.replace(/[#*`>|_-]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 160) : d.title || d.jira?.summary || ''
+  notify(`${qs.length ? '❓' : '📋'} ${d.key}: ${e.code === 0 ? (qs.length ? `o Claude perguntou (${qs.length})` : what) : 'falhou'}`, body, `demand:${d.id}#${tab}`, 'demanda', qs.length ? 'always' : 'unfocused')
 }
 const projects = new ProjectProcesses(runs, (states) => {
   send('project:states', states)

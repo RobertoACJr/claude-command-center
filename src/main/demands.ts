@@ -9,6 +9,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, s
 import { writeFileAtomic } from './fsutil'
 import { join, resolve } from 'path'
 import { isBugLike } from '../shared/order'
+import { REPLY_RULES } from '../shared/questions'
 import type { BrowserTest, ChatMsg, DemandFinding, ClaudeSessionMsg, Demand, DemandAi, DemandDoc, DevLogEntry, JiraRelated, DemandPlan, DemandBusy, DemandJira, DemandQueueCopy, DemandReview, DemandStatus, DemandTiming, DemandType, OpResult, PrComment, PrDraft, Project, RelatedBranch, ReviewAi, RunEvent, TaskTier, TestResult, DemandWaitReason, PrStatus } from '../shared/types'
 import { mockInitScript, mocksFrom, type ApiMock } from '../shared/mockscript'
 import { spawn } from 'child_process'
@@ -1691,12 +1692,14 @@ Não repita o card nem o desenho (eles vêm no contexto da sessão nova). Respon
         : implementPrompt(demandContext(d, p, refs), d) + (message.trim() ? `\n\nObservação: ${message.trim()}` : '')
       : message.trim()
     if (!content) return { ok: false, message: 'Escreva o que o Claude deve fazer.' }
+    // Respostas curtas e perguntas separadas (para não sumirem no meio do texto)
+    const contentWithRules = content + REPLY_RULES
     const runId = this.runs.start({
       kind: 'claude',
       tab: `demand:${d.id}`,
       title: `${d.key} · Claude`,
       action: 'implement',
-      content,
+      content: contentWithRules,
       cwd: opts.cwd ?? p.path,
       projectId: p.id,
       origin: origin === 'app' ? 'demanda' : origin,

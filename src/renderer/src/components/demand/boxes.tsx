@@ -1,9 +1,10 @@
 // Caixas da janela da demanda: imagens, dúvidas, comentários do PR, aprendizado, cópia da fila, PR, escolha da IA
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { CheckCircle2, ClipboardList, ClipboardPaste, Copy, Download, ExternalLink, FileText, GitBranch, GitMerge, GitPullRequest, Lightbulb, Link2, ListTodo, Loader2, MessageSquare, MessageSquarePlus, MessageSquareReply, Paperclip, PenLine, Play, RefreshCw, RotateCcw, Search, Send, Sparkles, Square, SquareTerminal, Trash2, ChevronLeft, ChevronRight, List, Shrink } from 'lucide-react'
+import { MessageCircleQuestion, CheckCircle2, ClipboardList, ClipboardPaste, Copy, Download, ExternalLink, FileText, GitBranch, GitMerge, GitPullRequest, Lightbulb, Link2, ListTodo, Loader2, MessageSquare, MessageSquarePlus, MessageSquareReply, Paperclip, PenLine, Play, RefreshCw, RotateCcw, Search, Send, Sparkles, Square, SquareTerminal, Trash2, ChevronLeft, ChevronRight, List, Shrink } from 'lucide-react'
 import type { Demand, DemandAi, DemandBusy, DemandQueueCopy, DemandStatus, GitInfo, OpResult, PrComment, PrDraft, Project, ReviewAi } from '@shared/types'
 import { looksLikeRule } from '@shared/text'
 import { ShotsView } from '../ShotsView'
+import { extractQuestions } from '@shared/questions'
 import { contractChanges } from '@shared/contract'
 import { DocViewer } from './DocViewer'
 import { cn, uid } from '../../lib/utils'
@@ -900,7 +901,7 @@ export function CompactButton({ d, which, long, disabled }: { d: Demand; which: 
   )
 }
 
-export function DevThread({ d, working }: { d: Demand; working: boolean }) {
+export function DevThread({ d, working, onAnswer }: { d: Demand; working: boolean; onAnswer?: (q: string) => void }) {
   const log = d.devLog ?? []
   const [showAll, setShowAll] = useState(false)
   // Uma mensagem sua + a(s) resposta(s) por vez (como na Conversa); anterior/próxima para navegar
@@ -974,13 +975,42 @@ export function DevThread({ d, working }: { d: Demand; working: boolean }) {
             <div className="mb-1 text-[10px] text-zinc-500">
               <span className="font-medium text-zinc-300">Claude</span> · {fmt(m.at)}
             </div>
-            {m.text.length > 1500 ? (
-              <Collapse max={300} className="-m-3 border-0 bg-transparent" fade="#131318">
-                <Md text={m.text} />
-              </Collapse>
-            ) : (
-              <Md text={m.text} />
-            )}
+            {(() => {
+              // Perguntas sempre à vista (fora do "mostrar mais"), em destaque e com "responder"
+              const { questions, body } = extractQuestions(m.text)
+              const answered = log.indexOf(m) < log.length - 1
+              return (
+                <>
+                  {questions.length > 0 && (
+                    <div className={cn('mb-2 rounded-lg border px-2.5 py-2', answered ? 'border-line bg-bg/40' : 'border-violet/60 bg-violet/10')} data-testid="dev-questions">
+                      <div className={cn('mb-1 flex items-center gap-1 text-[11px] font-semibold', answered ? 'text-zinc-500' : 'text-purple')}>
+                        <MessageCircleQuestion size={12} /> {answered ? 'Perguntas (já respondidas)' : 'O Claude precisa de você'}
+                      </div>
+                      <ol className="space-y-1 text-xs text-zinc-100">
+                        {questions.map((q, k) => (
+                          <li key={k} className="flex items-start gap-2">
+                            <span className="text-zinc-500 tabular-nums">{k + 1}.</span>
+                            <span className="min-w-0 flex-1">{q}</span>
+                            {onAnswer && !answered && (
+                              <button type="button" className="shrink-0 cursor-pointer text-[11px] text-purple hover:underline" onClick={() => onAnswer(questions.length > 1 ? `${k + 1}. ` : '')}>
+                                responder
+                              </button>
+                            )}
+                          </li>
+                        ))}
+                      </ol>
+                    </div>
+                  )}
+                  {body.length > 1500 ? (
+                    <Collapse max={300} className="-m-3 border-0 bg-transparent" fade="#131318">
+                      <Md text={body} />
+                    </Collapse>
+                  ) : (
+                    <Md text={body} />
+                  )}
+                </>
+              )
+            })()}
             {(m.tools?.length ?? 0) > 0 && (
               <details className="mt-1 text-[11px] text-zinc-500">
                 <summary className="cursor-pointer">{m.tools!.length} ação(ões): arquivos lidos/alterados e comandos</summary>
