@@ -4,7 +4,7 @@ import { MessageCircleQuestion, CheckCircle2, ClipboardList, ClipboardPaste, Cop
 import type { Demand, DemandAi, DemandBusy, DemandQueueCopy, DemandStatus, GitInfo, OpResult, PrComment, PrDraft, Project, ReviewAi } from '@shared/types'
 import { looksLikeRule } from '@shared/text'
 import { ShotsView } from '../ShotsView'
-import { extractQuestions } from '@shared/questions'
+import { extractQuestions, questionsForSharing } from '@shared/questions'
 import { contractChanges } from '@shared/contract'
 import { DocViewer } from './DocViewer'
 import { cn, uid } from '../../lib/utils'
@@ -901,6 +901,29 @@ export function CompactButton({ d, which, long, disabled }: { d: Demand; which: 
   )
 }
 
+/** Botão de copiar que confirma no próprio lugar */
+export function CopyBtn({ text, title, label, className, testId }: { text: string; title: string; label?: string; className?: string; testId?: string }) {
+  const [ok, setOk] = useState(false)
+  useEffect(() => {
+    if (!ok) return
+    const t = setTimeout(() => setOk(false), 1600)
+    return () => clearTimeout(t)
+  }, [ok])
+  return (
+    <button
+      type="button"
+      title={title}
+      aria-label={title}
+      data-testid={testId}
+      className={cn('inline-flex shrink-0 cursor-pointer items-center gap-1 text-[11px] font-normal', ok ? 'text-purple' : 'text-zinc-500 hover:text-zinc-200', className)}
+      onClick={() => void navigator.clipboard.writeText(text).then(() => setOk(true))}
+    >
+      {ok ? <CheckCircle2 size={12} /> : <Copy size={12} />}
+      {label && (ok ? 'copiado' : label)}
+    </button>
+  )
+}
+
 export function DevThread({ d, working, onAnswer }: { d: Demand; working: boolean; onAnswer?: (q: string) => void }) {
   const log = d.devLog ?? []
   const [showAll, setShowAll] = useState(false)
@@ -962,9 +985,12 @@ export function DevThread({ d, working, onAnswer }: { d: Demand; working: boolea
         m.role === 'user' ? (
           <div key={i} className="flex justify-end">
             <div className="selectable max-w-[80%] rounded-xl rounded-br-sm bg-violet/15 px-3 py-2 text-xs whitespace-pre-wrap text-zinc-100">
-              <div className="mb-0.5 text-[10px] text-purple/80">
-                você · {fmt(m.at)}
-                {m.origin && m.origin !== 'app' ? ` · ${m.origin}` : ''}
+              <div className="mb-0.5 flex items-center gap-2 text-[10px] text-purple/80">
+                <span>
+                  você · {fmt(m.at)}
+                  {m.origin && m.origin !== 'app' ? ` · ${m.origin}` : ''}
+                </span>
+                <CopyBtn text={m.text.split('\n\nImagens anexadas a esta mensagem')[0]} title="Copiar a sua mensagem" className="ml-auto" />
               </div>
               <ClampLines text={m.text.split('\n\nImagens anexadas a esta mensagem')[0]} />
               {m.images?.length ? <MsgImages files={m.images} /> : null}
@@ -972,8 +998,11 @@ export function DevThread({ d, working, onAnswer }: { d: Demand; working: boolea
           </div>
         ) : (
           <div key={i} className={cn('rounded-xl rounded-bl-sm border px-3 py-2', m.failed ? 'border-rose-400/30 bg-rose-500/5' : 'border-line bg-card')}>
-            <div className="mb-1 text-[10px] text-zinc-500">
-              <span className="font-medium text-zinc-300">Claude</span> · {fmt(m.at)}
+            <div className="mb-1 flex items-center text-[10px] text-zinc-500">
+              <span>
+                <span className="font-medium text-zinc-300">Claude</span> · {fmt(m.at)}
+              </span>
+              <CopyBtn text={m.text} title="Copiar a resposta inteira" label="copiar" className="ml-auto" testId="dev-copy" />
             </div>
             {(() => {
               // Perguntas sempre à vista (fora do "mostrar mais"), em destaque e com "responder"
@@ -985,12 +1014,20 @@ export function DevThread({ d, working, onAnswer }: { d: Demand; working: boolea
                     <div className={cn('mb-2 rounded-lg border px-2.5 py-2', answered ? 'border-line bg-bg/40' : 'border-violet/60 bg-violet/10')} data-testid="dev-questions">
                       <div className={cn('mb-1 flex items-center gap-1 text-[11px] font-semibold', answered ? 'text-zinc-500' : 'text-purple')}>
                         <MessageCircleQuestion size={12} /> {answered ? 'Perguntas (já respondidas)' : 'O Claude precisa de você'}
+                        <CopyBtn
+                          text={questionsForSharing(d, questions)}
+                          title="Copia as perguntas com o card e o título, prontas para mandar a alguém"
+                          label={questions.length > 1 ? 'copiar perguntas' : 'copiar pergunta'}
+                          className="ml-auto"
+                          testId="questions-copy"
+                        />
                       </div>
                       <ol className="space-y-1 text-xs text-zinc-100">
                         {questions.map((q, k) => (
                           <li key={k} className="flex items-start gap-2">
                             <span className="text-zinc-500 tabular-nums">{k + 1}.</span>
-                            <span className="min-w-0 flex-1">{q}</span>
+                            <span className="selectable min-w-0 flex-1">{q}</span>
+                            {questions.length > 1 && <CopyBtn text={questionsForSharing(d, [q])} title="Copiar só esta pergunta" className="mt-0.5" />}
                             {onAnswer && !answered && (
                               <button type="button" className="shrink-0 cursor-pointer text-[11px] text-purple hover:underline" onClick={() => onAnswer(questions.length > 1 ? `${k + 1}. ` : '')}>
                                 responder

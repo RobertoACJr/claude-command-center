@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowDownToLine, ChevronLeft, ChevronRight, ClipboardPlus, Copy, Hammer, List, Loader2, MessageSquareReply, Send, Square, Trash2 } from 'lucide-react'
+import { ArrowDownToLine, ChevronLeft, ChevronRight, ClipboardPlus, Hammer, List, Loader2, MessageSquareReply, Send, Square, Trash2 } from 'lucide-react'
 import type { ChatMsg, DemandAi } from '@shared/types'
 import { Button } from '../ui'
 import { cn } from '../../lib/utils'
@@ -7,7 +7,7 @@ import { onlyEnabled, useAis } from '../../lib/ais'
 import { AI_LABEL, Collapse, FullText, Md, areaCls, ClampLines } from './shared'
 import type { DemandTabProps } from './tabProps'
 import { ClaudeSessionsList } from '../ClaudeSessions'
-import { CompactButton, DocsBox } from './boxes'
+import { CompactButton, CopyBtn, DocsBox } from './boxes'
 import { HelpTip } from '../settings/shared'
 
 const PREF = 'helice.chatAi'
@@ -215,20 +215,9 @@ export function ChatTab({ d, change, setResult }: Pick<DemandTabProps, 'd' | 'ch
                   <span className="font-medium text-zinc-300">{AI_LABEL[m.ai]}</span>
                   <span>{new Date(m.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
                   {!m.failed && (
-                    <span className="ml-auto flex items-center gap-2 opacity-0 transition-opacity group-hover:opacity-100">
+                    <span className="ml-auto flex items-center gap-2 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100">
                       <button type="button" title="Responder citando" className="cursor-pointer hover:text-zinc-200" onClick={() => quote(m)}>
                         <MessageSquareReply size={12} />
-                      </button>
-                      <button
-                        type="button"
-                        title="Copiar"
-                        className="cursor-pointer hover:text-zinc-200"
-                        onClick={() => {
-                          void navigator.clipboard.writeText(m.text)
-                          setResult({ ok: true, message: 'Copiado.' })
-                        }}
-                      >
-                        <Copy size={12} />
                       </button>
                       <button type="button" title="Levar para o contexto da demanda" className="cursor-pointer hover:text-zinc-200" onClick={() => toContext(m)}>
                         <ClipboardPlus size={12} />
@@ -249,6 +238,7 @@ export function ChatTab({ d, change, setResult }: Pick<DemandTabProps, 'd' | 'ch
                       <FullText title={`${AI_LABEL[m.ai]} · ${d.key}`} text={m.text} label="" />
                     </span>
                   )}
+                  <CopyBtn text={m.text} title="Copiar a resposta inteira" label="copiar" className={m.failed ? 'ml-auto' : undefined} />
                 </div>
                 {m.failed ? <p className="text-xs text-rose-200/80">{m.text}</p> : m.text.length > 1500 ? <Collapse max={320} className="-m-3 border-0 bg-transparent" fade="#131318"><Md text={m.text} /></Collapse> : <Md text={m.text} />}
               </div>

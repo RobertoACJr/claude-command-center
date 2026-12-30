@@ -29,8 +29,15 @@ body {
 
 input,
 textarea,
-.selectable {
+.selectable,
+.modal-body {
   user-select: text;
+}
+/* Dentro das janelas dá para selecionar qualquer texto, menos o dos botões e abas */
+.modal-body button:not(.selectable),
+.modal-body summary,
+.modal-body [draggable='true'] {
+  user-select: none;
 }
 
 /* Cursor de texto sempre visível (no fundo escuro o padrão às vezes some) */

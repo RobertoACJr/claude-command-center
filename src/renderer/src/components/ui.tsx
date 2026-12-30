@@ -189,7 +189,7 @@ export function Modal({
             </IconButton>
           </div>
         </div>
-        <div className={cn('space-y-4 overflow-y-auto px-5 py-4', max ? 'min-h-0 flex-1' : 'max-h-[70vh]')}>{children}</div>
+        <div className={cn('modal-body space-y-4 overflow-y-auto px-5 py-4', max ? 'min-h-0 flex-1' : 'max-h-[70vh]')}>{children}</div>
         {footer && <div className="flex justify-end gap-2 border-t border-line px-5 py-3">{footer}</div>}
       </div>
     </div>

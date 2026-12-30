@@ -2,6 +2,7 @@ import { app, crashReporter, powerMonitor } from 'electron'
 import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'fs'
 import { basename, join } from 'path'
 import { uptime } from 'os'
+import { execFile } from 'child_process'
 
 /**
  * Relatório de falhas: um log em arquivo do que o app fez ao abrir/fechar e de todo erro fatal
@@ -20,8 +21,13 @@ function dir(): string {
 export const logFile = (): string => join(dir(), 'helice.log')
 const markFile = (): string => join(app.getPath('userData'), '.rodando')
 
+let lastLine = { key: '', at: 0 }
 export function crashLog(kind: string, text: string): void {
   try {
+    // O sistema às vezes manda o mesmo aviso duas vezes (ex: suspender)
+    const key = `${kind}|${text}`
+    if (key === lastLine.key && Date.now() - lastLine.at < 1000) return
+    lastLine = { key, at: Date.now() }
     const f = logFile()
     if (existsSync(f) && statSync(f).size > MAX) renameSync(f, f + '.1')
     appendFileSync(f, `${new Date().toISOString()} [${kind}] ${text.replace(/\n/g, '\n    ')}\n`)
@@ -74,10 +80,13 @@ export function installCrashLog(): { lastEndedBadly: boolean; lastInfo: string; 
     'início',
     `versão ${app.getVersion()} · ${process.platform} ${process.arch} · Electron ${process.versions.electron} · args: ${process.argv.slice(1).join(' ') || '(nenhum)'} · sistema ligado há ${Math.round(uptime())}s · sessão: ${process.env.XDG_SESSION_TYPE ?? '?'} ${process.env.XDG_CURRENT_DESKTOP ?? ''}`
   )
+  // Travou mesmo (tem dump do processo principal de quando ela estava aberta) ou só foi desligada?
+  const openedAt = Date.parse(lastInfo.match(/aberto em (\S+)/)?.[1] ?? '')
+  const crashedAt = lastEndedBadly && openedAt ? mainDumps().filter((t) => t >= openedAt).pop() : undefined
   if (lastEndedBadly)
     crashLog(
       'aviso',
-      `a execução anterior não fechou direito (${lastInfo || 'sem detalhes'})${uptime() < 900 ? ' · o PC acabou de ligar: provavelmente foi desligado sem o app ser avisado (botão, falta de energia, desligamento forçado)' : ''}`
+      `a execução anterior não fechou direito (${lastInfo || 'sem detalhes'})${crashedAt ? ` · o processo principal travou em ${new Date(crashedAt).toISOString()}${uptime() < 900 ? ' (pode ter sido enquanto o PC desligava)' : ''}` : uptime() < 900 ? ' · o PC acabou de ligar: provavelmente foi desligado sem o app ser avisado (botão, falta de energia, desligamento forçado)' : ''}`
     )
 
   process.on('uncaughtException', (err) => crashLog('erro fatal', err?.stack || String(err)))
@@ -122,31 +131,59 @@ export function crashReport(lines = 300): { log: string; file: string; dumps: st
   } catch {
     /* sem log */
   }
-  const dumpsDir = app.getPath('crashDumps')
-  const dumps: string[] = []
+  const found = findDumps()
+  return { log, file: logFile(), dumps: found.slice(-20).map((d) => `${d.path} · ${new Date(d.at).toISOString()} · ${d.type} · ${d.kb} KB`), dumpsDir: app.getPath('crashDumps') }
+}
+
+/** Só as linhas do sistema que ajudam a entender um travamento (o resto do journal não entra no relatório) */
+const JOURNAL = /h[eé]lice|claude-command-center|electron|segfault|trap |oom|out of memory|power.?off|reboot|shutdown|shutting down|session .*(logged out|closed|removed)|gnome-session|x connection|xorg.*(terminat|server)|stopping session|system is/i
+export function journalLines(raw: string): string[] {
+  return raw
+    .split('\n')
+    .filter((l) => JOURNAL.test(l))
+    .map((l) => l.slice(0, 220))
+    .slice(-25)
+}
+
+/** Linux: junta o que o sistema registrou perto dos últimos travamentos do processo principal (a tela mostra e o Copiar leva) */
+export async function withJournal<T extends { log: string }>(r: T): Promise<T> {
+  if (process.platform !== 'linux') return r
+  const parts: string[] = []
+  for (const t of mainDumps().slice(-4)) {
+    const at = (ms: number) => '@' + Math.floor(ms / 1000)
+    const raw = await new Promise<string>((res) =>
+      execFile('journalctl', ['--no-pager', '-o', 'short-iso', '--since', at(t - 45_000), '--until', at(t + 30_000)], { timeout: 8000, maxBuffer: 16 * 1024 * 1024 }, (_e, out) => res(String(out ?? '')))
+    )
+    const lines = journalLines(raw)
+    parts.push(`Travamento em ${new Date(t).toISOString()}: ${lines.length ? 'o sistema registrou por volta dessa hora:\n' + lines.map((l) => '    ' + l).join('\n') : 'o sistema não guardou nada dessa hora'}`)
+  }
+  return parts.length ? { ...r, log: `${r.log}\n\n${parts.join('\n\n')}` } : r
+}
+
+/** Dumps de travamento, do mais antigo para o mais novo (o tipo de processo vem das anotações gravadas no dump) */
+function findDumps(): Array<{ path: string; at: number; type: string; kb: number }> {
+  const out: Array<{ path: string; at: number; type: string; kb: number }> = []
   const walk = (d: string, depth: number) => {
     try {
       for (const n of readdirSync(d)) {
         const p = join(d, n)
-        if (n.endsWith('.dmp')) dumps.push(describeDump(p))
-        else if (depth < 3 && statSync(p).isDirectory()) walk(p, depth + 1)
+        const st = statSync(p)
+        if (n.endsWith('.dmp')) {
+          const m = readFileSync(p).subarray(0, 4 * 1024 * 1024).toString('latin1').match(/ptype[\x00-\x1f]{0,8}([a-z-]{3,30})/)
+          out.push({ path: p, at: st.mtimeMs, type: m ? m[1] : 'tipo ?', kb: Math.round(st.size / 1024) })
+        } else if (depth < 3 && st.isDirectory()) walk(p, depth + 1)
       }
     } catch {
       /* ignora */
     }
   }
-  walk(dumpsDir, 0)
-  return { log, file: logFile(), dumps: dumps.slice(-20), dumpsDir }
+  try {
+    walk(app.getPath('crashDumps'), 0)
+  } catch {
+    /* sem pasta */
+  }
+  return out.sort((a, b) => a.at - b.at)
 }
 
-/** "caminho · data · tipo de processo" (o tipo vem das anotações gravadas no dump) */
-function describeDump(p: string): string {
-  try {
-    const st = statSync(p)
-    const raw = readFileSync(p).subarray(0, 4 * 1024 * 1024).toString('latin1')
-    const m = raw.match(/ptype[\x00-\x1f]{0,8}([a-z-]{3,30})/)
-    return `${p} · ${new Date(st.mtimeMs).toISOString()} · ${m ? m[1] : 'tipo ?'} · ${Math.round(st.size / 1024)} KB`
-  } catch {
-    return p
-  }
-}
+/** Quando o processo principal travou ("browser" é o nome dele nos dumps) */
+const mainDumps = (): number[] => findDumps().filter((d) => d.type === 'browser').map((d) => d.at)

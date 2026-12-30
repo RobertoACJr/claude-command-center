@@ -47,3 +47,10 @@ export function pendingQuestions(d: Pick<Demand, 'devLog'>): string[] {
   if (!last || last.role !== 'ai' || last.failed) return []
   return extractQuestions(last.text).questions
 }
+
+/** Perguntas prontas para colar no chat do supervisor: card, título e a lista numerada */
+export function questionsForSharing(d: Pick<Demand, 'key' | 'title' | 'jira'>, questions: string[]): string {
+  const title = (d.title || d.jira?.summary || '').trim()
+  const plain = questions.map((q) => q.replace(/\*\*(.+?)\*\*/g, '$1').replace(/`([^`]+)`/g, '$1').trim())
+  return `${[d.key, title].filter(Boolean).join(' · ')}\n\n${plain.length === 1 ? plain[0] : plain.map((q, i) => `${i + 1}. ${q}`).join('\n')}`
+}

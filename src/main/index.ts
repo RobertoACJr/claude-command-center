@@ -14,7 +14,7 @@ import { registerDemandsIpc } from './ipc/demands'
 import { composeCmd, dockerStatus, execCommand as dockerExecCommand, hasComposeFile, SAFE_SERVICE, shellCommand as dockerShellCommand, suggestions as dockerSuggestions } from './docker'
 import { envProfiles, envSwitch } from './envfiles'
 import { killPortOwner, portOwner } from './ports'
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Notification, powerMonitor, screen, shell } from 'electron'
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, Notification, powerMonitor, screen, shell } from 'electron'
 import { existsSync, mkdirSync, readdirSync, rmSync } from 'fs'
 import { writeFileAtomic } from './fsutil'
 import { homedir, uptime } from 'os'
@@ -29,7 +29,7 @@ import { checkGuides, guidesInstruction } from './guides'
 import { RunManager } from './runner'
 import { RemoteManager } from './remote'
 import { secrets } from './secrets'
-import { crashLog, crashReport, installCrashLog } from './crashlog'
+import { crashLog, crashReport, installCrashLog, withJournal } from './crashlog'
 import { displaysOff } from './display'
 import { transcribe } from './dictation'
 import { PerfLog, summarizePerf } from './perf'
@@ -1168,6 +1168,14 @@ function createWindow(): void {
           }
         }, ms)
   })
+  // Botão direito: copiar/colar (o Electron não traz esse menu)
+  mainWindow.webContents.on('context-menu', (_e, p) => {
+    const items: Electron.MenuItemConstructorOptions[] = []
+    if (p.isEditable) items.push({ role: 'cut', label: 'Recortar', enabled: p.editFlags.canCut })
+    if (p.isEditable || p.selectionText.trim()) items.push({ role: 'copy', label: 'Copiar', enabled: p.editFlags.canCopy })
+    if (p.isEditable) items.push({ role: 'paste', label: 'Colar', enabled: p.editFlags.canPaste }, { type: 'separator' }, { role: 'selectAll', label: 'Selecionar tudo' })
+    if (items.length && mainWindow) Menu.buildFromTemplate(items).popup({ window: mainWindow })
+  })
   mainWindow.on('show', () => crashLog('janela', `mostrada (${windowState()})`))
   mainWindow.on('hide', () => crashLog('janela', 'escondida (bandeja)'))
   mainWindow.on('minimize', () => crashLog('janela', 'minimizada'))
@@ -1210,7 +1218,7 @@ function createWindow(): void {
 
 function registerIpc(): void {
   registerDemandsIpc({ demands, queue, costs, shots, history, dailyText, dayEndText })
-  ipcMain.handle('crash:report', () => crashReport())
+  ipcMain.handle('crash:report', () => withJournal(crashReport()))
   ipcMain.handle('perf:summary', () => ({ ...summarizePerf(perfLog.all()), recent: perfLog.all().slice(-12).reverse() }))
   ipcMain.handle('perf:clear', () => perfLog.clear())
   ipcMain.handle('dictation:transcribe', (_e, wav: ArrayBuffer) =>
@@ -1218,8 +1226,8 @@ function registerIpc(): void {
   )
   ipcMain.handle('display:off', () => displaysOff(store.get().general.lockOnDisplaysOff))
   ipcMain.handle('crash:openDir', () => shell.openPath(crashReport().file.replace(/[\\/][^\\/]+$/, '')))
-  ipcMain.handle('crash:copy', () => {
-    const r = crashReport(400)
+  ipcMain.handle('crash:copy', async () => {
+    const r = await withJournal(crashReport(400))
     clipboard.writeText(`Relatório do Hélice ${app.getVersion()} (${process.platform})\n\n${r.log}\n\nDumps de travamento: ${r.dumps.length ? r.dumps.join(', ') : 'nenhum'}`)
     return { ok: true, message: 'Relatório copiado. Cole aqui na conversa.' }
   })
@@ -1471,7 +1479,8 @@ function registerIpc(): void {
   // A tela pergunta antes (lista o que está rodando); aqui só executa
   ipcMain.handle('app:busy', () => busyBeforeQuit())
   ipcMain.handle('app:restart', () => {
-    app.relaunch()
+    // Quem reiniciou está na frente do PC: não herda o --hidden de quando abriu com o sistema
+    app.relaunch({ args: process.argv.slice(1).filter((a) => a !== '--hidden') })
     quitting = true
     app.quit()
   })
