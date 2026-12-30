@@ -148,11 +148,11 @@ export function Header({
         </button>
 
         {/* Online · Por perto · Ausente */}
-        <div role="radiogroup" aria-label="Presença" className="relative flex h-9 w-[228px] items-center xl:w-[300px] rounded-lg border border-violet/60 bg-violet/10 p-[3px] transition-all glow-violet" data-testid="presence-switch">
+        <div role="radiogroup" aria-label="Presença" className="relative flex h-9 w-[204px] items-center xl:w-[300px] rounded-lg border border-violet/60 bg-violet/10 p-[3px] transition-all glow-violet" data-testid="presence-switch">
           <span
             className={cn(
-              'absolute top-[3px] h-[28px] w-[74px] rounded-md bg-gradient-to-b from-purple to-violet transition-all duration-300 xl:w-[98px]',
-              mode === 'online' ? 'left-[3px]' : mode === 'perto' ? 'left-[77px] xl:left-[101px]' : 'left-[151px] xl:left-[199px]'
+              'absolute top-[3px] h-[28px] w-[66px] rounded-md bg-gradient-to-b from-purple to-violet transition-all duration-300 xl:w-[98px]',
+              mode === 'online' ? 'left-[3px]' : mode === 'perto' ? 'left-[69px] xl:left-[101px]' : 'left-[135px] xl:left-[199px]'
             )}
           />
           {(
@@ -170,12 +170,12 @@ export function Header({
               title={tip}
               data-testid={`presence-${id}`}
               onClick={go}
-              className={cn('relative z-10 flex w-[74px] cursor-pointer items-center justify-center gap-1 text-[11px] font-semibold whitespace-nowrap xl:w-[98px] xl:gap-1.5 xl:text-xs', mode === id ? 'text-white' : 'text-zinc-500 hover:text-zinc-300')}
+              className={cn('relative z-10 flex w-[66px] cursor-pointer items-center justify-center gap-1 text-[11px] font-semibold whitespace-nowrap xl:w-[98px] xl:gap-1.5 xl:text-xs', mode === id ? 'text-white' : 'text-zinc-500 hover:text-zinc-300')}
             >
               {id === 'perto' ? (
-                <BellRing size={12} className={mode === id ? 'animate-[wiggle_1.8s_ease-in-out_infinite]' : ''} />
+                <BellRing size={12} className={cn('hidden xl:block', mode === id && 'animate-[wiggle_1.8s_ease-in-out_infinite]')} />
               ) : (
-                <span className={cn('h-2 w-2 rounded-full', mode === id ? (id === 'ausente' ? 'animate-pulse bg-white' : 'bg-white') : 'bg-zinc-600')} />
+                <span className={cn('hidden h-2 w-2 rounded-full xl:block', mode === id ? (id === 'ausente' ? 'animate-pulse bg-white' : 'bg-white') : 'bg-zinc-600')} />
               )}
               {label}
             </button>

@@ -159,6 +159,7 @@ function ProjectGit({
   const [log, setLog] = useState<GitLogEntry[] | null>(null)
   const [more, setMore] = useState(false)
   const [stashes, setStashes] = useState<Array<{ ref: string; branch: string; message: string; when: string }>>([])
+  const [allStashes, setAllStashes] = useState(false)
   const [branches, setBranches] = useState<string[] | null>(null)
   const [target, setTarget] = useState('')
   useEffect(() => {
@@ -294,8 +295,8 @@ function ProjectGit({
 
       {stashes.length > 0 && (
         <div className="mt-3 space-y-1 border-t border-line pt-2" data-testid="git-stashes">
-          <div className="text-[11px] text-zinc-500">Guardados (stash)</div>
-          {stashes.map((s) => {
+          <div className="text-[11px] text-zinc-500">Guardados (stash){stashes.length > 5 ? ` · ${stashes.length}` : ''}</div>
+          {(allStashes ? stashes : stashes.slice(0, 5)).map((s) => {
             const here = s.branch === g?.branch
             return (
               <div key={s.ref} className="flex items-center gap-2 text-[11px]">
@@ -337,6 +338,11 @@ function ProjectGit({
               </div>
             )
           })}
+          {stashes.length > 5 && (
+            <button type="button" className="cursor-pointer text-[11px] text-purple hover:underline" onClick={() => setAllStashes(!allStashes)} data-testid="stash-more">
+              {allStashes ? 'mostrar menos' : `mostrar mais ${stashes.length - 5}`}
+            </button>
+          )}
         </div>
       )}
 
