@@ -7,14 +7,15 @@ import { LOGO_PROMPT, LOGO_RINGS, LOGO_TILE } from './logoLayers'
  * Trabalhando (fila, Vigia, demanda): só os anéis giram; o fundo e o >_ ficam parados.
  * Ao parar, a volta em andamento termina: os anéis param exatamente onde começaram (sem pulo).
  */
-export type HelixTone = 'online' | 'away' | 'vigia' | 'perto'
+export type HelixTone = 'online' | 'away' | 'perto'
 
 export function HelixLogo({
   size = 36,
   tone = 'online',
   spin = false,
-  hover: outerHover
-}: {
+  hover: outerHover, watch = false }: {
+  /** Vigia ligada: selo âmbar no canto */
+  watch?: boolean
   size?: number
   tone?: HelixTone
   spin?: boolean
@@ -46,9 +47,7 @@ export function HelixLogo({
     >
       <img src={LOGO_TILE} alt="" draggable={false} className={layer} />
       <img
-        src={LOGO_RINGS[tone === 'perto' ? 'online' : tone]}
-        // Por perto: os anéis roxos puxados para o magenta
-        style={tone === 'perto' ? { filter: 'hue-rotate(48deg) saturate(1.25)' } : undefined}
+        src={LOGO_RINGS[tone]}
         alt=""
         draggable={false}
         className={layer + (turning ? (fast ? ' animate-[spin_1.2s_ease-in-out_infinite]' : ' animate-[spin_2.4s_linear_infinite]') : '')}
@@ -58,6 +57,15 @@ export function HelixLogo({
         }}
       />
       <img src={LOGO_PROMPT} alt="" draggable={false} className={layer} />
+      {/* Vigia ligada: selo âmbar com um olhinho no canto */}
+      {watch && (
+        <svg viewBox="0 0 100 100" className="pointer-events-none absolute" style={{ width: size * 0.44, height: size * 0.44, right: -size * 0.04, bottom: -size * 0.04 }} aria-hidden="true">
+          <circle cx="50" cy="50" r="48" fill="#1a1928" />
+          <circle cx="50" cy="50" r="40" fill="#f2b53a" />
+          <ellipse cx="50" cy="50" rx="25" ry="15" fill="#1a1928" />
+          <circle cx="50" cy="50" r="10" fill="#f2b53a" />
+        </svg>
+      )}
     </span>
   )
 }

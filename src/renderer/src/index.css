@@ -71,13 +71,8 @@ textarea,
   --color-violet: #3f83f2;
   --color-purple: #8fb5f7;
 }
-/* Por perto (Online, longe da tela): magenta, o "modo alerta" */
+/* Por perto (Online, longe da tela): lavanda (o fio lavanda do ícone). A Vigia não muda a cor: ganha o selo âmbar */
 [data-mode='perto'] {
-  --color-violet: #d0459c;
-  --color-purple: #f5a3d3;
-}
-/* Vigia ligado (Online): o destaque vira lavanda (o fio lavanda do ícone) */
-[data-mode='vigia'] {
   --color-violet: #7c6fd6;
   --color-purple: #c2b3fd;
 }

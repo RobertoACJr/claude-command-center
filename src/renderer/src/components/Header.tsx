@@ -56,10 +56,10 @@ export function Header({
     <header className="flex h-16 shrink-0 items-center justify-between border-b border-line bg-bg/80 px-5">
       {/* Mouse em cima do logo ou do nome: a hélice gira e um brilho passa pelo nome */}
       <div className="group flex cursor-default items-center gap-3" onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}>
-        <HelixLogo size={36} tone={!on ? 'away' : nearby ? 'perto' : vigia ? 'vigia' : 'online'} spin={busy} hover={hover} />
+        <HelixLogo size={36} tone={!on ? 'away' : nearby ? 'perto' : 'online'} watch={vigia} spin={busy} hover={hover} />
         <div className="leading-tight">
           <div className="helix-name text-[15px] font-semibold tracking-tight">Hélice</div>
-          <div className={cn('text-[11px]', vigia && on ? 'text-purple' : 'text-zinc-500')}>{vigia && on ? 'vigia de plantão' : 'central de comando'}</div>
+          <div className={cn('text-[11px]', vigia && on ? 'text-[#f2b53a]' : 'text-zinc-500')}>{vigia && on ? 'vigia de plantão' : 'central de comando'}</div>
         </div>
       </div>
 
@@ -204,12 +204,12 @@ function WatcherPill({ state, enabled, onClick }: { state: WatcherState; enabled
   const look = {
     off: { cls: 'border-line bg-card text-zinc-500', icon: <EyeOff size={14} />, label: 'Vigia' },
     idle: {
-      cls: 'border-violet-300/50 bg-violet-300/15 text-violet-200',
+      cls: 'border-[#f2b53a]/50 bg-[#f2b53a]/10 text-[#f8d48a]',
       icon: <Eye size={14} />,
       label: mmss ? `Vigia · ${mmss}` : 'Vigia'
     },
     checking: {
-      cls: 'border-violet/50 bg-violet/10 text-purple',
+      cls: 'border-[#f2b53a]/50 bg-[#f2b53a]/10 text-[#f8d48a]',
       icon: <Loader2 size={14} className="animate-spin" />,
       label: 'Verificando…'
     },

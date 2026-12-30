@@ -456,7 +456,7 @@ export default function App() {
   // Bloqueado (falta integração) não conta como ligado: nada de cor do Vigia nem faixa
   const vigiaOn = !!config?.watcher.enabled && (watcher.phase === 'idle' || watcher.phase === 'checking')
   useEffect(() => {
-    document.documentElement.dataset.mode = config?.status === 'off' ? 'away' : config?.nearbySince ? 'perto' : vigiaOn ? 'vigia' : 'online'
+    document.documentElement.dataset.mode = config?.status === 'off' ? 'away' : config?.nearbySince ? 'perto' : 'online'
   }, [config?.status, config?.nearbySince, vigiaOn])
 
   // ---------- branches ----------

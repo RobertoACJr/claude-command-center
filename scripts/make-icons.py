@@ -4,7 +4,8 @@ três anéis entrelaçados (azul, roxo, lavanda) com o >_ no meio.
 
 - App (.png de vários tamanhos, .ico e .icns do Mac): a arte com os cantos transparentes.
 - Bandeja e logo do app: os anéis são separados do fundo para girar sozinhos,
-  e cada modo acende a sua cor: Online = os três; Ausente = o azul; Vigia = o lavanda.
+  e cada modo acende a sua cor: Online = os três; Ausente = o azul; Por perto = o lavanda.
+  A Vigia ligada ganha um selo âmbar com um olhinho no canto.
 Precisa de Pillow e numpy. Uso: python3 scripts/make-icons.py"""
 import base64, io, os
 import numpy as np
@@ -13,7 +14,9 @@ from PIL import Image
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC = os.path.join(ROOT, 'build', 'icon-source.png')
 DIM = np.array([113, 113, 122], float)  # cinza para onde vão os anéis apagados
-TONES = {'online': ('blue', 'purple', 'pink'), 'away': ('blue',), 'vigia': ('pink',)}
+TONES = {'online': ('blue', 'purple', 'pink'), 'away': ('blue',), 'perto': ('pink',)}
+# Vigia ligada: selo âmbar com um olhinho no canto (não é presença, então não tem hélice própria)
+VIGIA_BADGE = (242, 181, 58, 255)
 
 src = np.array(Image.open(SRC).convert('RGB')).astype(float)
 lum = src.sum(2)
@@ -134,26 +137,40 @@ rings = {t: centered(im) for t, im in rings.items()}
 prompt = centered(prompt)
 
 
-def tray_frame(tone, angle, size=64):
+def with_badge(img):
+    from PIL import ImageDraw
+    d = ImageDraw.Draw(img)
+    cx, cy, r = 818, 818, 178
+    d.ellipse([cx - r - 26, cy - r - 26, cx + r + 26, cy + r + 26], fill=(26, 25, 40, 255))
+    d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=VIGIA_BADGE)
+    d.ellipse([cx - 112, cy - 66, cx + 112, cy + 66], fill=(26, 25, 40, 255))
+    d.ellipse([cx - 44, cy - 44, cx + 44, cy + 44], fill=VIGIA_BADGE)
+    return img
+
+
+def tray_frame(tone, angle, size=64, badge=False):
     base = tile.copy()
     base.alpha_composite(rings[tone].rotate(-angle, resample=Image.BICUBIC))
     base.alpha_composite(prompt)
+    if badge:
+        base = with_badge(base)
     return base.resize((size, size), Image.LANCZOS)
 
 
 ts = ['// Gerado por scripts/make-icons.py: quadros da hélice na bandeja (64px). Não edite à mão.',
-      "export type TrayTone = 'online' | 'away' | 'vigia'",
+      "export type TrayTone = 'online' | 'away' | 'perto' | 'online-vigia' | 'away-vigia' | 'perto-vigia'",
       'export const TRAY_FRAMES: Record<TrayTone, string[]> = {']
 for tone in TONES:
-    ts.append(f'  {tone}: [')
-    ts += [f"    '{data_url(tray_frame(tone, k * 30))}'," for k in range(12)]
-    ts.append('  ],')
+    for badge in (False, True):
+        ts.append(f"  '{tone}{'-vigia' if badge else ''}': [")
+        ts += [f"    '{data_url(tray_frame(tone, k * 30, badge=badge))}'," for k in range(12)]
+        ts.append('  ],')
 ts.append('}')
 open(os.path.join(ROOT, 'src', 'main', 'trayFrames.ts'), 'w').write('\n'.join(ts) + '\n')
 
 # ---- Logo do app (React): anéis de cada modo, o >_ e o fundo, 144px (nítido em telas 2x)
 lg = ['// Gerado por scripts/make-icons.py: camadas do logo da Hélice. Não edite à mão.',
-      "export const LOGO_RINGS: Record<'online' | 'away' | 'vigia', string> = {"]
+      "export const LOGO_RINGS: Record<'online' | 'away' | 'perto', string> = {"]
 for tone in TONES:
     lg.append(f"  {tone}: '{data_url(rings[tone].resize((144, 144), Image.LANCZOS))}',")
 lg.append('}')

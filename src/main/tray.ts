@@ -77,7 +77,7 @@ export class AppTray {
   update(cfg: AppConfig, watcherOn: boolean): void {
     if (!this.tray) return
     const away = cfg.status === 'off'
-    this.setActivity(this.busy, away ? 'away' : watcherOn ? 'vigia' : 'online')
+    this.setActivity(this.busy, `${away ? 'away' : cfg.nearbySince ? 'perto' : 'online'}${watcherOn ? '-vigia' : ''}` as TrayTone)
     const pending = cfg.alerts.filter((a) => a.status === 'pending').length
     this.tray.setToolTip(
       `Hélice · ${away ? 'Ausente' : cfg.nearbySince ? 'Por perto' : 'Online'}${watcherOn ? ' · Vigia ligado' : ''}` +

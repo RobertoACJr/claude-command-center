@@ -47,6 +47,7 @@ import { checkTools } from './setup'
 import { Updater } from './updater'
 import { readFileSync, writeFileSync } from 'fs'
 import { Watcher, toAlert } from './watcher'
+import type { TrayTone } from './trayFrames'
 import { ProjectProcesses } from './projects'
 import { AppTray, applyOpenAtLogin } from './tray'
 import { History } from './history'
@@ -367,8 +368,9 @@ function refreshTrayActivity(): void {
     const busy =
       queue.state().tasks.some((t) => t.status === 'rodando') || watcher.getState().phase === 'checking' || demands.busyList().length > 0
     const phase = watcher.getState().phase
-    const tone = store.get().status === 'off' ? 'away' : phase === 'idle' || phase === 'checking' ? 'vigia' : 'online'
-    tray.setActivity(busy, tone)
+    const watching = store.get().watcher.enabled && (phase === 'idle' || phase === 'checking')
+    const base = store.get().status === 'off' ? 'away' : store.get().nearbySince ? 'perto' : 'online'
+    tray.setActivity(busy, (watching ? `${base}-vigia` : base) as TrayTone)
   } catch {
     /* durante a inicialização algum ainda não existe */
   }
