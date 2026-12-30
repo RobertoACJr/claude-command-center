@@ -1,6 +1,6 @@
 // Tela de mudanças: arquivos alterados à esquerda e o diff à direita, sem abrir o editor.
 // Clicar no número da linha abre o arquivo no editor, naquela linha.
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Check, ChevronDown, ChevronRight, Code2, FileDiff, Folder, Loader2, RefreshCw, Sparkles, GitCommitHorizontal, Upload } from 'lucide-react'
 import type { DiffFile, DiffSummary, DiffText, GitLogEntry, Project } from '@shared/types'
 import { parseUnified } from '@shared/diff'
@@ -102,6 +102,11 @@ export function DiffModal({
   }, [sel, sum?.ref, open])
 
   const lines = useMemo(() => (text && !text.binary ? parseUnified(text.text) : []), [text])
+  // Trocou de arquivo: volta para o topo (não fica no fim do anterior)
+  const viewRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    viewRef.current?.scrollTo({ top: 0, left: 0 })
+  }, [sel, text])
   const totals = useMemo(() => {
     const f = sum?.files ?? []
     return { add: f.reduce((a, x) => a + (x.add ?? 0), 0), del: f.reduce((a, x) => a + (x.del ?? 0), 0) }
@@ -390,7 +395,7 @@ export function DiffModal({
             </ul>
           </div>
 
-          <div className="min-w-0 flex-1 overflow-auto rounded-lg border border-line bg-bg/40 font-mono text-[12px] leading-[1.55]" data-testid="diff-view">
+          <div ref={viewRef} className="min-w-0 flex-1 overflow-auto rounded-lg border border-line bg-bg/40 font-mono text-[12px] leading-[1.55]" data-testid="diff-view">
             {file && (
               <div className="sticky top-0 z-10 flex items-center gap-2 border-b border-line bg-card px-3 py-1.5 font-sans text-xs">
                 <span className="min-w-0 flex-1 truncate text-zinc-200">{file.oldPath ? `${file.oldPath} → ${file.path}` : file.path}</span>

@@ -11,6 +11,7 @@ export interface TrayActions {
   setAway: () => void
   goOnline: () => void
   displaysOff: () => void
+      setNearby: (on: boolean) => void
       toggleWatcher: () => void
   quit: () => void
 }
@@ -79,13 +80,14 @@ export class AppTray {
     this.setActivity(this.busy, away ? 'away' : watcherOn ? 'vigia' : 'online')
     const pending = cfg.alerts.filter((a) => a.status === 'pending').length
     this.tray.setToolTip(
-      `Hélice · ${away ? 'Ausente' : 'Online'}${watcherOn ? ' · Vigia ligado' : ''}` +
+      `Hélice · ${away ? 'Ausente' : cfg.nearbySince ? 'Por perto' : 'Online'}${watcherOn ? ' · Vigia ligado' : ''}` +
         (pending ? ` · ${pending} pedido(s)` : '')
     )
     const menu = Menu.buildFromTemplate([
       { label: 'Abrir a Hélice', click: () => this.actions.show() },
       { type: 'separator' },
-      { label: 'Online (no PC)', type: 'radio', checked: !away, click: () => away && this.actions.goOnline() },
+      { label: 'Online (no PC)', type: 'radio', checked: !away && !cfg.nearbySince, click: () => (away ? this.actions.goOnline() : cfg.nearbySince && this.actions.setNearby(false)) },
+      { label: 'Por perto (alarme alto)', type: 'radio', checked: !away && !!cfg.nearbySince, click: () => !cfg.nearbySince && this.actions.setNearby(true) },
       { label: 'Ausente', type: 'radio', checked: away, click: () => !away && this.actions.setAway() },
       { label: 'Monitorar Google Chat', type: 'checkbox', checked: cfg.watcher.enabled, click: () => this.actions.toggleWatcher() },
       { type: 'separator' },

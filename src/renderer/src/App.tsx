@@ -41,6 +41,7 @@ import {
 } from './components/TerminalsPanel'
 import { Button, ConfirmModal } from './components/ui'
 import { Dictation } from './components/Dictation'
+import { NearbyMode } from './components/Nearby'
 import { ApprovalModal } from './components/ApprovalModal'
 import { HistoryModal } from './components/HistoryModal'
 import { CommandPalette, type PaletteItem } from './components/CommandPalette'
@@ -455,8 +456,8 @@ export default function App() {
   // Bloqueado (falta integração) não conta como ligado: nada de cor do Vigia nem faixa
   const vigiaOn = !!config?.watcher.enabled && (watcher.phase === 'idle' || watcher.phase === 'checking')
   useEffect(() => {
-    document.documentElement.dataset.mode = config?.status === 'off' ? 'away' : vigiaOn ? 'vigia' : 'online'
-  }, [config?.status, vigiaOn])
+    document.documentElement.dataset.mode = config?.status === 'off' ? 'away' : config?.nearbySince ? 'perto' : vigiaOn ? 'vigia' : 'online'
+  }, [config?.status, config?.nearbySince, vigiaOn])
 
   // ---------- branches ----------
   const [gitInfos, setGitInfos] = useState<Record<string, GitInfo | null>>({})
@@ -811,6 +812,8 @@ export default function App() {
     <div className="flex h-full flex-col">
       <Header
         status={config.status}
+        nearby={!!config.nearbySince}
+        onNearby={async (on) => setConfig(await window.api.setNearby(on))}
         onToggle={togglePresence}
         watcher={watcher}
         watcherEnabled={config.watcher.enabled}
@@ -902,6 +905,16 @@ export default function App() {
       )}
       {away && (
         <AwayBanner since={config.statusSince} watcher={watcher} remoteActive={activeRemote.length} onBack={togglePresence} />
+      )}
+      {!away && config.nearbySince > 0 && (
+        <NearbyMode
+          since={config.nearbySince}
+          cfg={config.general.nearby}
+          approvals={approvalQueue}
+          demands={demands}
+          onOpenDemand={(id) => setDemandOpen({ id })}
+          onBack={async () => setConfig(await window.api.setNearby(false))}
+        />
       )}
 
       <main className="relative flex min-h-0 min-w-0 flex-1 gap-3 overflow-x-hidden p-4">

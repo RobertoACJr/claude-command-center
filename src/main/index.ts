@@ -518,7 +518,11 @@ const plans = new PlanRunner({
   setPlan: (id, plan, note) => demands.setPlan(id, plan, note),
   queue,
   limits: (projectId) => ({ fiveHour: limits.fiveHour(accountOf(store.get(), projectId)?.id ?? ''), capPct: store.get().ai.sessionCapPct }),
-  notify: (title, body, demandId) => notify(title, body, `demand:${demandId}`, 'demanda', 'unfocused'),
+  notify: (title, body, demandId) => {
+    notify(title, body, `demand:${demandId}`, 'demanda', 'unfocused')
+    // Por perto: plano parou/terminou/esperando liberar também toca o alarme
+    if (store.get().nearbySince > 0) send('nearby:event', { id: `plan:${demandId}:${Date.now()}`, demandId, text: `${title}. ${body}` })
+  },
   askRelease: (d, ph, text) => {
     if (telegramReady()) tg.askRelease(d, ph, text, () => plans.release(d.id))
   }
@@ -610,7 +614,10 @@ const automation = new Automation(runs, appLog)
 const approvalTelegram = new Map<string, number>()
 const approvals = new ApprovalServer({
   planRunning: (demandId) => !!demands.get(demandId)?.plan?.running,
-  autoApprove: (demandId) => (!!demandId && !!demands.get(demandId)?.autoApprove) || (store.get().general.approveAllUntil ?? 0) > Date.now(),
+  autoApprove: (demandId) =>
+    (!!demandId && !!demands.get(demandId)?.autoApprove) ||
+    (store.get().general.approveAllUntil ?? 0) > Date.now() ||
+    (store.get().nearbySince > 0 && store.get().general.nearby.autoApprove),
   onDemandAll: (demandId) => {
     const d = demands.get(demandId)
     if (d) demands.save({ ...d, autoApprove: true })
@@ -625,7 +632,7 @@ const approvals = new ApprovalServer({
     const cfg = store.get()
     notify('🔐 O Claude pede permissão', `${r.scopeName}: ${r.toolName} ${r.summary}`.slice(0, 200), undefined, 'permissao')
     // No modo Ausente (ou se a ordem veio do Telegram), pergunta também pelo Telegram
-    if ((cfg.status === 'off' || tg.isTelegramRun(r.runId)) && cfg.telegram.interactive && telegramReady()) {
+    if ((cfg.status === 'off' || (cfg.nearbySince > 0 && cfg.general.nearby.telegram) || tg.isTelegramRun(r.runId)) && cfg.telegram.interactive && telegramReady()) {
       void sendTelegramMessage(
         cfg.telegram.chatId,
         `🔐 <b>O Claude pede permissão</b> · ${escapeHtml(r.scopeName)}\n\n<b>${escapeHtml(r.toolName)}</b>\n<code>${escapeHtml(r.summary.slice(0, 600))}</code>`,
@@ -705,7 +712,7 @@ async function telegramStatus(): Promise<string> {
     .filter((s) => s.state === 'running' || s.state === 'starting')
     .map((s) => cfg.projects.find((p) => p.id === s.projectId)?.name ?? '?')
   return [
-    cfg.status === 'off' ? `🌙 <b>Ausente</b> desde ${fmtTime(cfg.statusSince)}` : `🟣 <b>Online</b> (no PC)`,
+    cfg.status === 'off' ? `🌙 <b>Ausente</b> desde ${fmtTime(cfg.statusSince)}` : cfg.nearbySince ? `🔔 <b>Por perto</b> desde ${fmtTime(cfg.nearbySince)}` : `🟣 <b>Online</b> (no PC)`,
     `👁 Vigia: ${st.phase === 'idle' || st.phase === 'checking' ? 'ligado' : st.phase === 'blocked' ? 'bloqueado' : 'desligado'}${st.lastResult ? ` · último: ${escapeHtml(st.lastResult)}` : ''}`,
     `🔔 Pedidos pendentes: ${pending.length}`,
     `▶ Projetos rodando: ${running.length ? escapeHtml(running.join(', ')) : 'nenhum'}`,
@@ -964,7 +971,8 @@ function notify(
   // Configurações → Geral → Avisos: cada tipo diz se vai para o sistema e para o Telegram
   const pref = cfg.general.notify[kind]
   const tgWhen = toTelegram === false ? 'nunca' : pref.telegram
-  if ((tgWhen === 'sempre' || (tgWhen === 'ausente' && cfg.status === 'off')) && cfg.telegram.forwardNotifications && telegramReady()) {
+  const awayish = cfg.status === 'off' || (cfg.nearbySince > 0 && cfg.general.nearby.telegram)
+  if ((tgWhen === 'sempre' || (tgWhen === 'ausente' && awayish)) && cfg.telegram.forwardNotifications && telegramReady()) {
     void sendTelegramMessage(cfg.telegram.chatId, `🔔 <b>${escapeHtml(title)}</b>\n${escapeHtml(body)}`)
   }
   const focused = !!mainWindow?.isVisible() && mainWindow.isFocused()
@@ -1051,6 +1059,11 @@ const tray = new AppTray(trayIcon, {
   },
   toggleWatcher: () => store.setWatcherEnabled(watcher.getState().phase === 'off'),
   displaysOff: () => void displaysOff(store.get().general.lockOnDisplaysOff).then((r) => !r.ok && appLog({ kind: 'error', text: `[Monitores] ${r.message}` })),
+  setNearby: (on) => {
+    if (store.get().status === 'off') setPresence('on', true)
+    send('config:changed', store.setNearby(on))
+    tray.update(store.get(), store.get().watcher.enabled)
+  },
   quit: () => {
     if (!confirmQuit('fechar')) return
     quitting = true
@@ -1215,9 +1228,18 @@ function registerIpc(): void {
   ipcMain.handle('mini:showMain', (_e, target?: string) => showWindow(typeof target === 'string' && target ? (target as NotificationTarget) : undefined))
   ipcMain.handle('config:get', () => store.get())
   ipcMain.handle('config:setStatus', (_e, status: PresenceStatus) => setPresence(status))
-  ipcMain.handle('presence:set', (_e, status: PresenceStatus, opts?: { keepRemote?: boolean }) =>
-    setPresence(status === 'off' ? 'off' : 'on', opts?.keepRemote ?? true)
-  )
+  ipcMain.handle('presence:set', (_e, status: PresenceStatus, opts?: { keepRemote?: boolean }) => {
+    // Escolheu Online de propósito: sai do Por perto
+    if (status !== 'off' && store.get().nearbySince) store.setNearby(false)
+    return setPresence(status === 'off' ? 'off' : 'on', opts?.keepRemote ?? true)
+  })
+  ipcMain.handle('presence:nearby', (_e, on: boolean) => {
+    if (store.get().status === 'off') setPresence('on', true)
+    const cfg = store.setNearby(on === true)
+    appLog({ kind: 'info', text: on ? '[Presença] Por perto: alarme ligado' : '[Presença] Por perto desligado' })
+    tray.update(store.get(), store.get().watcher.enabled)
+    return cfg
+  })
   ipcMain.handle('projects:save', (_e, p: Project) => store.saveProject(p))
   ipcMain.handle('projects:delete', (_e, id: string) => store.deleteProject(id))
   ipcMain.handle('scripts:save', (_e, s: Script) => store.saveScript(s))

@@ -71,6 +71,11 @@ textarea,
   --color-violet: #3f83f2;
   --color-purple: #8fb5f7;
 }
+/* Por perto (Online, longe da tela): magenta, o "modo alerta" */
+[data-mode='perto'] {
+  --color-violet: #d0459c;
+  --color-purple: #f5a3d3;
+}
 /* Vigia ligado (Online): o destaque vira lavanda (o fio lavanda do ícone) */
 [data-mode='vigia'] {
   --color-violet: #7c6fd6;
@@ -221,4 +226,18 @@ input[type='checkbox']:disabled {
 }
 body.hints-on .hint {
   display: block;
+}
+
+/* Sino do "Por perto" balançando */
+@keyframes wiggle {
+  0%, 60%, 100% { transform: rotate(0); }
+  10% { transform: rotate(14deg); }
+  20% { transform: rotate(-12deg); }
+  30% { transform: rotate(8deg); }
+  40% { transform: rotate(-5deg); }
+}
+/* Faixa do "Por perto" com alerta pendente: pulsa devagar */
+@keyframes nearby-pulse {
+  0%, 100% { background-color: color-mix(in srgb, var(--color-violet) 14%, transparent); }
+  50% { background-color: color-mix(in srgb, var(--color-violet) 30%, transparent); }
 }

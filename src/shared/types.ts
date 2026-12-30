@@ -288,6 +288,8 @@ export interface GeneralPrefs {
   approveAllUntil?: number
   /** A jornada segue a branch: troca de branch troca a demanda contada, e volta a contar depois de pausar por inatividade */
   worklogFollowBranch?: boolean
+  /** Modo "Por perto": alarme na saída de áudio escolhida, repetindo até você resolver */
+  nearby: NearbyConfig
   /** Bloquear a tela antes de desligar os monitores */
   lockOnDisplaysOff?: boolean
   /** Posição e tamanho da janela flutuante */
@@ -760,6 +762,8 @@ export interface AppConfig {
   status: PresenceStatus
   /** Desde quando está no status atual */
   statusSince: number
+  /** Modo "Por perto" (Online, mas longe da tela): desde quando; 0 = desligado */
+  nearbySince: number
   general: GeneralPrefs
   projects: Project[]
   scripts: Script[]
@@ -1506,6 +1510,22 @@ export interface PrStatus {
   at: number
 }
 
+export interface NearbyConfig {
+  /** deviceId da saída de áudio do alarme ('' = a padrão do sistema) e o nome dela */
+  deviceId: string
+  deviceLabel: string
+  /** 0 a 1 */
+  volume: number
+  /** De quanto em quanto tempo o alarme repete enquanto ninguém resolve (s) */
+  repeatSec: number
+  /** Uma voz fala o que aconteceu (sai na saída padrão: o fone) */
+  voice: boolean
+  /** Libera sozinho o que não é arriscado (push, apagar e reset continuam esperando você) */
+  autoApprove: boolean
+  /** Manda também no Telegram (permissões com botões) */
+  telegram: boolean
+}
+
 /** Medições de uma execução do Claude (para achar o que deixa os agentes lentos) */
 export interface RunPerf {
   /** Do início do processo até o Claude estar pronto (carregar MCPs, plugins, sessão) */
@@ -1942,6 +1962,10 @@ export interface CommandCenterApi {
 
   getConfig(): Promise<AppConfig>
   setStatus(status: PresenceStatus): Promise<AppConfig>
+  /** Liga/desliga o modo Por perto (fica Online) */
+  setNearby(on: boolean): Promise<AppConfig>
+  /** Por perto: eventos que tocam o alarme (plano parou, terminou, esperando liberar) */
+  onNearbyEvent(cb: (e: { id: string; demandId: string; text: string }) => void): () => void
   saveProject(project: Project): Promise<AppConfig>
   deleteProject(id: string): Promise<AppConfig>
   saveScript(script: Script): Promise<AppConfig>

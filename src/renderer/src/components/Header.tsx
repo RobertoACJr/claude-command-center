@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Columns3, Command, Eye, EyeOff, History, ListTodo, Loader2, Settings, TerminalSquare, RefreshCw } from 'lucide-react'
+import { BellRing, Columns3, Command, Eye, EyeOff, History, ListTodo, Loader2, Settings, TerminalSquare, RefreshCw } from 'lucide-react'
 import type { CostGuard, NotificationTarget, PresenceStatus, WatcherState } from '@shared/types'
 import { NotificationBell } from './NotificationBell'
 import { HelixLogo } from './HelixLogo'
@@ -9,6 +9,8 @@ import { cn } from '../lib/utils'
 
 export function Header({
   status,
+  nearby,
+  onNearby,
   onToggle,
   watcher,
   watcherEnabled,
@@ -34,6 +36,9 @@ export function Header({
   queueRunning: boolean
   costGuard: CostGuard | null
   status: PresenceStatus
+  /** Online, mas longe da tela (alarme alto) */
+  nearby: boolean
+  onNearby: (on: boolean) => void
   onToggle: () => void
   watcher: WatcherState
   watcherEnabled: boolean
@@ -44,13 +49,14 @@ export function Header({
   onOpenPalette: () => void
 }) {
   const on = status === 'on'
+  const mode = !on ? 'ausente' : nearby ? 'perto' : 'online'
   const [hover, setHover] = useState(false)
   const vigia = watcherEnabled && (watcher.phase === 'idle' || watcher.phase === 'checking')
   return (
     <header className="flex h-16 shrink-0 items-center justify-between border-b border-line bg-bg/80 px-5">
       {/* Mouse em cima do logo ou do nome: a hélice gira e um brilho passa pelo nome */}
       <div className="group flex cursor-default items-center gap-3" onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}>
-        <HelixLogo size={36} tone={!on ? 'away' : vigia ? 'vigia' : 'online'} spin={busy} hover={hover} />
+        <HelixLogo size={36} tone={!on ? 'away' : nearby ? 'perto' : vigia ? 'vigia' : 'online'} spin={busy} hover={hover} />
         <div className="leading-tight">
           <div className="helix-name text-[15px] font-semibold tracking-tight">Hélice</div>
           <div className={cn('text-[11px]', vigia && on ? 'text-purple' : 'text-zinc-500')}>{vigia && on ? 'vigia de plantão' : 'central de comando'}</div>
@@ -141,39 +147,40 @@ export function Header({
           <Settings size={16} />
         </button>
 
-        <button
-          type="button"
-          role="switch"
-          aria-checked={on}
-          onClick={onToggle}
-          title={on ? 'Ir para o modo Ausente' : 'Voltar ao PC (Online)'}
-          className="relative flex h-9 w-[204px] cursor-pointer items-center rounded-lg border border-violet/60 bg-violet/10 p-[3px] transition-all glow-violet"
-        >
+        {/* Online · Por perto · Ausente */}
+        <div role="radiogroup" aria-label="Presença" className="relative flex h-9 w-[228px] items-center xl:w-[300px] rounded-lg border border-violet/60 bg-violet/10 p-[3px] transition-all glow-violet" data-testid="presence-switch">
           <span
             className={cn(
-              'absolute top-[3px] h-[28px] w-[98px] rounded-md bg-gradient-to-b from-purple to-violet transition-all duration-300',
-              on ? 'left-[3px]' : 'left-[101px]'
+              'absolute top-[3px] h-[28px] w-[74px] rounded-md bg-gradient-to-b from-purple to-violet transition-all duration-300 xl:w-[98px]',
+              mode === 'online' ? 'left-[3px]' : mode === 'perto' ? 'left-[77px] xl:left-[101px]' : 'left-[151px] xl:left-[199px]'
             )}
           />
-          <span
-            className={cn(
-              'relative z-10 flex w-[98px] items-center justify-center gap-1.5 text-xs font-semibold',
-              on ? 'text-white' : 'text-zinc-500'
-            )}
-          >
-            <span className={cn('h-2 w-2 rounded-full', on ? 'bg-white' : 'bg-zinc-600')} />
-            Online
-          </span>
-          <span
-            className={cn(
-              'relative z-10 flex w-[98px] items-center justify-center gap-1.5 text-xs font-semibold',
-              on ? 'text-zinc-500' : 'text-white'
-            )}
-          >
-            <span className={cn('h-2 w-2 rounded-full', on ? 'bg-zinc-600' : 'animate-pulse bg-white')} />
-            Ausente
-          </span>
-        </button>
+          {(
+            [
+              ['online', 'Online', 'No PC: avisos normais', () => (mode === 'ausente' ? onToggle() : mode === 'perto' && onNearby(false))],
+              ['perto', 'Por perto', 'Longe da tela (jogando, café): alarme alto na saída que você escolher, repetindo até você resolver', () => mode !== 'perto' && onNearby(true)],
+              ['ausente', 'Ausente', 'Fora: piloto automático, avisos no Telegram', () => mode !== 'ausente' && onToggle()]
+            ] as const
+          ).map(([id, label, tip, go]) => (
+            <button
+              key={id}
+              type="button"
+              role="radio"
+              aria-checked={mode === id}
+              title={tip}
+              data-testid={`presence-${id}`}
+              onClick={go}
+              className={cn('relative z-10 flex w-[74px] cursor-pointer items-center justify-center gap-1 text-[11px] font-semibold whitespace-nowrap xl:w-[98px] xl:gap-1.5 xl:text-xs', mode === id ? 'text-white' : 'text-zinc-500 hover:text-zinc-300')}
+            >
+              {id === 'perto' ? (
+                <BellRing size={12} className={mode === id ? 'animate-[wiggle_1.8s_ease-in-out_infinite]' : ''} />
+              ) : (
+                <span className={cn('h-2 w-2 rounded-full', mode === id ? (id === 'ausente' ? 'animate-pulse bg-white' : 'bg-white') : 'bg-zinc-600')} />
+              )}
+              {label}
+            </button>
+          ))}
+        </div>
       </div>
     </header>
   )

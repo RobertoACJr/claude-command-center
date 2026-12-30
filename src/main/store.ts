@@ -30,7 +30,9 @@ function defaults(): AppConfig {
     version: 1,
     status: 'on',
     statusSince: Date.now(),
+    nearbySince: 0,
     general: {
+      nearby: { deviceId: '', deviceLabel: '', volume: 0.8, repeatSec: 60, voice: true, autoApprove: false, telegram: true },
       closeToTray: true,
       openAtLogin: false,
       trayHintShown: false,
@@ -183,12 +185,22 @@ function normalize(raw: unknown): AppConfig {
     version: 1,
     status: r.status === 'off' ? 'off' : 'on',
     statusSince: typeof r.statusSince === 'number' ? r.statusSince : Date.now(),
+    nearbySince: r.status !== 'off' && typeof r.nearbySince === 'number' ? r.nearbySince : 0,
     general: {
       closeToTray: bool(r.general?.closeToTray, true),
       openAtLogin: bool(r.general?.openAtLogin, false),
       trayHintShown: bool(r.general?.trayHintShown, false),
       displaysOffOnAway: bool(r.general?.displaysOffOnAway, false),
       worklogFollowBranch: bool(r.general?.worklogFollowBranch, false),
+      nearby: {
+        deviceId: typeof r.general?.nearby?.deviceId === 'string' ? r.general.nearby.deviceId : '',
+        deviceLabel: typeof r.general?.nearby?.deviceLabel === 'string' ? r.general.nearby.deviceLabel : '',
+        volume: typeof r.general?.nearby?.volume === 'number' ? Math.max(0.05, Math.min(1, r.general.nearby.volume)) : 0.8,
+        repeatSec: typeof r.general?.nearby?.repeatSec === 'number' ? Math.max(20, Math.min(600, Math.round(r.general.nearby.repeatSec))) : 60,
+        voice: bool(r.general?.nearby?.voice, true),
+        autoApprove: bool(r.general?.nearby?.autoApprove, false),
+        telegram: bool(r.general?.nearby?.telegram, true)
+      },
       approveAllUntil: typeof r.general?.approveAllUntil === 'number' && r.general.approveAllUntil > Date.now() ? r.general.approveAllUntil : 0,
       lockOnDisplaysOff: bool(r.general?.lockOnDisplaysOff, false),
       miniBounds:
@@ -514,6 +526,14 @@ class ConfigStore {
         d.watcher.awayOff = false
       }
       d.status = status
+      if (status === 'off') d.nearbySince = 0
+    })
+  }
+
+  setNearby(on: boolean): AppConfig {
+    return this.update((d) => {
+      d.status = 'on'
+      d.nearbySince = on ? Date.now() : 0
     })
   }
 
@@ -551,7 +571,7 @@ class ConfigStore {
     if (!raw || typeof raw !== 'object') throw new Error('não é uma configuração')
     const incoming = normalize(raw)
     this.update((d) => {
-      const keep = { status: d.status, statusSince: d.statusSince, alerts: d.alerts, watcher: d.watcher }
+      const keep = { status: d.status, statusSince: d.statusSince, nearbySince: d.nearbySince, alerts: d.alerts, watcher: d.watcher }
       Object.assign(d, incoming, keep, {
         watcher: { ...incoming.watcher, seen: keep.watcher.seen, lastCheckAt: keep.watcher.lastCheckAt }
       })

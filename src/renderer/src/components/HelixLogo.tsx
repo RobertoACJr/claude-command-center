@@ -7,7 +7,7 @@ import { LOGO_PROMPT, LOGO_RINGS, LOGO_TILE } from './logoLayers'
  * Trabalhando (fila, Vigia, demanda): só os anéis giram; o fundo e o >_ ficam parados.
  * Ao parar, a volta em andamento termina: os anéis param exatamente onde começaram (sem pulo).
  */
-export type HelixTone = 'online' | 'away' | 'vigia'
+export type HelixTone = 'online' | 'away' | 'vigia' | 'perto'
 
 export function HelixLogo({
   size = 36,
@@ -46,7 +46,9 @@ export function HelixLogo({
     >
       <img src={LOGO_TILE} alt="" draggable={false} className={layer} />
       <img
-        src={LOGO_RINGS[tone]}
+        src={LOGO_RINGS[tone === 'perto' ? 'online' : tone]}
+        // Por perto: os anéis roxos puxados para o magenta
+        style={tone === 'perto' ? { filter: 'hue-rotate(48deg) saturate(1.25)' } : undefined}
         alt=""
         draggable={false}
         className={layer + (turning ? (fast ? ' animate-[spin_1.2s_ease-in-out_infinite]' : ' animate-[spin_2.4s_linear_infinite]') : '')}

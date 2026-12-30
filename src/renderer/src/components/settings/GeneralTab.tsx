@@ -27,6 +27,8 @@ import { isProdEnv } from '@shared/vars'
 import { ClaudePermsEditor } from '../ClaudePermsEditor'
 import { Copy, SetupTab, TOOLS, type Os } from '../SetupTab'
 import { useAis } from '../../lib/ais'
+import { audioOutputs, playAlarm } from '../Nearby'
+import { BellRing } from 'lucide-react'
 import { HelpTip, Section, SecretInput, Result, useBusy, Spin, CHECK_STYLE, fmtWhen, CheckList, CheckBadge, Switch, IconBtn, type SaveFn } from './shared'
 
 export function SyncSection({ config, save }: { config: AppConfig; save: SaveFn }) {
@@ -147,6 +149,8 @@ export function GeneralTab({ config, save }: { config: AppConfig; save: SaveFn }
         <PerfBox />
         <CrashReportBox />
       </Section>
+
+      <NearbySection config={config} save={save} />
 
       <Section icon={<Bell size={15} />} title="Notificações">
         <p className="text-[11px] text-zinc-500">
@@ -383,5 +387,74 @@ function PerfBox() {
         </div>
       )}
     </div>
+  )
+}
+
+/** Modo "Por perto": onde e como o alarme toca */
+function NearbySection({ config, save }: { config: AppConfig; save: SaveFn }) {
+  const n = config.general.nearby
+  const [outs, setOuts] = useState<Array<{ id: string; label: string }>>([])
+  useEffect(() => {
+    void audioOutputs().then(setOuts)
+  }, [])
+  const set = (patch: Partial<typeof n>) => save({ general: { nearby: { ...n, ...patch } } })
+  return (
+    <Section
+      icon={<BellRing size={15} />}
+      title="Por perto (alarme alto)"
+      help="Para quando você está jogando ou longe da tela: permissão, pergunta do Claude e fase parada/terminada tocam um alarme na saída que você escolher (ex: a caixinha do notebook), mesmo com o fone ligado, repetindo até você resolver."
+    >
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field label="Saída do alarme" hint="O jogo e o chat continuam onde estão; só o alarme vai para cá">
+          <select
+            className={inputCls}
+            value={n.deviceId}
+            data-testid="nearby-device"
+            onChange={(e) => set({ deviceId: e.target.value, deviceLabel: outs.find((o) => o.id === e.target.value)?.label ?? '' })}
+          >
+            <option value="">Padrão do sistema</option>
+            {outs
+              .filter((o) => o.id !== 'default')
+              .map((o) => (
+                <option key={o.id} value={o.id}>
+                  {o.label}
+                </option>
+              ))}
+          </select>
+        </Field>
+        <Field label={`Volume do alarme: ${Math.round(n.volume * 100)}%`}>
+          <div className="flex items-center gap-2">
+            <input type="range" min={5} max={100} value={Math.round(n.volume * 100)} onChange={(e) => set({ volume: Number(e.target.value) / 100 })} className="flex-1 accent-violet-500" />
+            <Button size="sm" onClick={() => void playAlarm(n)} data-testid="nearby-test">
+              Testar
+            </Button>
+          </div>
+        </Field>
+        <Field label="Repetir enquanto ninguém resolve">
+          <select className={inputCls} value={n.repeatSec} onChange={(e) => set({ repeatSec: Number(e.target.value) })}>
+            {[30, 60, 120, 300].map((s) => (
+              <option key={s} value={s}>
+                a cada {s < 60 ? `${s}s` : `${s / 60} min`}
+              </option>
+            ))}
+          </select>
+        </Field>
+      </div>
+      {outs.length <= 1 && <p className="text-[11px] text-zinc-500">Só achei a saída padrão. Com o fone conectado, abra de novo esta tela para aparecer a caixinha do notebook.</p>}
+      <div className="space-y-1.5 text-xs text-zinc-300">
+        {(
+          [
+            ['voice', 'Voz falando o que aconteceu (sai no fone, ex: “o Claude pediu permissão em MAS-7667”)'],
+            ['telegram', 'Mandar também no Telegram (permissões com os botões Permitir/Negar)'],
+            ['autoApprove', 'Liberar sozinho o que não é arriscado (push, apagar e reset continuam esperando você)']
+          ] as const
+        ).map(([k, label]) => (
+          <label key={k} className="flex cursor-pointer items-start gap-2">
+            <input type="checkbox" className="mt-0.5" checked={n[k]} onChange={(e) => set({ [k]: e.target.checked })} />
+            {label}
+          </label>
+        ))}
+      </div>
+    </Section>
   )
 }
