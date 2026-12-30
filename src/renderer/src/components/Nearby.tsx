@@ -98,7 +98,7 @@ export function NearbyMode({
   const [events, setEvents] = useState<Alert[]>([])
   const [snoozeUntil, setSnoozeUntil] = useState(0)
   const [, tick] = useState(0)
-  useEffect(() => window.api.onNearbyEvent((e) => setEvents((x) => [...x, { id: e.id, kind: 'plano', text: e.text, demandId: e.demandId, at: Date.now() }].slice(-10))), [])
+  useEffect(() => window.api.onNearbyEvent((e) => setEvents((x) => [...x, { id: e.id, kind: 'plano' as const, text: e.text, demandId: e.demandId, at: Date.now() }].slice(-10))), [])
 
   const alerts: Alert[] = useMemo(() => {
     const a: Alert[] = approvals.map((r) => ({ id: `ap:${r.id}`, kind: 'permissao', text: `${r.scopeName}: ${r.toolName} ${r.summary}`.slice(0, 140), at: r.createdAt }))

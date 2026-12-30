@@ -2357,6 +2357,7 @@ ${q}`
     if (!r.ok) {
       if (/no pull requests found|no open pull requests/i.test(r.out)) return { ok: false, message: `Não achei um PR aberto da branch ${d.key}. Abra o PR e tente de novo.` }
       if (/auth|login/i.test(r.out)) return { ok: false, message: 'O gh não está logado: rode "gh auth login" (Configurações → Começar).' }
+      if (/No commits between/i.test(r.out)) return { ok: false, message: 'O GitHub não viu diferença entre as duas branches: commite as mudanças (aba Git → Ver e commitar) e envie de novo.' }
       return { ok: false, message: 'O gh recusou: ' + r.out.split('\n').slice(-2).join(' ') }
     }
     d.review = { ...d.review, publishedAt: Date.now() }
@@ -2474,10 +2475,26 @@ ${q}`
       if (!(await fetchRemoteBranch(p, company, d.key))) {
         return { ok: false, message: `Branch enviada para o ${fork}, mas ${d.key} não existe no ${company} para receber o PR. Crie lá (botão da branch) e tente de novo.` }
       }
+      // Sem commit novo em relação à branch da empresa o GitHub recusa ("No commits between"): explica antes
+      const ahead = await git(p.path, ['rev-list', '--count', `${company}/${d.key}..${d.key}`])
+      if (ahead.ok && Number(ahead.out.trim()) === 0) {
+        const dirty = (await git(p.path, ['status', '--porcelain'])).out.split('\n').filter(Boolean).length
+        return {
+          ok: false,
+          message: `Nada para o PR ainda: a sua ${fork}/${d.key} está igual à ${company}/${d.key} (o PR é de uma para a outra, como você esperava).${
+            dirty ? ` Você tem ${dirty} arquivo(s) sem commit: commite (aba Git → Ver e commitar) e envie de novo.` : ' Faça um commit com as mudanças e envie de novo.'
+          }`
+        }
+      }
       const forkOwner = repos.fork.split('/')[0]
       args = ['pr', 'create', '--repo', repos.company, '--base', d.key, '--head', `${forkOwner}:${d.key}`, '--title', pr.title.trim() || `${d.key}`, '--body-file', '-']
     } else {
       const base = await baseBranch(p)
+      const ahead = await git(p.path, ['rev-list', '--count', `${base}..${d.key}`])
+      if (ahead.ok && Number(ahead.out.trim()) === 0) {
+        const dirty = (await git(p.path, ['status', '--porcelain'])).out.split('\n').filter(Boolean).length
+        return { ok: false, message: `Nada para o PR ainda: ${d.key} não tem commits além de ${base}.${dirty ? ` Você tem ${dirty} arquivo(s) sem commit: commite e envie de novo.` : ''}` }
+      }
       args = ['pr', 'create', '--base', base, '--head', d.key, '--title', pr.title.trim() || `${d.key}`, '--body-file', '-']
     }
     if (pr.draft) args.push('--draft')

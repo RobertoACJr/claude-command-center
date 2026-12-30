@@ -130,7 +130,7 @@ export function PlanBox({ d, working, act }: { d: Demand; working: boolean; act:
           {/* Ações sempre à mão: grudam no topo ao rolar as fases */}
           <div
             className="sticky z-[5] -mx-3 mt-2 flex flex-wrap items-center gap-2 border-b border-line/60 bg-card-2/95 px-3 py-2 backdrop-blur"
-            style={{ top: 'calc(var(--demand-tabs-h, 0px) - 1rem)' }}
+            style={{ top: 'calc(var(--demand-tabs-h, 0px) - 1rem)', boxShadow: '0 -10px 0 0 var(--color-card-2)' }}
             data-testid="plan-actions"
           >
             {plan.running ? (

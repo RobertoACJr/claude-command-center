@@ -54,7 +54,7 @@ export function GitTab(props: DemandTabProps & { onShowDiff?: (projectId: string
     <div className="space-y-3" data-testid="git-tab">
       {/* Tudo de uma vez (front e back) */}
       {all.length > 1 && (
-        <div className="sticky z-[5] flex flex-wrap items-center gap-2 rounded-xl border border-line bg-card-2/95 px-3 py-2.5 backdrop-blur" style={{ top: 'calc(var(--demand-tabs-h, 0px) - 1rem + 4px)' }}>
+        <div className="sticky z-[5] flex flex-wrap items-center gap-2 rounded-xl border border-line bg-card-2 px-3 py-2.5" style={{ top: 'calc(var(--demand-tabs-h, 0px) - 1rem)', boxShadow: '0 -10px 0 0 var(--color-card)' }}>
           <span className="text-xs font-semibold text-zinc-200">{all.map((p) => p.name).join(' + ')}</span>
           <span className="text-[11px] text-zinc-500">na branch {d.key}</span>
           <div className="ml-auto flex flex-wrap gap-1.5">
